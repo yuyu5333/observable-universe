@@ -168,10 +168,13 @@ function drawMultiple(c,visible){
 function systemLabelBoxes(entries,format){
   const low=H<=540,small=mobile()&&!low;
   const stacked=small&&H<=740;
-  const top=low?59:small?114:70;
-  const bottom=H-(low?120:small?190:148);
-  const occupied=[
-    {l:0,t:0,r:small?W:low?237:clamp(.03*W,24,60)+305,b:small?(stacked?203:223):low?165:clamp(.034*H,19,42)+173},
+  const giant=focus===jupiter,guided=giant&&journey.active;
+  const top=jupiterPortrait()?jupiterStoryArea().top:low?59:small?114:70;
+  const bottom=jupiterPortrait()?jupiterStoryArea().bottom:H-(low?120:small?190:guided?174:148);
+  const occupied=guided?[]:[
+    {l:0,t:0,r:small?W:low?giant?260:237:clamp(.03*W,24,60)+(giant?322:305),
+      b:giant?small?265:low?184:clamp(.034*H,19,42)+211:
+        small?(stacked?203:223):low?165:clamp(.034*H,19,42)+173},
     small&&!stacked?{l:W-201,t:H-248,r:W,b:H}:
       {l:W-(low||stacked?63:92),t:H*.46-110,r:W,b:H*.46+110}
   ];

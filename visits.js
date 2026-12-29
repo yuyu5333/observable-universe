@@ -7,6 +7,7 @@ function visitInMotion(){
 }
 const visitHosts={earth:['earth','moon',...lunarSites.map(s=>s.id)],proxima:['proxima',...proximaWorlds.map(o=>o.id)]};
 visitHosts.mars=['mars',...marsSites.map(s=>s.id)];
+visitHosts.jupiter=jovianDestinations.map(o=>o.id);
 for(const o of bodies)visitHosts[o.id]||=[o.id];
 for(const [id,system] of Object.entries(multipleStars)){
   visitHosts[id]=[id,...(system.pair?[system.pair.id]:[]),...system.members.map(o=>o.id)];
@@ -21,12 +22,23 @@ function visitHost(){
 function visitDestination(){
   const host=visitHost();
   if(!host||visit.observation)return null;
+  if(host===jupiter){
+    if(visit.body===galileanSystem.id)return galileans[0];
+    if(visit.body===jupiter.id)return galileanSystem;
+    return galileans.find(o=>o.id===visit.body)?.site||null;
+  }
   const next={earth:'moon',sirius:'sirius-b','alpha-centauri':'alpha-centauri-c',
     'alpha-centauri-ab':'alpha-centauri-a','alpha-centauri-c':'proxima',proxima:'proxima-b'};
   return byId(next[visit.body||host.id])||null;
 }
 // Preserve the physical ruler when magnifying a local illustration.
 // Reverse through the exact same scale before rejoining the atlas.
+function visitLimit(body=visit.body){
+  const moon=galileanBody(body);
+  const layout=visitHosts.jupiter.includes(body)&&visit.jove?.layout;
+  if(moon===galileans[1]||layout?.[4])return 72;
+  return moon?.tile||layout&&layout.slice(5).some(Boolean)?22:3.25;
+}
 function magnifyVisit(delta){
   const host=visitHost();
   if(!host||host===wormhole||visit.observation)return null;
@@ -38,7 +50,7 @@ function magnifyVisit(delta){
     advanceFlight(-approach);delta+=approach;
   }
   const log=Math.log(old)-delta;
-  visit.mag=clamp(exp(log),1,3.25);
+  visit.mag=clamp(exp(log),1,visitLimit());
   if(log<-.0000001)advanceFlight(-log);
   dirty=true;
   return abs(old-visit.mag)>1e-9;
@@ -50,6 +62,7 @@ function visitPose(body){
   if(system)return binaryPose(system);
   if(moonView(body))return lunarPose(visit.time,siteById(body));
   if(visitHosts.mars.includes(body))return marsPose(visit.time,body);
+  if(visitHosts.jupiter.includes(body))return jovianPose(body);
   if(o!==earth&&solarBody(o))return solarPose(o);
   return {yaw:-2.92,pitch:-.27,orbit:0};
 }
@@ -64,12 +77,20 @@ function resetVisit(body='',time=0,h=null){
   const laps=Number(h?.get('lap'));
   const localEarth=visitHosts.earth.includes(body);
   const localMars=visitHosts.mars.includes(body);
+  const localJupiter=visitHosts.jupiter.includes(body);
+  visit.jove=localJupiter?readJovian(body,h):null;
   if(localMars&&!h?.has('phase'))visit.time=marsPhase(body);
   const leg=h?.has('leg')?Number(h.get('leg')):NaN;
   visit.leg=localEarth&&leg>=0&&leg<=2?leg:lunarLeg(body);
-  visit.laps=(localEarth||visitHosts.proxima.includes(body))&&Number.isInteger(laps)&&laps>=0&&laps<1e7?laps:0;
+  visit.laps=(localEarth||localJupiter||visitHosts.proxima.includes(body))&&Number.isInteger(laps)&&laps>=0&&laps<1e7?laps:0;
   visit.map=localEarth&&earthLayers.includes(h?.get('map'))?h.get('map'):'globe';
   if(localMars)visit.map=marsLayers.includes(h?.get('map'))?h.get('map'):'relief';
+  if(localJupiter)visit.map=opalLayers.includes(h?.get('map'))?h.get('map'):'color';
+  const split=Number(h?.get('split'));
+  visit.split=localJupiter&&split>=4&&split<=96?round(split):50;
+  visit.inspect=localJupiter&&(body===redSpot.id?h?.get('probe')!=='0':h?.get('probe')==='1');
+  const shade=h?.get('shade');
+  visit.shade=localJupiter&&(shade==='1'||shade!=='0'&&opalDefaultLight(body,visit.time));
   visit.orbitClock=localEarth&&h?.get('clock')==='orbit';
   const ring=Number(h?.get('ring'));
   visit.ring=body==='saturn'&&ring>=ringMin&&ring<=ringMax?round(ring/ringStep)*ringStep:0;
@@ -78,8 +99,9 @@ function resetVisit(body='',time=0,h=null){
   if(visit.band&&!ringContains(visit.band,visit.ring))visit.band=0;
   visit.endDay=body==='earth'&&h?.get('dayend')==='1'&&abs(earthDays()-round(earthDays()))<.000002&&earthDays()>.5;
   const mag=Number(h?.get('mag'));
-  visit.mag=body!=='wormhole'&&Number.isFinite(mag)?clamp(mag,1,3.25):1;
+  visit.mag=body!=='wormhole'&&Number.isFinite(mag)?clamp(mag,1,visitLimit(body)):1;
   if(localMars&&!h?.has('mag'))visit.mag=marsZoom(body);
+  if(localJupiter&&!h?.has('mag'))visit.mag=jovianZoom(body);
   visit.observation=blackHoles.some(o=>o.id===body)&&(!flags.model||h?.get('eht')==='1');
   visit.otherSky=body===wormhole.id&&h?.get('sky')==='2';
   lastHud=-1;dirty=true;
@@ -88,13 +110,19 @@ function visitHash(){
   if(!visitHost())return '';
   const phase=round(visit.time*1e7);
   const terrain=focus===mars;
+  const jovian=focus===jupiter,spot=visit.body===redSpot.id;
   return '&body='+(visit.body||focus.id)+(phase||siteById(visit.body)||terrain?'&phase='+phase/1e7:'')+
     (visit.observation?'&eht=1':'')+(visit.otherSky?'&sky=2':'')+(visit.laps?'&lap='+visit.laps:'')+
     (visit.ring?'&ring='+visit.ring:'')+
     (visit.band?'&bandkm='+visit.band:'')+
-    (visit.map!==(terrain?'relief':'globe')?'&map='+visit.map:'')+(visit.orbitClock?'&clock=orbit':'')+(visit.endDay?'&dayend=1':'')+
+    (visit.map!==(terrain?'relief':jovian?'color':'globe')?'&map='+visit.map:'')+
+    (jovian&&visit.split!==50?'&split='+visit.split:'')+
+    (jovian&&visit.inspect!==spot?'&probe='+Number(visit.inspect):'')+
+    (jovian&&visit.shade!==opalDefaultLight(visit.body,visit.time)?'&shade='+Number(visit.shade):'')+
+    (jovian&&visit.jove?jovianHash():'')+
+    (visit.orbitClock?'&clock=orbit':'')+(visit.endDay?'&dayend=1':'')+
     (focus===earth&&visit.leg!==lunarLeg(visit.body)?'&leg='+Number(visit.leg.toFixed(8)):'')+
-    (visit.mag>1||terrain&&marsSite(visit.body)?'&mag='+Number(visit.mag.toFixed(8)):'');
+    (visit.mag>1||jovian&&jovianZoom(visit.body)>1||terrain&&marsSite(visit.body)?'&mag='+Number(visit.mag.toFixed(8)):'');
 }
 function restoreVisit(h){
   const id=h.get('visit');
@@ -107,7 +135,7 @@ function restoreVisit(h){
     shift:mul(add(worldPosition(focus),targetAt(scales[level]),-1),1/scales[level])};
   return true;
 }
-function openVisit(body,observed=false){
+function openVisit(body,observed=false,localZoom){
   const id=Object.keys(visitHosts).find(key=>visitHosts[key].includes(body));
   if(!id)return;
   if(body===wormhole.id&&!flags.model){
@@ -128,14 +156,20 @@ function openVisit(body,observed=false){
   }
   const time=from&&!transfer?visit.time:0;
   const mag=from?visit.mag:1;
-  const laps=previous===host&&(host===earth||host===proxima)?visit.laps:0;
-  const {map,orbitClock,leg}=visit;
+  const laps=previous===host&&(host===earth||host===proxima||host===jupiter)?visit.laps:0;
+  const {map,orbitClock,leg,split,inspect,shade,jove}=visit;
   const days=previous===proxima?proximaDays():0;
   haltFlight();stopTour();stopMove();setSpin(false);closeSearch();closeOptions();dismiss();
   resetVisit(body,time);
+  if(localZoom)visit.mag=clamp(localZoom,1,visitLimit());
   visit.laps=laps;
   if(previous===earth&&host===earth)Object.assign(visit,{map,orbitClock});
   if(previous===mars&&host===mars)visit.map=map;
+  if(previous===jupiter&&host===jupiter){
+    Object.assign(visit,{map,split,inspect:body===redSpot.id||inspect});
+    if(!shade&&opalDefaultLight(from,time))visit.shade=false;
+    continueJovian(from,jove);
+  }
   if(observed)visit.observation=true;
   const i=host.stage;
   const dest={...baseState(),...visitPose(body),zoom:closeZoom(host),
@@ -148,8 +182,15 @@ function openVisit(body,observed=false){
   if(body==='earth')loadEarthMaps();
   if(host===mercury)loadMercury();
   if(host===mars)loadMarsMaps();
+  if(host===jupiter){loadOpal();if(!jovianDisk(body))loadGalileans()}
   if(host===saturn)loadRingProfile();
   travel(dest,i,from?1480:1520+abs(level-i)*240);
+  if(previous===jupiter&&host===jupiter&&jove&&!still){
+    anim.jovian={a:jove.layout,b:visit.jove.layout,mosaic:mosaicWeight(jove),depart:jove.depart??jove.minute};
+    blendJovian(anim.jovian,0);
+    if(galileanBody(from)!==galileanBody(body))anim.ms=2040;
+    if(max(mag,visit.mag)>22)anim.ms=2580;
+  }
   if(previous===earth&&host===earth&&!still){
     anim.earthLeg={start:leg,end:visit.leg};
     visit.leg=leg;
@@ -188,7 +229,7 @@ function setVisitPlaying(playing){
   visit.playing=playing;
   const button=$('#orbit-play');
   button.setAttribute('aria-pressed',playing);
-  button.title=(playing?'Pause ':'Play ')+(gravity[focus?.id]?'disk':focus===mars?'sol':earthDayClock()?'day':'orbit');
+  button.title=(playing?'Pause ':'Play ')+(gravity[focus?.id]?'disk':focus===mars?'sol':focus===jupiter?jovianPlayLabel():earthDayClock()?'day':'orbit');
   button.setAttribute('aria-label',button.title);
   button.innerHTML=icon(playing?'pause':'play');
   if(!playing)save();
@@ -197,9 +238,11 @@ function setVisitPlaying(playing){
 function advanceVisit(dt){
   if(!visit.playing)return;
   if(!visitHost()||!flags.model||document.hidden){setVisitPlaying(false);return}
+  if(jovianClock())return advanceJovian(dt);
   visit.endDay=false;
   visit.time+=dt/(earthDayClock()?30*moon.period:24);
-  if(focus===proxima||focus===earth)visit.laps+=floor(visit.time);
+  if(focus===proxima||focus===earth||focus===jupiter)visit.laps+=floor(visit.time);
+  if(focus===jupiter&&visit.body===redSpot.id)visit.body=jupiter.id;
   visit.time%=1;
   trackSite();
   if(focus===mars&&marsSite(visit.body))Object.assign(state,marsPose(visit.time,visit.body));
@@ -207,6 +250,7 @@ function advanceVisit(dt){
 }
 function visitHud(){
   const host=visitHost(),panel=$('#visit');
+  panel.classList.toggle('jovian',host===jupiter);
   panel.hidden=!host||illustratedBody(host);
   $('#saturn-panel').hidden=host!==saturn;
   $('.visit-options').hidden=host===saturn;
@@ -222,6 +266,13 @@ function visitHud(){
   const onEarth=host===earth&&sites.hidden;
   earthControls(onEarth);
   $('#mars-maps').hidden=host!==mars;
+  const disk=host===jupiter&&jovianDisk(visit.body);
+  $('#opal-maps').hidden=!disk;
+  $('#opal-light').hidden=!disk||!opalReady()||!flags.model;
+  $('#transit-panel').hidden=host!==jupiter||!inTransit();
+  $('#moon-picks').hidden=host!==jupiter||disk||inTransit();
+  $('#moon-surface').hidden=host!==jupiter||!galileanBody(visit.body);
+  $('#moon-system').hidden=host!==jupiter||visit.body!==galileanSystem.id;
   $('#track-title').hidden=onEarth;
   if(!host)return;
   if(host===mercury)return mercuryCaption();
@@ -229,6 +280,7 @@ function visitHud(){
     source:host===bodies[0]?'1 AU from Earth':distance(host)+' from Sun',note:'Illustration'};
   if(host===saturn)return saturnHud(panel);
   if(host===mars)return marsHud(panel);
+  if(host===jupiter)return jupiterHud(panel);
   if(gravity[host.id])return lensHud(gravity[host.id],panel);
   const proximal=host===proxima||visit.body===componentC.id;
   const choices=proximal?['alpha-centauri','proxima',componentC.id,...proximaWorlds.map(o=>o.id)]:visitHosts[host.id];
@@ -289,13 +341,23 @@ function visitHud(){
   }
   return earthCaption(earthLayer());
 }
+function adjustVisitClock(){
+  haltFlight();
+  // The Jupiter ephemeris and the camera can advance independently.
+  // Seeking during an approach should still arrive at the selected view.
+  if(!jovianClock()||anim?.origin||anim?.nextVisit)stopMove();
+  stopTour();setSpin(false);dismiss();
+}
 function initVisitControls(){
   initEarthControls();
   initMarsControls();
+  initOpalControls();
+  initJovianControls();
   initRingControls();
   $('#orbit-play').onclick=()=>{
     const start=!visit.playing;
-    haltFlight();stopMove();stopTour();setSpin(false);dismiss();
+    adjustVisitClock();
+    if(start&&jovianClock()&&visit.jove.minute>=(inTransit()?transitEnd:jovianMinutes))seekJovian(0);
     setVisitPlaying(start);
   };
   const phase=$('#orbit-phase');
@@ -304,9 +366,10 @@ function initVisitControls(){
     if(visit.scrubbing){visit.scrubbing=false;dirty=true}
   };
   phase.oninput=e=>{
-    haltFlight();stopMove();stopTour();setSpin(false);dismiss();
+    adjustVisitClock();
     const value=clamp(+e.target.value/10000);
-    if(earthDayClock())setEarthTime(value);
+    if(jovianClock())seekJovian(value);
+    else if(earthDayClock())setEarthTime(value);
     else visit.time=value;
     trackSite();
     setVisitPlaying(false);

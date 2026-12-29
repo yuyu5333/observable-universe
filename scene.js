@@ -63,6 +63,29 @@ function frameAtlas(){
     CX=lerp(CX,(box.left+box.right)/2,gain);
     CY=lerp(CY,(box.top+box.bottom)/2,gain);
   }
+  if(host===jupiter&&H>540){
+    // Leave the same room for the two maps while wiping or taking readings.
+    if(mobile()){
+      const tight=H<=740,start=tight?258:302,end=H-(tight?179:242);
+      CY=lerp(CY,(start+end)/2,gain);
+      R=lerp(R,max(48,min((end-start)*.59,W*(tight?.36:.415))),gain);
+    }else if(W<900){
+      CX+=gain*min(66,(900-W)*.23);
+      CY+=gain*min(52,(900-W)*.3);
+    }
+    if(jupiterPortrait()){
+      // Guided chapters replace the upper control panel with subtitles.
+      // Make room for the panel again as the camera reaches Pwyll.
+      const {top,bottom}=jupiterStoryArea();
+      const blend=gain*journey.jovian.fit;
+      CX=lerp(CX,W/2,blend);CY=lerp(CY,(top+bottom)/2,blend);
+      const event=visit.jove.layout[2];
+      R=lerp(R,min((.44-.035*event)*W,.485*(bottom-top)),blend);
+      // At 06:28 UT Europa is 1.434 equatorial radii to the left.
+      // Pan slightly before ingress so both the moon and its shadow fit.
+      CX+=event*blend*max(0,1.44*.78*R*magnification+12-W/2);
+    }else frameTransit(visit.jove.layout[2]*gain);
+  }
   R*=lerp(1,magnification,gain);
 }
 function path3(c,fn,color,width=1,dash=[],segments=160){
@@ -137,7 +160,7 @@ const labelNodes=new Map();
 function tagNode(o){
   if(!labelNodes.has(o.id)){
     const el=document.createElement('button');el.className='tag';el.textContent=o.name;
-    el.onclick=()=>selectObject(o);
+    el.onclick=()=>galileans.includes(o)?openVisit(o.id):selectObject(o);
     el.onpointerenter=()=>showHover(o);
     el.onpointerleave=()=>showHover(null);
     $('#labels').append(el);labelNodes.set(o.id,el);
@@ -163,17 +186,20 @@ function openingLabelLayout(p,a,b){
   const dx=p.x-CX,dy=p.y-CY,len=(dx**4+dy**4)**.25;
   if(len<.1)return;
   const low=H<=540;
-  const sides=low||(!mobile()&&CX<550&&CY-.60*R<(CX<470?183:166));
+  const sides=low||(!mobile()&&(H<=650||CX<574&&CY-.60*R<(CX<470?183:198)));
   const rightMargin=low?65:mobile()?(W<=350?6:12):compact()?68:94;
   const rx=min(CX-a/2-rightMargin,max((a+b)/2+20,.57*R+a/2+14));
-  const ry=min(H-(mobile()?255:compact()?196:164)-CY,max(66,.55*R+29));
+  const ry=min(H-(mobile()?255:compact()?196:164)-CY,max(66,.55*R+29),mobile()?CY-194:H);
   const u=dx/len,v=dy/len;
   // In a shallow viewport the free space is beside the disk, between
   // the launch card, the vertical tools and the row of flight buttons.
   const x=sides?min(W-rightMargin-a/2,CX+.83*R+a/2+8):CX+rx*u;
-  const y=sides?clamp(CY+1.13*dy,low?75:146,H-(low?129:196)):CY+ry*v;
+  const edge=clamp(.03*W,24,60)+258+a/2;
+  const clearance=W>1050&&H>650?clamp(.034*H,19,42)+276-max(0,x-edge):0;
+  const y=sides?clamp(CY+1.13*dy,low?75:146,H-(low?129:196)):max(clearance,CY+ry*v);
   const coreX=sides?max(b/2+12,CX-.73*R-b/2):CX-(b/2+clamp(R*.13,22,56))*u;
-  const coreY=sides?max(low?144:173,CY-.12*R):CY-clamp(R*.245,27,62)*v;
+  const lift=low?min(188,H-111):W>1050&&H>650?clamp(.034*H,19,42)+275:173;
+  const coreY=sides?max(lift,CY-.12*R):CY-clamp(R*.245,27,62)*v;
   return {x,y,coreX,coreY};
 }
 function placeOpeningLabels(records,visible,rects){
@@ -255,6 +281,7 @@ function placeTags(i,c,ends,visible){
   }).filter(({o,p})=>p&&p.z>.04&&p.z<11&&p.x>-170&&p.x<W+170&&p.y>-160&&p.y<H+160&&
     (o===pinned||o.id===home||o.au!==undefined||!o.ly||o.ly/span>.066));
   const sunXY=c.project(O);
+  let jovianHits=null;
   const planets=records.filter(({o})=>o.au!==undefined).sort((a,b)=>b.p.z-a.p.z);
   for(const {o,p} of planets){
     const mag=pow(scales[0]/span*3.2/p.z,.73);
@@ -274,15 +301,20 @@ function placeTags(i,c,ends,visible){
       const power=fadeLog(detailPower(),1.6,17);
       p.size=lerp(p.size,R*(o.au?.74:.61),power);
     }
+    if(o===focus&&o===jupiter&&visit.jove?.layout[0]<1){
+      jovianHits=drawJovianSystem(c,p,visible);
+      pen.globalAlpha=1;
+      continue;
+    }
     const mapped=o===focus&&(o===mars&&drawMars(c,p)||o===saturn&&drawSaturn(c,p)||
-      o===mercury&&drawMercury(c,p));
+      o===mercury&&drawMercury(c,p)||o===jupiter&&drawJupiter(c,p));
     if(o===earth)drawEarthMoon(c,p,records);
     else if(!mapped){
       const pos=o===focus&&o.au?norm(mul(o.p,-1)):null;
       const angle=pos?Math.atan2(-dot(pos,c.up),dot(pos,c.right)):Math.atan2(sunXY.y-p.y,sunXY.x-p.x);
       // Place the simulated storm on Jupiter's visible hemisphere at
       // arrival. The same longitude offset is retained on manual turns.
-      const pose=o!==focus?null:o.id==='jupiter'?{...state,yaw:state.yaw-solarPose(o).yaw}:state;
+      const pose=o!==focus?null:o===jupiter?jupiterIllustration():state;
       drawBody(pen,o.id,p.x,p.y,p.size,angle,pose,pos?dot(c.back,pos):.56,
         o===focus&&o.au===0?c:null);
     }
@@ -324,6 +356,7 @@ function placeTags(i,c,ends,visible){
   }
   hot=records.filter(({o})=>!focus||detailPower()<=1.7||o===focus||o===moon)
     .map(({p,o})=>({p,o:o===earth&&visitHost()===earth&&moonView(visit.body)?byId(visit.body):o}));
+  if(jovianHits&&visitHost()===jupiter)hot=jovianHits;
   const ruler=groupRuler(c,records);
   const rects=ruler?[ruler]:[],limit=(ruler?1:0)+(homeMotion?2:journey.active?(mobile()?2:3):mobile()?4:compact()?5:i===0?10:i===6?5:6);
   const fontSize=mobile()||W<=760?12:W<=1050?13:14;
@@ -332,8 +365,10 @@ function placeTags(i,c,ends,visible){
   // Keep both targets accessible on short displays, where only a few
   // planet labels fit. Their positions still follow the projected bodies.
   const homeFlight=journey.active&&journey.route==='earth';
-  if(i===0&&(homeFlight||compact()&&records.some(r=>r.o===moon))){
-    const priority=homeFlight?r=>r.o===earth?0:r.o===moon?1:r.origin?2:3:
+  const giantFlight=journey.active&&journey.route==='jupiter';
+  if(i===0&&(homeFlight||giantFlight||compact()&&records.some(r=>r.o===moon))){
+    const priority=giantFlight?r=>r.o===jupiter?0:r.origin?1:2:
+      homeFlight?r=>r.o===earth?0:r.o===moon?1:r.origin?2:3:
       r=>r.origin?0:r.o===moon?1:r.o===earth?2:3;
     records.sort((a,b)=>priority(a)-priority(b));
   }
@@ -371,7 +406,7 @@ function placeTags(i,c,ends,visible){
         const offset=first+(abs(dy)>28&&!isShell?15:0);
         const x=p.x+d*offset-(d<0?width:0),y=p.y+dy;
         if(x<10||x+width>W-10||y<(H<=540?68:mobile()?126:73)||y>H-(H<=540?114:mobile()?250:129))continue;
-        if(!journey.active&&x<(mobile()?W:W<=840?342:303)&&y<(H<=540?134:mobile()?171:177))continue;
+        if(!journey.active&&underFlightCards(x,y))continue;
         if(i===6&&H<=540&&x<231&&y>H-135)continue;
         if(journey.active&&y>H-(H<=540?154:193))continue;
         if(!mobile()&&H>540&&y>H-max(169,H*.22))continue;
@@ -524,5 +559,5 @@ function render(){
   labelNodes.forEach((el,id)=>{if(!visible.has(id))el.hidden=true});
   if(hover)showHover(hot.some(h=>h.o===hover)?hover:null);
   if(!journey.active)updateHud(current);
-  else if(journey.route==='earth')updateJourneyCaption();
+  else if(journey.route==='earth'||journey.route==='jupiter')updateJourneyCaption();
 }

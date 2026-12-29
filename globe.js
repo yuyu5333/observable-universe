@@ -37,11 +37,11 @@ function globeSource(map,limit){
   ctx.drawImage(map.image,0,0,c.width,c.height);
   return c;
 }
-function globeField(map,color=false){
+function globeField(map,color=false,limit=2048){
   if(!map.image)return null;
   if(map.field)return map.field;
   const canvas=document.createElement('canvas');
-  const w=canvas.width=min(map.width,2048);
+  const w=canvas.width=min(map.width,limit);
   const h=canvas.height=map.width===w?map.height:w/2;
   const ctx=canvas.getContext('2d');
   ctx.imageSmoothingQuality='high';
@@ -65,9 +65,10 @@ function makeGlobeCanvas(sampler,extent=globeExtent){
       canvas.width=canvas.height=n;buffer=ctx.createImageData(n,n);
     }
     const data=buffer.data;
-    const sample=sampler(view,layer,2*extent/n);
+    const span=view.extent||extent;
+    const sample=sampler(view,layer,2*span/n);
     for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++,k+=4){
-      data.set(sample(((i+.5)*2/n-1)*extent,(1-(j+.5)*2/n)*extent),k);
+      data.set(sample(((i+.5)*2/n-1)*span,(1-(j+.5)*2/n)*span),k);
     }
     ctx.putImageData(buffer,0,0);
     return canvas;
@@ -75,7 +76,7 @@ function makeGlobeCanvas(sampler,extent=globeExtent){
 }
 
 
-function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent){
+function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent,extraUniforms){
   if(!gpu.gl)return null;
   const canvas=document.createElement('canvas');
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,
@@ -100,7 +101,7 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent)
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const loc=name=>gl.getUniformLocation(program,name);
-  gl.uniform1f(loc('extent'),extent);
+  const span=loc('extent');
   const size=gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const limit=min(size,mobile()?2560:4096);
   const textures=entries.map(([name,map,format],i)=>{
@@ -121,11 +122,13 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent)
   canvas.addEventListener('webglcontextrestored',()=>{contextChanged(undefined)});
   const axes=['east','north','front','sun'].map(name=>[name,loc(name)]);
   const mode=loc('mode'),probe=loc('probe');
+  const applyExtra=extraUniforms?.(gl,loc);
   return (view,layer,n)=>{
     const target=gl.TEXTURE_2D;
     for(const record of textures){
       const {map,format,unit,tex}=record;
-      if(record.ready)continue;
+      const version=map.version||1;
+      if(record.ready===version)continue;
       gl.activeTexture(unit);gl.bindTexture(target,tex);
       if(format==='packed'){
         if(!map.field)continue;
@@ -140,13 +143,15 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent)
       }
       gl.generateMipmap(target);
       if(gl.getError()!==gl.NO_ERROR)throw Error('Could not upload '+map.id);
-      record.ready=true;
+      record.ready=version;
     }
     if(canvas.width!==n)canvas.width=canvas.height=n;
     gl.viewport(0,0,n,n);
+    gl.uniform1f(span,view.extent||extent);
     for(const [name,location] of axes)gl.uniform3fv(location,view[name]);
     gl.uniform1i(mode,layers.indexOf(layer));
     if(probe)gl.uniform1f(probe,view.probe||0);
+    applyExtra?.(view);
     gl.drawArrays(gl.TRIANGLES,0,3);
     return canvas;
   };
@@ -160,10 +165,10 @@ function paintGlobe(cache,p,view,layer,version){
     try{cache.gpu=cache.hardware(contextChanged)||false}
     catch(error){console.warn('Using the Canvas globe',error);cache.gpu=false}
   }
-  const extent=cache.extent||globeExtent;
+  const extent=view.extent||cache.extent||globeExtent;
   const scale=p.size*extent/globeExtent;
   const n=globeTextureSize(scale,!!cache.gpu);
-  const key=[layer,version,n,...view.front,...view.north,...view.sun,view.probe||0,!!cache.gpu].join('|');
+  const key=[layer,version,n,extent,...view.front,...view.north,...view.sun,view.probe||0,!!cache.gpu].join('|');
   if(cache.key!==key){
     if(cache.gpu){
       try{cache.raster=cache.gpu(view,layer,n)}

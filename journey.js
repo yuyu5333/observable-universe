@@ -25,6 +25,14 @@ function flightPreview(){
 }
 
 const journey={active:false,paused:false};
+// Reserve the three cards in the stacked, horizontal and landscape layouts.
+function underFlightCards(x,y){
+  if(H<=540)return x<196&&y<185;
+  if(mobile())return y<192;
+  const horizontal=W<=1050||H<=650;
+  const top=clamp(.034*H,19,42)+65;
+  return y<top+(horizontal?62:207)&&x<clamp(.03*W,24,60)+(horizontal?W<=685?536:570:259);
+}
 const clockText=t=>floor(t/60)+':'+String(floor(t%60)).padStart(2,'0');
 const flightTime=r=>r>1.6e9?9.1:r<5000?7:r>8e6?5:4;
 function journeyLength(r){
@@ -36,6 +44,9 @@ function journeyLength(r){
   const arrival=earthFlightStops(r).at(-1);
   const home=round(arrival.t+arrival.hold)+'s';
   if($('#earth-length').textContent!==home)$('#earth-length').textContent=home;
+  const end=jupiterFlightStops(r).at(-1);
+  const giant=round(end.t+end.hold)+'s';
+  if($('#jupiter-length').textContent!==giant)$('#jupiter-length').textContent=giant;
 }
 function journeyPath(r){
   const stops=[],sys=m31System(M31_ANCHOR);
@@ -102,6 +113,7 @@ function m31ApproachPoint(r){
 }
 function journeyPose(time,path=journey){
   if(path.route==='earth')return earthFlightPose(time,path);
+  if(path.route==='jupiter')return jupiterFlightPose(time,path);
   const {stops,from,group,disk,system,ring,express}=path;
   const r=journeyRadius(stops,time);
   const approach=express||time>=group.t;
@@ -158,9 +170,10 @@ function quickAndromedaFrame(now){
 }
 function updateJourneyCaption(){
   const {route,chapter}=journey;
-  const copy=route==='earth'?earthFlightCaption(chapter):chapter;
-  if(journey.caption===copy.note)return;
-  journey.caption=copy.note;
+  const copy=route==='earth'?earthFlightCaption(chapter):route==='jupiter'?jupiterFlightCaption(chapter):chapter;
+  const label=copy.kicker+'|'+copy.note;
+  if(journey.caption===label)return;
+  journey.caption=label;
   $('#journey-kicker').textContent=copy.kicker;
   $('#journey-kicker').setAttribute('data-kind',copy.kind);
   $('#journey-note').textContent=copy.note;
@@ -172,7 +185,7 @@ function paintJourney(time){
   let step=0;
   for(let i=1;i<stops.length;i++){
     const a=stops[i-1],b=stops[i];
-    const fraction=b.key==='star'?.23:b.key==='disk'?.62:.54;
+    const fraction=b.key==='star'?.23:b.key==='disk'?.62:b.key==='galileo-e6'?.25:.54;
     if(time<lerp(a.t+a.hold,b.t,fraction))break;
     step=i;
   }
@@ -184,8 +197,9 @@ function paintJourney(time){
   }
   journey.time=time;
   const local=journey.route==='earth'&&visitHost()===earth&&chapter.key!=='solar';
-  const radius=local?(chapter.key==='earth'?'Mean solar distance · 1 AU':'Mean lunar distance · 384,400 km'):
-    'View radius ≈ '+formatRadius(r);
+  const detail=journey.route==='jupiter'?jupiterFlightReadout(chapter.key):'';
+  const radius=detail||(local?(chapter.key==='earth'?'Mean solar distance · 1 AU':'Mean lunar distance · 384,400 km'):
+    'View radius ≈ '+formatRadius(r));
   const clock=clockText(time)+' / '+clockText(duration);
   if($('#journey-radius').textContent!==radius)$('#journey-radius').textContent=radius;
   $('#journey-seek').value=time;
@@ -201,16 +215,22 @@ function paintJourney(time){
 }
 function startJourney(route='andromeda'){
   if(m31.active||journey.active)return;
-  const home=route==='earth';
-  if(!home&&waitForM31(startJourney))return;
+  const home=route==='earth',giant=route==='jupiter';
+  if(!home&&!giant&&waitForM31(startJourney))return;
   const c=getCam(),r=c.span;
   const from=journeyOrigin(c);
-  const stops=home?earthFlightStops(r):journeyPath(r),byKey=key=>stops.find(stop=>stop.key===key);
+  const stops=home?earthFlightStops(r):giant?jupiterFlightStops(r):journeyPath(r);
+  const byKey=key=>stops.find(stop=>stop.key===key);
   haltFlight();stopTour();stopMove();setSpin(false);dismiss();closeSearch();closeOptions();
   if(home){
     resetVisit('earth');
     loadEarthMaps();
     if(flags.model)lunarHeights(lunarSites[0]);
+  }
+  if(giant){
+    resetVisit('jupiter');
+    loadOpal();loadGalileans();
+    requestMoonTile(pwyllPass,pwyllPass.id);
   }
   const duration=round(stops.at(-1).t+stops.at(-1).hold);
   const marks=stops.map(({t})=>{
@@ -219,10 +239,11 @@ function startJourney(route='andromeda'){
   Object.assign(journey,{active:true,route,from,stops,duration,marks,chapter:null,savedAt:0,
     solar:byKey('solar'),earth:byKey('earth'),moon:byKey('moon'),landing:byKey('apollo-11'),
     group:byKey('group'),disk:byKey('disk'),system:byKey('system'),
-    ring:home?-1:m31System(M31_ANCHOR).worlds.find(w=>w.type==='ringed').k});
+    ring:home||giant?-1:m31System(M31_ANCHOR).worlds.find(w=>w.type==='ringed').k});
+  if(giant)prepareJupiterFlight(journey,byKey);
   $('#journey-marks').replaceChildren(...marks);
   $('#journey-seek').max=duration;
-  $('#journey').setAttribute('aria-label',home?'Guided Earth flight':'Guided Andromeda flight');
+  $('#journey').setAttribute('aria-label','Guided '+(home?'Earth':giant?'Jupiter':'Andromeda')+' flight');
   $('#journey').hidden=false;$('main').classList.add('guided');
   pauseJourney(still);paintJourney(0);
   if(still)statusMsg('Reduced motion · Use Next chapter to advance');

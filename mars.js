@@ -208,7 +208,8 @@ function initMarsControls(){
   const stops=marsScale.map(([h,r,g,b])=>'rgb('+r+','+g+','+b+') '+(h+8.2)/29.4*100+'%');
   $('#mars-ramp').style.background='linear-gradient(to right,'+stops.join(',')+')';
   for(const layer of marsLayers)$('#mars-'+layer).onclick=()=>{
-    haltFlight();stopMove();setSpin(false);dismiss();
+    // Freeze the clock for comparison without cancelling the move to a site.
+    haltFlight();setSpin(false);dismiss();
     visit.map=layer;lastHud=-1;dirty=true;save();
   };
 }

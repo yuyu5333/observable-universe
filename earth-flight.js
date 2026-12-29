@@ -1,13 +1,15 @@
 'use strict';
-// The same logarithmic camera and time controls serve both flights.
-// Only include distant landmarks that lie ahead of the departure point.
-function earthFlightStops(r){
+// Solar flights share the inbound camera. Only include distant landmarks
+// that lie ahead of the departure point.
+function solarFlightStops(r,planet){
   const modeled=flags.model;
+  const toJupiter=planet===jupiter;
   const start=r>=12400&&r<220000;
   const stops=[{key:'start',t:0,r,hold:.95,
-    kind:modeled?'sim':'inf',title:start?'Milky Way':$('#current').textContent||'Journey to Earth',
-    kicker:start&&modeled?'Our galaxy · Illustration':'Flight to Earth',
-    note:start?'The Sun is about 26,700 light-years from the center of our galaxy. Follow its light to Earth.':
+    kind:modeled?'sim':'inf',title:start?'Milky Way':$('#current').textContent||'Journey to '+planet.name,
+    kicker:start&&modeled?'Our galaxy · Illustration':'Flight to '+planet.name,
+    note:toJupiter?'Follow the Sun to Jupiter. We’ll cross its cloud bands and trace a moon to a crater on the ice.':
+      start?'The Sun is about 26,700 light-years from the center of our galaxy. Follow its light to Earth.':
       'Look for the Sun. Our destination orbits it at a mean distance of one astronomical unit.'}];
   function stop(key,radius,hold,kind,title,kicker,note,travel){
     const a=stops.at(-1);
@@ -26,7 +28,12 @@ function earthFlightStops(r){
   if(modeled&&r>1.2)stop('oort',18000*AU,.45,'sim','Oort Cloud','Hypothesis · Illustration',
     'Long-period comets hint at a distant reservoir of icy bodies. Its shape and size remain uncertain.');
   stop('solar',scales[0],1.55,'sim','Solar System','Enlarged planets · Illustration',
-    'Eight planets circle the Sun. Look for Earth, the third planet from the Sun, and its Moon.');
+    toJupiter?'Look beyond Mars for the largest planet. Jupiter orbits the Sun at about five times Earth’s distance.':
+      'Eight planets circle the Sun. Look for Earth, the third planet from the Sun, and its Moon.');
+  return {stops,stop};
+}
+function earthFlightStops(r){
+  const modeled=flags.model,{stops,stop}=solarFlightStops(r,earth);
   const close=scales[0]/closeZoom(earth);
   stop('earth',close,modeled?4.85:2.6,modeled?'sim':'obs','Earth',
     modeled?'NASA maps · Simulated light':'Blue Marble · July 2004',
@@ -133,6 +140,7 @@ function quickSolarVisit(body,target){
   if(target===earth)loadEarthMaps();
   if(target===mercury)loadMercury();
   if(target===mars)loadMarsMaps();
+  if(target===jupiter){loadOpal();if(!jovianDisk(body))loadGalileans()}
   if(target===saturn)loadRingProfile();
   anim={solarRoute:route,start:performance.now(),ms:stops.at(-1).t};
   goal=0;dirty=true;

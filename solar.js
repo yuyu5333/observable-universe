@@ -57,5 +57,5 @@ function solarHud(){
   if(box.placeholder!==hint)box.placeholder=hint;
 }
 function illustratedBody(o){
-  return o!==earth&&o!==mars&&o!==saturn&&solarBody(o);
+  return o!==earth&&o!==mars&&o!==saturn&&o!==jupiter&&solarBody(o);
 }
