@@ -214,14 +214,15 @@
   }
 
   // A reusable Lambert-like shading mask rotates without rotating the planet texture.
-  function shade() {
-    const n=512, c=surface(n), image=c.createImageData(n,n);
+  function shade(phase=.56,layer=null) {
+    const n=layer?320:512, c=layer||surface(n), image=c.image||=c.createImageData(n,n);
+    const horizontal=Math.sqrt(Math.max(0,1-phase*phase));
     for(let j=0;j<n;j++) for(let i=0;i<n;i++){
       const x=(i+.5)*2/n-1, y=(j+.5)*2/n-1;
       const rr=x*x+y*y;
       if(rr>1) continue;
       const z=Math.sqrt(1-rr), k=(j*n+i)*4;
-      const dot=.83*x+.56*z;
+      const dot=horizontal*x+phase*z;
       const lit=clamp(dot+.04)*ease(clamp(5*(dot+.12)));
       const glow=(1-z)**3*clamp(1+x*1.3);
       image.data[k]=2+185*glow; image.data[k+1]=5+211*glow; image.data[k+2]=13+228*glow;
@@ -362,7 +363,8 @@
     ctx.restore();
   }
 
-  window.drawBody = function(ctx,id,x,y,radius,lightAngle=0,pose=null) {
+  let earthShade,earthPhase;
+  window.drawBody = function(ctx,id,x,y,radius,lightAngle=0,pose=null,phase=.56) {
     if (!(radius>0) || !Object.hasOwn(colors,id)) return;
     const sun = id==='sun';
     const size = radius>52 ? 512 : radius>24 ? 224 : 96;
@@ -388,9 +390,18 @@
     ctx.restore();
     if(!sun) {
       if(!cache.has('shade')) cache.set('shade',shade());
+      let mask=cache.get('shade');
+      if(id==='earth'&&pose){
+        const bin=Math.round(phase*192)/192;
+        if(earthPhase!==bin){
+          earthShade||=surface(320);
+          shade(bin,earthShade);earthPhase=bin;
+        }
+        mask=earthShade.canvas;
+      }
       ctx.save();
       ctx.rotate(lightAngle);
-      ctx.drawImage(cache.get('shade'),-radius,-radius,2*radius,2*radius);
+      ctx.drawImage(mask,-radius,-radius,2*radius,2*radius);
       atmosphere(ctx,id,radius);
       ctx.restore();
     }

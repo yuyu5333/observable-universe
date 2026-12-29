@@ -38,7 +38,27 @@ function frameAtlas(){
   const bottom=H<=540?H-83:mobile()?H-241:H-clamp(.188*H,108,195);
   CX=W/2;CY=(top+bottom)/2;
   R=max(48,min(W*(mobile()?.404:.382),.49*(bottom-top)));
-  if(immersive){CY=H/2;R=.45*min(W,H)}
+  const host=visitHost();
+  const magnification=host&&!visit.observation?visit.mag:1;
+  if(immersive){CY=H/2;R=.45*min(W,H)*magnification;return}
+  const system=m31.active&&flags.model&&!journey.active;
+  if(!host&&!system)return;
+  const gain=system?1-fadeLog(fieldRadius(),m31Sys().span*2.35,m31Sys().span*3.7):
+    fadeLog(detailPower(),1.45,min(4,closeZoom(host)));
+  if(H<=540){
+    const end=H-122;
+    const narrow=host&&W<=570;
+    const left=narrow?min(.61*W,235):min(.405*W,240);
+    CX=lerp(CX,max(W/2,left+(W-left-65)*(narrow?.5:.36)),gain);
+    CY=lerp(CY,(61+end)*.5,gain);
+    R=lerp(R,max(42,min((end-61)*.495,(W-left-65)*.46)),gain);
+  }else if(mobile()){
+    const stacked=H<=740;
+    const start=stacked?203:225,end=H-(stacked?191:245);
+    CY=lerp(CY,(start+end)*.5,gain);
+    R=lerp(R,max(48,min((end-start)*.49,W*(stacked?.316:.404))),gain);
+  }
+  R*=lerp(1,magnification,gain);
 }
 function path3(c,fn,color,width=1,dash=[],segments=160){
   pen.beginPath();let live=false;
@@ -67,18 +87,8 @@ function grid(i,c){
     for(const r of [.53,1.07])path3(c,a=>add(add(centers[2],u,r*cos(a)),v,r*sin(a)),'#a6cbee59',.85,[3,5]);
     return;
   }
-  const scale=i===6?1.31:1.09;
-  for(const r of i===6?[1,scale]:[.25,.5,.75,1])path3(c,a=>ring(r,a),r===scale?'#8fc2f57d':'#83bffc5c',.9,r===1||r===scale?[]:[2,5]);
-  if(i===6){
-    for(let j=0;j<6;j++){
-      const theta=j*PI/6;
-      path3(c,a=>[cos(theta)*cos(a),sin(a),sin(theta)*cos(a)],'#7cc4f954',.7);
-    }
-    for(const phi of [PI/6,-PI/6,PI/3,-PI/3]){
-      path3(c,a=>[cos(phi)*cos(a),sin(phi),cos(phi)*sin(a)],'#7cc4f94d',.68,[3,4]);
-    }
-    path3(c,a=>ring(1.385,a),'#86add055',.74,[2,5]);
-  }
+  const scale=1.09;
+  for(const r of [.25,.5,.75,1])path3(c,a=>ring(r,a),'#83bffc5c',.9,r===1?[]:[2,5]);
   for(let n=0;n<144;n++){
     const t=TAU*n/144;
     const a=c.project(ring(scale,t)),b=c.project(ring(scale+(n%6===0?.033:.012),t));
@@ -87,43 +97,36 @@ function grid(i,c){
     pen.strokeStyle=n%6===0?'#a5d0fcb8':'#a5d0fc66';pen.lineWidth=.84;pen.stroke();
   }
 }
-function shell(c){
+// Both distances are observer-centered limits. Mark one tangent on each
+// surface without enclosing the filaments in an opaque globe.
+function horizonMarks(c){
+  if(immersive)return;
   const origin=c.project(O),r0=hypot(...c.eye);
   if(origin.z<=1.01||r0<1.01)return;
-  // Orthogonal viewing axes about the line from the sphere centre to the eye.
   const axis=norm(c.eye),x=norm(cross(axis,c.up)),y=cross(x,axis);
   const rim=(r,a)=>c.project(add(add(mul(axis,r*r/r0),x,cos(a)*r*sqrt(1-r*r/r0/r0)),y,sin(a)*r*sqrt(1-r*r/r0/r0)));
   const rr=c.focal/sqrt(origin.z**2-1);
   if(!Number.isFinite(rr)||rr>W*4)return;
-  if(hypot(...c.target)<.01&&flags.model){
-    const g=pen.createRadialGradient(origin.x,origin.y,0,origin.x,origin.y,1.22*rr);
-    for(const [t,a] of [[0,0],[.65,.01],[.75,.052],[.8,.19],[.814,.29],[.82,.07],[.86,.04],[1,0]])g.addColorStop(t,'rgba(52,152,255,'+a+')');
-    circle(pen,origin.x,origin.y,1.22*rr,g);
-  }
-  function outline(r,color,width){
-    pen.beginPath();
-    for(let i=0;i<=240;i++){
-      const p=rim(r,TAU*i/240);
-      if(!i)pen.moveTo(p.x,p.y);else pen.lineTo(p.x,p.y);
+  const high=mobile()?.84:PI*.105,low=mobile()?.82:PI*.048;
+  return shells.map((o,i)=>{
+    const a=i?-low:PI-high,r=o.ly/horizon,p=rim(r,a);
+    if(flags.grid&&p.z>.04){
+      const shade=i?'#f4b375':'#9bcaff';
+      const v=norm([p.x-origin.x,p.y-origin.y]);
+      const length=min(rr*.32,154);
+      const guide=pen.createLinearGradient(p.x,p.y,p.x-v[0]*length,p.y-v[1]*length);
+      guide.addColorStop(0,shade+'b8');guide.addColorStop(1,shade+'00');
+      pen.strokeStyle=guide;pen.lineWidth=.8;pen.beginPath();
+      pen.moveTo(p.x,p.y);pen.lineTo(p.x-v[0]*length,p.y-v[1]*length);pen.stroke();
+      for(let k=0;k<10;k++){
+        const d=k*length/10,w=k===0?9:k===5?5:2.4;
+        const x=p.x-v[0]*d,y=p.y-v[1]*d;
+        pen.beginPath();pen.moveTo(x+v[1]*w,y-v[0]*w);
+        pen.lineTo(x-v[1]*w,y+v[0]*w);pen.stroke();
+      }
     }
-    pen.lineWidth=width;pen.strokeStyle=color;pen.stroke();
-  }
-  pen.save();pen.shadowColor='#409fff';pen.shadowBlur=9;
-  outline(1,'#9ad5ffab',.95);
-  pen.shadowBlur=4;outline(45.2/46.1,'#7ea7ff94',1.2);
-  pen.restore();
-  if(!immersive&&flags.grid&&rr>105){
-    for(let k=0;k<180;k++){
-      const a=TAU*k/180,first=rim(1,a),last=rim(.997,a);
-      const v=norm([first.x-last.x,first.y-last.y]);
-      pen.beginPath();pen.moveTo(first.x+v[0]*5,first.y+v[1]*5);
-      const d=k%5===0?10:6.6;
-      pen.lineTo(first.x+v[0]*d,first.y+v[1]*d);
-      pen.strokeStyle=k%5===0?'#aedbfc82':'#aedbf94d';pen.lineWidth=.7;pen.stroke();
-    }
-  }
-  // Shell callouts follow the limb, not a fixed sky coordinate.
-  return [rim(45.2/46.1,PI*.78),rim(1,-.137*PI)];
+    return p;
+  });
 }
 const labelNodes=new Map();
 function tagNode(o){
@@ -194,6 +197,12 @@ function placeOpeningLabels(records,visible,rects){
   place(sun,x,y,a,8);
 }
 function placeTags(i,c,ends,visible){
+  const lens=gravity[visitHost()?.id];
+  if(lens){drawGravity(c,lens);return}
+  if(visitHost()===proxima||visit.body===componentC.id&&visitHosts.proxima.includes(currentTransfer()?.from)){
+    drawProxima(c,visible);return;
+  }
+  if(multipleStars[visitHost()?.id]){drawMultiple(c,visible);return}
   const span=c.span,au=span/AU;
   // Choose recognizable landmarks by their visibility, independently of the ruler.
   const ids=[];
@@ -210,7 +219,7 @@ function placeTags(i,c,ends,visible){
   const following=(journey.active||anim?.express)&&span>=M31_OUT&&span<3.2e6;
   const home=following?'andromeda':ids[0],pinned=focus||selected;
   if(following)ids.unshift('andromeda');
-  if(pinned&&!shells.includes(pinned)&&!stages.includes(pinned))ids.unshift(pinned.id);
+  if(pinned&&pinned!==wormhole&&!pinned.host&&!shells.includes(pinned)&&!stages.includes(pinned))ids.unshift(pinned.id);
   const priorities=[...new Set(ids)].map(byId);
   if(ends)priorities.unshift(...shells);
   const records=priorities.map(o=>{
@@ -235,11 +244,12 @@ function placeTags(i,c,ends,visible){
       p.size=lerp(p.size,min(p.size,o.au?2.2:10),f);
       pen.globalAlpha*=1-(o.au?.68:.16)*f;
     }
-    drawBody(pen,o.id,p.x,p.y,p.size,Math.atan2(sunXY.y-p.y,sunXY.x-p.x),o===focus?state:null);
+    if(o===earth)drawEarthMoon(c,p,records);
+    else drawBody(pen,o.id,p.x,p.y,p.size,Math.atan2(sunXY.y-p.y,sunXY.x-p.x),o===focus?state:null);
     pen.globalAlpha=1;
   }
   if(immersive){
-    if(focus?.kind==='Star'&&focus.stage!==0&&detailPower()>1.7){
+    if(flags.model&&focus?.kind==='Star'&&focus.stage!==0&&detailPower()>1.7){
       const p=c.projectWorld(worldPosition(focus));
       if(p.z>.04)drawBody(pen,'sun',p.x,p.y,min(115,R*.43)*fadeLog(detailPower(),1,7));
     }
@@ -247,18 +257,19 @@ function placeTags(i,c,ends,visible){
   }
   for(let j=records.length-1;j>0;j--){
     const {p,o}=records[j];
-    if(o.au!==undefined&&au<55)continue;
+    if((o.au!==undefined||o===moon)&&au<55)continue;
     if(records.slice(0,j).some(k=>hypot(p.x-k.p.x,p.y-k.p.y)<(mobile()?18:14)))records.splice(j,1);
   }
   for(const rec of [...records].reverse()){
     const {p,o,origin}=rec;
+    if(o===moon)continue;
     if(focus&&detailPower()>1.7&&guideWeight(focus,span)>.5&&o!==focus)continue;
     const emphasis=rec.selected||o===hover;
     if(o.au===undefined){
       if(o===focus&&closeModel(o)&&detailPower()>2&&flags.model&&(gpu.volume||!['Galaxy','Early galaxy'].includes(o.kind)))continue;
       const radius=localRadii[o.id];
       if(radius)p.size=clamp(p.k*radius*groupScale(span)/span*.26,5,55);
-      if(o===focus&&detailPower()>1.7&&o.kind==='Star'){
+      if(o===focus&&detailPower()>1.7&&o.kind==='Star'&&flags.model){
         p.size=min(115,R*.43)*(fadeLog(detailPower(),1,7));
         drawBody(pen,'sun',p.x,p.y,p.size);
       }else{
@@ -271,19 +282,27 @@ function placeTags(i,c,ends,visible){
       }
     }else if(emphasis&&o!==focus)circle(pen,p.x,p.y,p.size+6,null,'#87f5e5',1.1);
   }
-  hot=records.filter(({o})=>!focus||detailPower()<=1.7||o===focus).map(({p,o})=>({p,o}));
+  hot=records.filter(({o})=>!focus||detailPower()<=1.7||o===focus||o===moon)
+    .map(({p,o})=>({p,o:o===earth&&visitHost()===earth&&moonView(visit.body)?byId(visit.body):o}));
   const ruler=groupRuler(c,records);
-  const rects=ruler?[ruler]:[],limit=(ruler?1:0)+(homeMotion?2:journey.active?(mobile()?2:3):mobile()?4:compact()?5:i===0?9:i===6?5:6);
+  const rects=ruler?[ruler]:[],limit=(ruler?1:0)+(homeMotion?2:journey.active?(mobile()?2:3):mobile()?4:compact()?5:i===0?10:i===6?5:6);
   const fontSize=mobile()||W<=760?12:W<=1050?13:14;
   pen.font='500 '+fontSize+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   placeOpeningLabels(records,visible,rects);
+  // Keep both targets accessible on short displays, where only a few
+  // planet labels fit. Their positions still follow the projected bodies.
+  if(i===0&&compact()&&records.some(r=>r.o===moon)){
+    const priority=r=>r.origin?0:r.o===moon?1:r.o===earth?2:3;
+    records.sort((a,b)=>priority(a)-priority(b));
+  }
   for(const {p,o,isShell,origin,selected:chosen} of records){
     if(visible.has(o.id))continue;
-    if(focus&&detailPower()>1.7&&guideWeight(focus,span)>.5)continue;
+    if(o!==moon&&focus&&detailPower()>1.7&&guideWeight(focus,span)>.5)continue;
     if(!flags.names&&!(chosen||o===hover))continue;
-    if(o.au&&au>90)continue;
+    if((o.au||o===moon)&&au>90)continue;
     if(rects.length>=limit&&!chosen)continue;
     const label=tagNode(o);
+    if(o===proxima)label.style.transform='';
     const labelText=compact()&&o.id==='cmb'?'CMB':o.name;
     if(label.textContent!==labelText)label.textContent=labelText;
     label.setAttribute('aria-label',o.name);
@@ -294,13 +313,15 @@ function placeTags(i,c,ends,visible){
     const first=isShell&&!compact()?clamp(.26*R,50,100):origin&&i?max(27,clearance+8):max(13,clearance+8);
     const directions=right?[1,-1]:[-1,1];
     let spot=null;
-    const heights=isShell?[p.y<CY?-first*.53:first*.53,0,26,-26]:origin&&i?[22,-22,0,37]:[0,-18,20,-36,36];
+    const heights=isShell?[p.y<CY?-first*.53:first*.53,0,26,-26]:origin&&i?[22,-22,0,37]:
+      o===moon?[0,-18,20,-36,36,54,-54,72,-72]:[0,-18,20,-36,36];
     for(const dy of heights){
       for(const d of directions){
         const offset=first+(abs(dy)>28&&!isShell?15:0);
         const x=p.x+d*offset-(d<0?width:0),y=p.y+dy;
         if(x<10||x+width>W-10||y<(H<=540?68:mobile()?126:73)||y>H-(H<=540?114:mobile()?250:129))continue;
         if(!journey.active&&x<(mobile()?W:W<=840?342:303)&&y<(H<=540?134:mobile()?171:177))continue;
+        if(i===6&&H<=540&&x<231&&y>H-135)continue;
         if(journey.active&&y>H-(H<=540?154:193))continue;
         if(!mobile()&&H>540&&y>H-max(169,H*.22))continue;
         if(!mobile()&&H>540&&y>H-max(238,H*.265)&&x<min(W*.46,465))continue;
@@ -318,7 +339,7 @@ function placeTags(i,c,ends,visible){
       const end=x-(d===1?6:-width-6);
       const start=norm([d*(abs(y-p.y)||1),p.y-y]);
       const sign=isShell?1:.62;
-      const inset=o.au===undefined?min(10,size+2):size+2;
+      const inset=o.au===undefined&&o!==moon?min(10,size+2):size+2;
       pen.beginPath();pen.moveTo(p.x+start[0]*inset,p.y-start[1]*inset);
       if(abs(y-p.y)>inset)pen.lineTo(p.x+d*abs(y-p.y)*sign,y);
       pen.lineTo(end,y);
@@ -334,10 +355,10 @@ function closeModel(o){
   return !!o && (o.kind==='Early galaxy'||o.kind==='Galaxy'&&o.stage!==3||
     ['Nebula','Supernova remnant','Open cluster','Globular cluster','Supercluster','Galaxy cluster','Quasar'].includes(o.kind));
 }
-function paintCloseModel(c){
+function paintCloseModel(c,visibility){
   if(!flags.model||!closeModel(focus)||detailPower()<=1.3)return;
   const p=worldPosition(focus),zoom=closeZoom(focus),radius=scales[focus.stage]/zoom;
-  const alpha=fadeLog(detailPower(),1.3,zoom*.85)*guideWeight(focus,c.span);
+  const alpha=visibility*fadeLog(detailPower(),1.3,zoom*.85)*guideWeight(focus,c.span);
   const center=mul(p,1/c.span);
   const pos=c.project(center);
   if(pos.z<.04||pos.z>13||abs(pos.x-CX)>W*2||abs(pos.y-CY)>H*2)return;
@@ -353,14 +374,14 @@ function paintCloseModel(c){
   const model=getDeepField(focus);
   if(model)gpu.draw(model,offset,alpha*clamp((R/270)**1.45,.32,2)*clamp((detailPower()/zoom)**1.6,.005,2.25));
 }
-function paintGalaxies(c){
+function paintGalaxies(c,visibility){
   const span=c.span;
-  const group=fadeLog(span,3e4,2e5)*(1-fadeLog(span,3.8e6,21e6));
+  const group=visibility*fadeLog(span,3e4,2e5)*(1-fadeLog(span,3.8e6,21e6));
   // Keep an intervening illustrated spiral arm from hiding the selected
   // OGLE field as the camera crosses the Milky Way on the approach.
   const isolated=isCloud(focus)?
     fadeLog(max(span,hypot(...add(mul(c.target,span),worldPosition(focus),-1))),localRadii[focus.id]*5,160000):1;
-  const mw=isolated*(1-fadeLog(span,2e6,6e6)),scale=groupScale(span);
+  const mw=visibility*isolated*(1-fadeLog(span,2e6,6e6)),scale=groupScale(span);
   const field=fadeLog(span,110,1900);
   const near=focus&&['andromeda','triangulum'].includes(focus.id)&&detailPower()>1;
   const exposure=clamp((R/310)**1.3,.38,2.3)*(focus&&closeModel(focus)?1-.89*fadeLog(detailPower(),1.25,6):1);
@@ -386,14 +407,19 @@ function paintGalaxies(c){
   }
 }
 function render(){
+  frameAtlas();
   dirty=false;gpu.begin(W,H,DPR);pen.clearRect(0,0,W,H);
+  const lens=gravity[visitHost()?.id];
+  updateObservation(lens);
   if(m31.active){renderM31();return}
   const current=active(),visible=new Set(),c=getCam(),s=c.span,au=s/AU;
+  const hostLight=1-lensVisibility(lens);
   const closeUp=focus&&detailPower()>1.3&&closeModel(focus)?fadeLog(detailPower(),1.3,closeZoom(focus)*.75):0;
   const exposure=clamp((R/310)**1.32,.39,2.4)*(1-.87*closeUp);
   const field=(i,opacity,innerFade=0)=>{
     if(opacity<.002)return;
     const layer=inUnits(c,i===7?AU:scales[i]);layer.innerFade=innerFade;
+    if(i===6)layer.web=fadeLog(s,1.1e9,8e9);
     gpu.draw(getBuffer(i),layer,opacity);
   };
   if(flags.stars&&gpu.gl){
@@ -407,26 +433,30 @@ function render(){
     for(const {layer,buf,gain} of m31Layers(diskCam))gpu.draw(buf,layer,gain);
   }
   if(flags.model){
-    paintGalaxies(c);
-    paintCloseModel(c);
+    if(hostLight>0){
+      paintGalaxies(c,hostLight);
+      paintCloseModel(c,hostLight);
+    }
     field(0,1-fadeLog(au,38,160));
     field(7,exposure*(.88+.67*fadeLog(au,55,235)-.43*fadeLog(au,2200,6800))*
       fadeLog(au,3,22)*(1-fadeLog(s,1.45,6.4)),1);
     const fine=fadeLog(s,.58e9,2.1e9)*(1-fadeLog(s,7.8e9,24e9));
     if(fine>.001)gpu.draw(detailedWeb(),inUnits(c,10.6e9),1.82*exposure*fine*clamp((5.2e9/s)**1.6,.01,2));
-    field(6,1.24*exposure*fadeLog(s,450e6,2.37e9)*clamp((horizon/s)**1.03,.04,6.4));
+    const spread=(c.radius/R)**1.35;
+    field(6,1.24*exposure*spread*fadeLog(s,450e6,2.37e9)*clamp((horizon/s)**1.03,.04,6.4));
   }
   paintVariables(c);
-  field(1,exposure*fadeLog(s,.48,4.2)*(1-fadeLog(s,1700,4400))*clamp((175/s)**1.5,.015,1.25));
-  field(5,exposure*fadeLog(s,2.7e6,11e6)*(1-fadeLog(s,2.3e9,14e9))*clamp((437e6/s)**1.75,.013,1.75));
+  const resolved=multipleStars[visitHost()?.id]||visitHost()===proxima?1-fadeLog(detailPower(),1.2,5):1;
+  field(1,exposure*resolved*fadeLog(s,.48,4.2)*(1-fadeLog(s,1700,4400))*clamp((175/s)**1.5,.015,1.25));
+  field(5,hostLight*exposure*fadeLog(s,2.7e6,11e6)*(1-fadeLog(s,2.3e9,14e9))*clamp((437e6/s)**1.75,.013,1.75));
   pen.save();
   let ends=null;
-  if(!immersive&&flags.grid&&(!focus||detailPower()<1.7)){
-    for(let j=0;j<7;j++){
+  if(!lens&&!immersive&&flags.grid&&(!focus||detailPower()<1.7)){
+    for(let j=0;j<6;j++){
       const ratio=s/scales[j];
       let opacity=j===0?1-fadeLog(ratio,1.2,5):fadeLog(ratio,.34,.91)*(1-fadeLog(ratio,1.2,3.4));
       if(opacity<.01)continue;
-      pen.globalAlpha=opacity*(j===0?.86:j===6?.66:.47);
+      pen.globalAlpha=opacity*(j===0?.86:.47);
       grid(j,inUnits(c,scales[j]));
     }
     pen.globalAlpha=1;
@@ -436,7 +466,7 @@ function render(){
     const surface={...h,eye:mul(c.eye,1/h.ratio),target:mul(c.target,1/h.ratio),
       project:v=>{const p=h.project(v);p.z/=h.ratio;return p}};
     pen.globalAlpha=fadeLog(s/horizon,.32,.63);
-    ends=shell(surface);pen.globalAlpha=1;
+    ends=horizonMarks(surface);pen.globalAlpha=1;
   }
   placeTags(current,c,ends,visible);
   pen.restore();

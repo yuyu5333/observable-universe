@@ -29,7 +29,7 @@ const stages=[
   ['Local Group','GALACTIC NEIGHBORHOOD','Andromeda ≈ 2.5 million ly','Landmarks','The Milky Way, Andromeda, Triangulum and many dwarf galaxies form the Local Group. Selected galaxies appear in their observed directions, enlarged for visibility.'],
   ['Nearby Galaxies','LOCAL VOLUME','Radius 95 million ly','2MRS survey','Virgo is a major nearby galaxy cluster. Distances in the 2MRS survey are estimated from redshifts, so individual galaxy motions can shift their apparent positions. Named landmarks use independent published distances.'],
   ['Cosmic Web','LARGE-SCALE STRUCTURE','Radius 720 million ly','2MRS survey','Rotate the view to see galaxies clustering along filaments. The Milky Way obscures part of the sky, leaving a gap in the 2MRS survey. More distant galaxies are also harder to detect.'],
-  ['Observable Universe','COSMIC HORIZON','Radius ≈ 46.1 billion ly','Illustration','The outer shell marks the farthest distance from which signals could have reached us. The inner shell shows where the cosmic microwave background last scattered. The web is illustrative. Named objects use sky coordinates and distances.']
+  ['Observable Universe','COSMIC HORIZON','Radius ≈ 46.1 billion ly','Landmarks only','The two ticks mark distances in all directions. The particle horizon is the limit of signals reaching us today. The nearer tick marks the last scattering of the cosmic microwave background. Named galaxies and quasars use catalog positions and estimated distances. The luminous web is a simulation.']
 ].map(([name,en,metric,source,desc],stage)=>({id:'scale-'+stage,name,en,metric,source,desc,stage,kind:'Scale'}));
 const AU=1/63241.077, horizon=46.1e9, scales=[30.05*AU/1.08,160,50000,1800000,95e6,720e6,horizon];
 const orbitR=au=>sqrt(au/30.05)*1.08;
@@ -73,6 +73,8 @@ function targetAt(s){
   return add(mul(galacticCenter,disk*(1-group)),groupCenter,group*(1-wide));
 }
 function worldPosition(o){
+  if(o.host)return worldPosition(byId(o.host));
+  if(o.kind==='Hypothesis')return targetAt(scales[o.stage]); // Keep the current bookmark as a display origin only.
   if(o.p)return mul(o.p,scales[0]);
   if(shells.includes(o))return O; // Center of the surface. Labels use its visible limb.
   if(stages.includes(o))return targetAt(scales[o.stage]);
@@ -83,7 +85,12 @@ function getCam(){
   if(m31.active)return m31Camera();
   const s=scaleAt(level),span=s/state.zoom;
   const target=add(mul(targetAt(s),1/span),state.shift,state.zoom);
-  const c=atlasCamera(target);
+  // Expand the field across the long dimension without stretching the sky.
+  // Ease in log space so zooming out always shrinks a fixed separation.
+  const width=immersive?.55:.46;
+  const extent=max(R,W*width,min(.62*W,.299*H));
+  const radius=R*pow(min(3.6,extent/R),fadeLog(span,1.1e9,42e9));
+  const c=atlasCamera(target,radius);
   c.span=span;
   c.projectWorld=p=>c.project(mul(p,1/span));
   return c;

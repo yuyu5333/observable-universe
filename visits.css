@@ -1,0 +1,95 @@
+#results .preview{position:relative;flex:none;width:18px;height:18px;display:block;border-radius:50%}
+.preview.moon{box-shadow:inset 5px -2px 1px #dae8fc,0 0 9px #b9cdd630;background:#23344d}
+.preview.shadow{background:#050612;box-shadow:inset 0 0 4px #f4c076,0 0 7px #ffb76975;border:1px solid #ffdc9d}
+.preview.shadow:before{content:"";position:absolute;left:-4px;right:-4px;bottom:5px;height:2px;border-radius:50%;background:#ffde9f;transform:rotate(-21deg)}
+.preview.throat{box-shadow:inset 0 0 4px #ed9969,0 0 5px #ffd09668;border:1px solid #f7ae84;background:radial-gradient(ellipse at 45% 40%,#07101b 22%,#86c5ff 34%,#051925 50%)}
+.preview:is(.binary,.triple):before,.preview.triple:after{content:"";position:absolute;width:8px;height:8px;top:4px;left:0;border-radius:50%;background:#b8e0ff;box-shadow:0 0 7px #87aaff,11px 4px 0 -2px #fff,11px 4px 6px -1px #b6d3ff}
+.preview.triple:before{top:7px;background:#ffefba;box-shadow:0 0 7px #ffc280,10px 1px 0 -1px #ffd69b,10px 1px 6px -1px #f8ba8f}
+.preview.triple:after{width:3px;height:3px;top:0;left:13px;background:#ff916a;box-shadow:0 0 4px #ff844e}
+@media(max-width:860px){
+  #results button{padding:4px 6px;gap:7px;min-height:43px;font-size:14px}
+  #results small{font-size:11px}
+}
+@media(min-width:571px) and (max-width:735px){
+  #matches{position:relative;left:50%;transform:translateX(-50%);width:322px}
+}
+#visit{position:absolute;top:calc(clamp(19px,3.4vh,42px) + 65px);left:var(--pad);z-index:3;padding:5px 7px;width:272px;max-width:calc(100% - 2*var(--pad))}
+main:has(#visit:not([hidden])) #m31-entry,main:is(.guided,.immersive,.in-m31) #visit,main:has(#detail:not([hidden])) #visit{display:none}
+.visit-options,#visit-destinations,#orbit-track{display:flex;align-items:center;gap:4px}
+#lunar-sites{display:flex;border-top:1px solid #d7ebff20;gap:2px;padding-top:3px}
+#lunar-sites button{height:29px;font-size:12px;padding:0 2px}
+#visit-destinations{flex:1}
+#visit button{height:35px;font-weight:550;font-size:13px;color:#c6d0e0;border:1px solid transparent;border-radius:8px;flex:1;white-space:nowrap;padding:0 6px}
+#visit button:is(:hover,[aria-pressed=true]){color:#b4fff3;border-color:#8ffff334;background:#63dcc41a}
+#visit #orbit-play{width:38px;flex:none;color:var(--a)}
+#orbit-play svg{width:17px}
+.companion{display:flex;margin-top:10px;height:38px;width:100%;gap:9px;font-size:14px;color:#bdfff5;border-radius:9px;border:1px solid #a4e2f038}
+.companion svg{width:17px}
+#orbit-track{color:#aab9cc;font-size:11px;gap:9px;padding:4px 6px 1px;white-space:nowrap}
+#orbit-clock{min-width:42px;text-align:right;font-variant-numeric:tabular-nums;color:#edfafb}
+#orbit-note{font-size:11px;color:#bbcdde;margin:2px 4px 5px;font-variant-numeric:tabular-nums}
+#visit button:disabled{color:#687380;cursor:default}
+#eht-figure{margin:0;position:absolute;z-index:2;pointer-events:none}
+#eht-figure img{display:block;margin:auto;height:auto;border-radius:6px}
+#eht-figure figcaption{display:flex;gap:5px 14px;justify-content:center;flex-wrap:wrap;align-items:center;padding-top:9px;font-size:12px;text-shadow:0 1px 6px #000}
+#eht-figure a{pointer-events:auto;color:#b7d2e1;text-decoration:none}
+#eht-figure a:hover{color:var(--a);text-decoration:underline}
+main.eht-mode :is(.tools,#flight,#guide),main.eht-mode:not(.immersive):has(#detail:not([hidden])) #eht-figure{display:none}
+main.worm-mode :is(#guide,#outward),main.worm-mode #flight:after{display:none}
+main.worm-mode #inward{color:var(--a);padding-inline:8px}
+#local-zoom{position:absolute;right:calc(100% + 9px);top:9px;font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;color:#d6fff8;background:#07101cbe;border-radius:10px;padding:4px 6px;pointer-events:none}
+main.in-m31 #local-zoom{display:none}
+#visit:has(#orbit-note:not([hidden])){width:300px}
+@media(max-width:570px){#visit:has(#orbit-note:not([hidden])){width:calc(100% - 2*var(--pad))}}
+#orbit-phase{width:0;min-width:30px;flex:1;accent-color:var(--a);cursor:pointer;height:23px;touch-action:none}
+@media(max-width:570px){#visit{top:119px;width:calc(100% - 2*var(--pad))}}
+@media(max-height:540px){#visit{top:60px;width:220px}#visit button{height:30px;font-size:12px}#orbit-track{padding-block:0}}
+@media(max-height:540px){
+  #lunar-sites button{font-size:10px;padding:0;height:25px}
+  #visit:has(#orbit-note:not([hidden])){width:208px}
+  #visit .visit-options,#visit-destinations{gap:2px}
+  #visit-destinations button{padding-inline:2px;font-size:11px;flex:1 0 auto}
+  #visit #orbit-play{width:26px;padding:0}
+  #visit #orbit-note{font-size:10px;line-height:1.25}
+  #visit #orbit-track{font-size:10px;gap:3px}
+  #visit #orbit-track span:first-child{display:none}
+  main.eht-mode #visit:has(#orbit-note:not([hidden])){width:172px}
+  main.eht-mode #visit button{font-size:11px;padding-inline:1px}
+}
+@media(max-width:570px) and (min-height:541px) and (max-height:740px){
+  #visit{top:115px;padding-block:3px}
+  #visit button{height:31px}
+  #lunar-sites button{height:25px;font-size:11px}
+  #orbit-track{padding-block:1px}
+  #orbit-note{font-size:10px;line-height:1.25;margin-block:2px 3px}
+  main:has(#visit:not([hidden])) .tools{flex-direction:column;right:10px;top:calc(50% + 5px);bottom:auto;transform:translateY(-50%);gap:5px}
+  main:has(#visit:not([hidden])) .column{flex-direction:column}
+  main:has(#visit:not([hidden])) .tools button{height:32px;width:34px}
+  main:has(#visit:not([hidden])) .column button+button:before{height:1px;width:auto;top:0;left:9px;right:9px}
+}
+@media(max-width:370px){
+  #visit-destinations button{padding-inline:2px}
+}
+/* Preserve the distinction between observations and simulations even
+   when landscape mode reduces the readout to its title. */
+@media(max-height:540px){
+  main:not(.in-m31,.guided,.immersive) #english[data-evidence=true]{
+    display:flex;letter-spacing:.85px;font-size:10px;line-height:1.15;gap:6px
+  }
+  #english[data-evidence=true]:before{width:13px}
+  main:not(.in-m31,.guided,.immersive) .readout:has(#english[data-evidence=true]){
+    display:block;max-width:calc(100vw - 316px)
+  }
+}
+@media(max-height:540px) and (max-width:570px){
+  main:not(.in-m31,.guided,.immersive) .readout:has(#english[data-evidence=true]){
+    max-width:calc(100vw - 278px)
+  }
+  #english[data-evidence=true]+.heading #current{font-size:14px;line-height:1.1}
+  #english[data-evidence=true]+.heading #info{width:22px;height:22px;flex:none}
+}
+@media(max-height:540px) and (max-width:459px){
+  main:not(.in-m31,.guided,.immersive) .readout:has(#english[data-evidence=true]){
+    bottom:calc(var(--foot) + 56px);max-width:calc(100vw - 72px)
+  }
+}

@@ -85,6 +85,7 @@ function m31Labels(records){
         const portrait=mobile()&&H>540;
         const bottom=H<=540?(journey.active?154:118):portrait?250:journey.active?190:150;
         if(x<11||x+w>W-14||y<(portrait?132:72)||y>H-bottom)continue;
+        if(m31PickerVisible()&&y<(H<=540?167:portrait?231:223)&&x<(portrait?W:339))continue;
         if(!journey.active&&x<(portrait?248:276)&&y<(H<=540?165:portrait&&H<790?176:218))continue;
         if(!journey.active&&!portrait&&x+w>W-90&&abs(y-H*.46)<119)continue;
         if(used.some(r=>abs(y-r.y)<25&&x<r.x+r.w+9&&x+w>r.x-9))continue;
@@ -160,6 +161,20 @@ function m31FieldStars(c,records){
     records.push({o:m31CatalogObject(i),p:q,label:m31Short(i)});
   }
 }
+// Resolve light and the planet's fixed axis in a frame facing the observer.
+// The light still has a direction when the host is behind the camera.
+function m31Lighting(c,w){
+  const {pole,east,prime}=w.axes;
+  const view=norm(add(add(c.eye,c.star,-1),w.pos,-1/c.span));
+  const right=norm(cross(c.up,view)),up=cross(view,right);
+  const a=dot(pole,right),b=dot(pole,up);
+  const tilt=hypot(a,b)<1e-8?Math.atan2(-dot(east,up),dot(east,right)):Math.atan2(a,b);
+  const x=add(mul(right,cos(tilt)),up,-sin(tilt));
+  const star=norm(mul(w.pos,-1));
+  return {tilt,opening:clamp(dot(pole,view),-1,1),
+    spin:Math.atan2(-dot(x,prime),dot(x,east)),
+    light:[dot(star,x),-dot(star,cross(view,x)),dot(star,view)]};
+}
 function m31Planets(c,records){
   const sys=m31Sys(),s=c.span,scale=sys.span/s,show=1-fadeLog(s,sys.span*1.8,sys.span*8);
   const p=c.project(c.star);
@@ -193,13 +208,13 @@ function m31Planets(c,records){
     if(q.x<-3*q.size||q.x>W+3*q.size||q.y<-3*q.size||q.y>H+3*q.size)continue;
     if(w){
       pen.save();pen.globalAlpha=show;
-      const angle=Math.atan2(p.y-q.y,p.x-q.x);
-      drawExoworld(pen,w.seed,w.type,q.x,q.y,q.size,angle,state.yaw-M31_POSE.yaw,state.pitch-M31_POSE.pitch);
+      drawExoworld(pen,w.seed,w.type,q.x,q.y,q.size,m31Lighting(c,w),
+        w.k===m31.planet&&!m31.motion&&!journey.active&&!visitInMotion());
       pen.restore();
       if(w.type==='ringed')q.size*=1.82;
     }else if(flags.model){
       glow(pen,q.x,q.y,R*.82,m31Index(sys.i)>.89?'248,119,47':'92,159,226',.13+.1*approach);
-      drawExostar(pen,sys.seed,m31Index(sys.i),q.x,q.y,q.size);
+      drawExostar(pen,sys.seed,m31Index(sys.i),q.x,q.y,q.size,c);
     }else{
       q.size=4;circle(pen,q.x,q.y,q.size,'#fffcec');
     }

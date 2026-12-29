@@ -1,4 +1,5 @@
-// Fictional worlds and an illustrated photosphere for the Andromeda fly-through.
+// Illustrated planets and stellar photospheres. The same material system
+// serves both catalog-derived orbits and fictional planetary systems.
 // No texture assets, catalog IDs or stellar measurements are inferred here.
 (() => {
   'use strict';
@@ -22,17 +23,52 @@
     return mix(mix(lattice[t+l],lattice[t+r],u),mix(lattice[b+l],lattice[b+r],u),v);
   }
   const byte = n => max(0, min(255, n)) | 0;
-  // The high byte encodes water coverage or emissive heat. Zero means uncached.
+  // High byte = rock height, water coverage or emissive heat. Zero means uncached.
   const pack = (r,g,b,mask=0) => ((1+254*clamp(mask))<<24) | (byte(r)<<16) | (byte(g)<<8) | byte(b);
   const air = {
-    rocky:[255,175,106], ocean:[76,190,255], gas:[200,160,255],
+    rocky:[255,175,106], basalt:[114,185,235], ocean:[76,190,255], gas:[200,160,255],
     ringed:[138,220,254], ice:[142,248,251], lava:[255,90,35]
   };
 
+  // Scatter impacts in latitude bands. Shorter parallels need fewer cells
+  // for the bowls to project as circles. Jitter each row and keep a margin
+  // around the full rim so adjacent cells and the seam agree at the edges.
+  function impactLayer(seed,count,coverage) {
+    const rows=Array.from({length:count},(_,j)=>{
+      const n=max(1,Math.round(2*count*sin(PI*(j+.5)/count)));
+      const key=seed+imul(j+1,15485863),offset=hash(key);
+      const cells=new Float32Array(4*n);
+      for(let i=0;i<n;i++){
+        const k=key+i*31;
+        if(hash(k+1)>coverage)continue;
+        const r=.09+.174*hash(k+2)**2;
+        cells[4*i]=1/r;
+        cells[4*i+1]=.5+(hash(k+3)-.5)*(.97-2.78*r);
+        cells[4*i+2]=.5+(hash(k+4)-.5)*(.97-2.78*r);
+        cells[4*i+3]=(.47+.53*hash(k+5))*sqrt(r*24/count);
+      }
+      return {n,offset,cells};
+    });
+    return (u,v)=>{
+      const y=v*count,j=min(count-1,floor(y));
+      const {cells,n,offset}=rows[j],x=u*n+offset,i=floor(x),k=4*(i===n?0:i);
+      const scale=cells[k];
+      if(!scale)return 0;
+      const dx=(x-i-cells[k+1])*scale,dy=(y-j-cells[k+2])*scale,d2=dx*dx+dy*dy;
+      if(d2>1.9)return 0;
+      const d=sqrt(d2),lip=ramp(.72,.97,d)*ramp(1.36,.97,d);
+      const bowl=ramp(.9,.45,d),peak=ramp(.24,0,d);
+      return cells[k+3]*(.32*lip-.78*bowl+.19*peak);
+    };
+  }
   function material(seed,type) {
     const a=hash(seed+1)*32, b=hash(seed+2)*193, tint=hash(seed+3)-.5;
     const eyeX=.5+.18*(hash(seed+4)-.5), eyeY=.49+.3*(hash(seed+5)-.5);
     const gas=type==='gas', bands=gas||type==='ringed';
+    const stone=type==='rocky'||type==='basalt';
+    const density=type==='rocky'?.98:.56;
+    const impacts=stone&&[impactLayer(seed,8,density*.47),impactLayer(seed+97,21,density*.69),
+      impactLayer(seed+193,55,density)];
     return (u,v) => {
       // Broad warping bends the finer weather systems and geological strata.
       const x=u*8+a, y=v*4+b;
@@ -89,12 +125,25 @@
         return pack(ash*1.37+39*heat,ash*.91,ash*.96,heat);
       }
       const ridge=abs(q+.32*g+.11*h);
-      const strata=sin(119*relief+3*g)*13+grit*45+h*62;
+      const shard=noise(64*s+4*g,63*t+2*h)-.5;
+      const grain=noise(128*x+2*h,128*y+3*shard)-.5;
+      const scar=impacts[0](u,v)+impacts[1](u,v)+impacts[2](u,v);
+      const strata=sin(106*relief+3*g+.38*shard)*11+grit*24+h*43+shard*17+grain*16;
       const rust=ramp(-.16,.155,relief);
       const mineral=ramp(.088,0,ridge)*(.7+.5*f);
-      return pack(91+140*rust+strata-56*mineral,
-        77+90*rust+strata*.86+18*mineral+tint*42,
-        76+41*rust+strata*.74+43*mineral+tint*39);
+      const height=.44+.32*relief+.09*g+.043*h+.015*grit+.007*shard+.008*grain+.67*scar;
+      if(type==='basalt'){
+        const plateau=ramp(-.067,.02,relief+.18*g+.014*shard);
+        const bed=ramp(.13,.0,abs(p-f*.42-.08*h))*plateau;
+        const fleck=grit*11+g*13+h*23+shard*10+grain*9+scar*37;
+        const silver=plateau*(106+strata)-bed*49;
+        return pack(46+silver*1.22+fleck+mineral*40,
+          52+silver*.96+fleck+mineral*18,65+silver*.63+fleck+18*(1-rust),
+          height+.091*plateau-.041*bed);
+      }
+      return pack(97+144*rust+strata-51*mineral+41*scar,
+        74+88*rust+strata*.86+12*mineral+tint*42+33*scar,
+        59+39*rust+strata*.74+36*mineral+tint*39+26*scar,height+.028*mineral);
     };
   }
 
@@ -102,12 +151,12 @@
   // storage bounded, even after visiting many different stars in one session.
   const cache=new Map();
   let bytes=0;
-  function sprite(key,side,width=0) {
+  function sprite(key,side,width=0,ArrayType=Uint32Array) {
     let sprite=cache.get(key);
     if (sprite) cache.delete(key);
     else {
       if (!lattice) lattice=Float32Array.from({length:65536},(_,i)=>hash(i+1));
-      const cost=side*side*8+width*width*2;
+      const cost=side*side*8+width*width*ArrayType.BYTES_PER_ELEMENT/2;
       while (cache.size && (bytes+cost>12*1024*1024 || cache.size>=36)) {
         const first=cache.keys().next().value;
         bytes-=cache.get(first).cost;
@@ -117,7 +166,7 @@
       canvas.width=canvas.height=side;
       const ctx=canvas.getContext('2d');
       sprite={canvas,ctx,cost,frame:ctx.createImageData(side,side),
-        map:width?new Uint32Array(width*width/2):null};
+        map:width?new ArrayType(width*width/2):null};
       bytes+=cost;
     }
     cache.set(key,sprite);
@@ -137,16 +186,22 @@
     return .44*ramp(2.29,2.215,r)*grit;
   }
 
-  function renderWorld(obj,seed,type,r,light,yaw,pitch) {
+  const bilinear=(a,b,c,d,x,y)=>mix(mix(a,b,x),mix(c,d,x),y);
+  function renderWorld(obj,seed,type,r,{light,opening:si,spin:longitude}) {
     const {frame,map}=obj, data=frame.data, size=frame.width, half=size/2;
     const ringed=type==='ringed', water=type==='ocean', lava=type==='lava';
-    const w=4*r, h=w/2, shader=obj.shader ||= material(seed,type);
-    const lt=.83*cos(light), lv=.83*sin(light), lz=.558;
-    const angle=pitch+.16+(ringed?.23:0)+.18*(hash(seed+8)-.5);
-    const si=sin(angle), co=cos(angle), sunElevation=lv*co-lz*si;
+    const stone=type==='rocky'||type==='basalt';
+    const w=obj.width, h=w/2, shader=obj.shader ||= material(seed,type);
+    const fetch=(x,y)=>{
+      const i=y*w+x;
+      return map[i]||(map[i]=shader((x+.5)/w,(y+.5)/h));
+    };
+    const [lt,lv,lz]=light;
+    const co=sqrt(max(0,1-si*si)), sunElevation=lv*co-lz*si;
+    const alongPrime=lv*si+lz*co;
     const opening=abs(si)<.009?(si<0?-.009:.009):si;
-    const tint=air[type], depth=type==='rocky'?.36:lava?.68:1;
-    const spin=.5+yaw/TAU, glint=1/sqrt(2+2*lz);
+    const tint=air[type], depth=type==='rocky'||type==='basalt'?.36:lava?.68:1;
+    const spin=.5+longitude/TAU, glint=1/sqrt(max(.0001,2+2*lz));
     data.fill(0);
     for (let j=0;j<size;j++) {
       const y=(j+.5-half)/r, yy=y*y, ry=y/opening, rz=ry*co;
@@ -159,25 +214,43 @@
           const z=sqrt(max(0,1-rr)), sun=x*lt+y*lv+z*lz;
           const day=ramp(-.13,.65,sun);
           if (rr<1) {
-            const u=spin+Math.atan2(x,co*z+si*y)/TAU;
-            const v=.5+Math.asin(max(-1,min(1,co*y-si*z)))/PI;
-            const col=floor((u-floor(u))*w), row=min(h-1,floor(v*h));
-            const idx=row*w+col;
-            const tex=map[idx] || (map[idx]=shader((col+.5)/w,(row+.5)/h));
-            let direct=sqrt(clamp(sun+.054))*ramp(-.09,.12,sun);
+            const prime=co*z+si*y,south=co*y-si*z;
+            const u=spin+Math.atan2(x,prime)/TAU;
+            const v=.5+Math.asin(max(-1,min(1,south)))/PI;
+            const tx=(u-floor(u))*w-.5,ty=max(0,min(h-1,v*h-.5));
+            const col=floor(tx),row=floor(ty),fx=tx-col,fy=ty-row;
+            const l=col<0?w-1:col,m=l===w-1?0:l+1,b=min(h-1,row+1);
+            const A=fetch(l,row),B=fetch(m,row),C=fetch(l,b),D=fetch(m,b);
+            let incidence=sun;
+            if(stone&&r>=48&&sun>-.1){
+              // Bilinear central differences in the surface tangent plane.
+              // The shorter east-west arc needs a latitude correction.
+              const west=l===0?w-1:l-1,east=m===w-1?0:m+1;
+              const top=max(0,row-1),bottom=min(h-1,b+1);
+              const a0=A>>>24,a1=B>>>24,a2=C>>>24,a3=D>>>24;
+              const dx=bilinear(a1-(fetch(west,row)>>>24),(fetch(east,row)>>>24)-a0,
+                a3-(fetch(west,b)>>>24),(fetch(east,b)>>>24)-a2,fx,fy);
+              const dy=bilinear(a2-(fetch(l,top)>>>24),a3-(fetch(m,top)>>>24),
+                (fetch(l,bottom)>>>24)-a0,(fetch(m,bottom)>>>24)-a1,fx,fy);
+              const cosLat=sqrt(max(.018,1-south*south)),scale=.018*w/(2*TAU*254);
+              const eastSlope=dx*scale/cosLat,southSlope=dy*scale;
+              const delta=(eastSlope*(prime*lt-x*alongPrime)+southSlope*(sunElevation-south*sun))/cosLat;
+              incidence=(sun-delta)/sqrt(1+eastSlope*eastSlope+southSlope*southSlope);
+            }
+            let direct=sqrt(clamp(incidence+.054))*ramp(-.09,.12,sun);
             if (ringed&&sun>0&&abs(sunElevation)>.001) {
               const hit=(si*z-co*y)/sunElevation;
               if (hit>0&&hit<2.3) direct*=1-.73*density(sqrt(1+hit*(2*sun+hit)));
             }
             const edge=1-z, airLight=depth*edge*edge*(.09+.69*day);
             const diffuse=.053+direct*(.76+.27*z);
-            red=((tex>>>16)&255)*diffuse+tint[0]*airLight+2;
-            green=((tex>>>8)&255)*diffuse+tint[1]*airLight+4;
-            blue=(tex&255)*diffuse+tint[2]*airLight+10;
-            const mask=((tex>>>24)-1)/254;
+            red=bilinear(A>>>16&255,B>>>16&255,C>>>16&255,D>>>16&255,fx,fy)*diffuse+tint[0]*airLight+2;
+            green=bilinear(A>>>8&255,B>>>8&255,C>>>8&255,D>>>8&255,fx,fy)*diffuse+tint[1]*airLight+4;
+            blue=bilinear(A&255,B&255,C&255,D&255,fx,fy)*diffuse+tint[2]*airLight+10;
+            const mask=(bilinear(A>>>24,B>>>24,C>>>24,D>>>24,fx,fy)-1)/254;
             if (water) {
               const highlight=clamp((sun+z)*glint);
-              const shine=mask*(98*highlight**42+98*highlight**240);
+              const shine=day*mask*(98*highlight**42+98*highlight**240);
               red+=shine;green+=shine;blue+=shine;
             }
             if (lava) {
@@ -220,20 +293,25 @@
   function resolution(radius) {
     return radius<=9?12:radius<=19?24:radius<=38?48:radius<=80?96:184;
   }
-  window.drawExoworld=function(ctx,seed,type,x,y,radius,lightAngle=0,yaw=0,pitch=0) {
+  window.drawExoworld=function(ctx,seed,type,x,y,radius,pose,settled=false) {
     if (!(radius>0)||!Object.hasOwn(air,type)) return;
-    const r=resolution(radius), side=2*Math.ceil(r*(type==='ringed'?2.32:1.1));
-    const obj=sprite(type+':'+seed+':'+r,side,4*r);
-    const tilt=(hash(seed+9)<.5?-1:1)*(.18+.29*hash(seed+10));
-    if (obj.light!==lightAngle||obj.yaw!==yaw||obj.pitch!==pitch) {
-      renderWorld(obj,seed,type,r,lightAngle-tilt,yaw,pitch);
-      obj.light=lightAngle;obj.yaw=yaw;obj.pitch=pitch;
+    const fine=settled&&radius>122&&type!=='ringed';
+    const r=fine?(radius>226?320:232):resolution(radius), side=2*Math.ceil(r*(type==='ringed'?2.32:1.1));
+    // Reserve room for the 184 px interactive radius alongside the
+    // largest settled frame within the same 12 MiB pixel budget.
+    const width=fine?min(1728,6*r):4*r;
+    const obj=sprite(type+':'+seed+':'+r,side,width);
+    obj.width=width;
+    const frame=[...pose.light,pose.opening,pose.spin];
+    if(!obj.frameKey||frame.some((n,i)=>abs(n-obj.frameKey[i])>1e-5)) {
+      renderWorld(obj,seed,type,r,pose);
+      obj.frameKey=frame;
     }
     const w=side*radius/r;
     ctx.save();
     ctx.globalCompositeOperation='source-over';
     ctx.translate(x,y);
-    ctx.rotate(tilt);
+    ctx.rotate(pose.tilt);
     ctx.drawImage(obj.canvas,-w/2,-w/2,w,w);
     ctx.restore();
   };
@@ -250,53 +328,96 @@
     return [1,2,3].map(j=>Math.round(mix(a[j],b[j],t)));
   }
 
-  function renderStar(obj,seed,color,r) {
-    const {frame}=obj, data=frame.data, size=frame.width, half=size/2;
-    const a=hash(seed+17)*63, b=hash(seed+18)*87;
-    for (let j=0;j<size;j++) for (let i=0;i<size;i++) {
-      const x=(i+.5-half)/r, y=(j+.5-half)/r, rr=x*x+y*y;
-      if (rr>2.72) continue;
-      const d=sqrt(rr), k=4*(j*size+i);
-      let light,white,alpha;
-      if (d<=1) {
-        const z=sqrt(1-rr), u=x*(1.4-.4*z)*5+a, v=y*(1.4-.4*z)*5+b;
-        const f=noise(u,v)-.5, g=noise(3*u+f,3*v-f)-.5;
-        const tu=12*u+3*f+2*g, tv=12*v-4*f+3*g;
-        const grain=noise(tu*2,tv*2)-.5;
-        const cell=noise(tu+g,tv+f);
-        const line=1-abs(noise(u*5+g,v*5+f)*2-1);
-        const spot=ramp(-.27,-.46,f+.34*g+.08*grain)*ramp(.79,.2,abs(y-.22*x));
-        const heat=.25*f+.32*g+.18*grain+.32*cell+.19*line**5;
-        light=.67+.34*z+heat-.76*spot;
-        white=max(0,(z*.29+heat-.21)*120);
-        alpha=1;
-      } else {
-        // Curved radial streamers, rooted in larger magnetic regions.
-        const h=d-1, u=x/d, v=y/d;
-        const fan=noise(a+u*5,b+v*5);
-        const curl=h*(fan-.5)*.78;
-        const px=u-v*curl, py=v+u*curl;
-        const streamer=noise(px*31+a,py*31+b);
-        const filament=noise(px*119+b+h*2,py*119+a-h*2);
-        const jet=fan*fan*(.33+streamer)*(.5+.82*filament);
-        alpha=(.83*exp(-h*50)+jet*exp(-h*(11-6*streamer)))*ramp(.65,.35,h);
-        light=1.06;white=36*exp(-h*24);
+  // Evaluate a noise volume in the star's own frame. Neighboring directions
+  // agree across the longitude seam and converge at each pole.
+  function volume(x,y,z) {
+    const i=floor(z), u=x+37*i, v=y+23*i;
+    return mix(noise(u,v),noise(u+37,v+23),smooth(z-i));
+  }
+  function photosphere(seed,width) {
+    const a=hash(seed+17)*63, b=hash(seed+18)*87, c=hash(seed+19)*173;
+    const step=TAU/width, half=width/2;
+    // Cache coordinates as well as heat. Only generate the visible hemisphere.
+    const lon=Array.from({length:width},(_,i)=>(i+.5)*step-PI);
+    const lat=Array.from({length:half},(_,i)=>(i+.5)*step-PI/2);
+    const sx=lon.map(sin), sz=lon.map(cos), sy=lat.map(sin), r=lat.map(cos);
+    return (col,row)=>{
+      const x=sx[col]*r[row], y=sy[row], z=sz[col]*r[row];
+      const f=volume(x*2+a,y*2+b,z*2+c)-.5;
+      const g=volume(y*4.7+b,z*4.7+c,x*4.7+a)-.5;
+      const u=x+g*.065+f*.17, v=y+f*.12-g*.08, w=z+g*.13-f*.09;
+      const cell=volume(u*10+a,v*10+b,w*10+c)-.5;
+      const veil=volume(u*23+c+cell*.9,v*23+a+g,w*23+b)-.5;
+      const line=volume(v*47+g*3,w*47+veil,u*47+cell)-.5;
+      const grain=volume(u*117+veil*2,v*117+cell,w*117+line*2)-.5;
+      const thread=ramp(.095,0,abs(veil+.34*line+.21*grain));
+      const heat=.46+f*.76+g*.48+cell*.42+veil*.32+line*.29+grain*.33+.14*thread;
+      return 1+floor(254*clamp(heat));
+    };
+  }
+
+  function renderStar(obj,seed,color,r,view) {
+    const {frame,map}=obj, data=frame.data, size=frame.width, half=size/2;
+    const {right:X,up:Y,back:Z}=view;
+    const width=r*6, height=width/2;
+    const pale=ramp(105,214,color[1]);
+    const texel=obj.shader ||= photosphere(seed,width);
+    const heat=(i,j)=>{
+      const index=j*width+i;
+      return map[index] || (map[index]=texel(i,j));
+    };
+    // Linear filtering keeps fine granulation attached to the sphere in motion.
+    const sample=(a,b,c)=>{
+      const s=width*(.5+Math.atan2(a,c)/TAU)-.5;
+      const t=max(0,min(height-1,height*(.5+Math.asin(max(-1,min(1,b)))/PI)-.5));
+      const u=floor(s), v=floor(t), n=min(v+1,height-1);
+      const l=u<0?width-1:u, h=u+1===width?0:u+1;
+      return mix(mix(heat(l,v),heat(h,v),s-u),mix(heat(l,n),heat(h,n),s-u),t-v)/255;
+    };
+    const rim=obj.rim ||= new Float32Array(8*r);
+    for(let i=0;i<rim.length;i++) {
+      const angle=TAU*i/rim.length-PI, x=cos(angle), y=sin(angle);
+      const a=x*X[0]-y*Y[0],b=x*X[1]-y*Y[1],c=x*X[2]-y*Y[2];
+      rim[i]=.6*sample(a,b,c)+.4*volume(7*a,7*b,7*c);
+    }
+    for(let j=0;j<size;j++) {
+      const y=(j+.5-half)/r;
+      const edge=r*sqrt(max(0,2.72-y*y));
+      for(let i=floor(half-edge);i<half+edge;i++) {
+        const x=(i+.5-half)/r, rr=x*x+y*y, k=4*(j*size+i);
+        let light,white,alpha;
+        if(rr<=1) {
+          const z=sqrt(1-rr);
+          const heat=sample(x*X[0]-y*Y[0]+z*Z[0],x*X[1]-y*Y[1]+z*Z[1],x*X[2]-y*Y[2]+z*Z[2]);
+          const limb=.55+.45*sqrt(z);
+          light=(.61+.98*heat)*limb*(1-.18*pale);
+          white=(12+184*heat*heat)*limb*(1-.52*pale);
+          alpha=1;
+        } else {
+          const h=sqrt(rr)-1;
+          const angle=(.5+Math.atan2(y,x)/TAU)*rim.length;
+          const l=floor(angle), f=mix(rim[l],rim[(l+1)%rim.length],angle-l);
+          const flare=f*f*exp(-h*(18-11*f));
+          alpha=(.87*exp(-h*49)+flare)*ramp(.65,.26,h);
+          light=1;white=33*exp(-h*24);
+        }
+        data[k]=light*color[0]+white;
+        data[k+1]=light*color[1]+white;
+        data[k+2]=light*color[2]+white*.69;
+        data[k+3]=255*alpha;
       }
-      data[k]=light*color[0]+white;
-      data[k+1]=light*color[1]+white;
-      data[k+2]=light*color[2]+white;
-      data[k+3]=255*alpha;
     }
     obj.ctx.putImageData(frame,0,0);
   }
 
-  window.drawExostar=function(ctx,seed,colorIndex,x,y,radius) {
+  window.drawExostar=function(ctx,seed,colorIndex,x,y,radius,view) {
     if (!(radius>0)) return;
     const color=starColor(colorIndex), r=resolution(radius), side=2*Math.ceil(r*1.66);
-    const obj=sprite('star:'+seed+':'+color+':'+r,side);
-    if (!obj.ready) {
-      renderStar(obj,seed,color,r);
-      obj.ready=true;
+    const obj=sprite('star:'+seed+':'+color+':'+r,side,6*r,Uint8Array);
+    const frame=[...view.back,...view.right];
+    if(!obj.frameKey||frame.some((n,i)=>abs(n-obj.frameKey[i])>1e-5)) {
+      renderStar(obj,seed,color,r,view);
+      obj.frameKey=frame;
     }
     ctx.save();
     ctx.globalCompositeOperation='source-over';

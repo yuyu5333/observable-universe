@@ -77,6 +77,15 @@ function m31Stars(){
 // The hypothetical systems have reproducible orbital radii, phase angles,
 // and appearances. No orbital parameter comes from a planet survey.
 const m31Types={lava:'Lava world',rocky:'Rocky planet',ocean:'Ocean world',gas:'Gas giant',ringed:'Ringed giant',ice:'Ice giant'};
+function m31Axes(frame,type,seed){
+  // Use a separate stream so changing a pole never reshuffles the system.
+  const random=rng(seed),ringed=type==='ringed';
+  const tilt=ringed?-.32-.12*random():.79*(random()-.5);
+  const latitude=ringed?.34+.13*random():.42*(random()-.5);
+  const east=add(mul(frame.right,cos(tilt)),frame.up,-sin(tilt));
+  const pole=add(mul(cross(frame.back,east),cos(latitude)),frame.back,sin(latitude));
+  return {east,pole,prime:cross(east,pole)};
+}
 function m31System(i){
   if(m31.system?.i===i)return m31.system;
   const seed=Math.imul(i+593,196613)>>>0,random=rng(seed);
@@ -92,13 +101,39 @@ function m31System(i){
     const angle=[.2,2.82,4.64,1.34,5.91,3.66][k]+.32*(random()-.5);
     const a=(.158+.925*k/(count-1))*(.95+.10*random())*span;
     const orbit=t=>add(mul(u,a*cos(t)),v,a*sin(t));
-    return {type,k,seed:floor(random()*1e9),a,orbit,pos:orbit(angle),name:m31Types[type],
+    const id=floor(random()*1e9);
+    return {type,k,seed:id,axes:m31Axes(frame,type,id),a,orbit,pos:orbit(angle),name:m31Types[type],
       size:[7,8,10,17,15,13][types.indexOf(type)]*(.9+.2*random())};
   });
   return m31.system={i,seed,span,worlds};
 }
 const m31Sys=()=>m31System(m31.source);
 const m31World=()=>flags.model?m31Sys().worlds[m31.planet]:null;
+function m31PickerVisible(){
+  return m31.active&&flags.model&&!journey.active&&fieldRadius()<m31Sys().span*2.35;
+}
+// A button approach starts on a lit face. Rotate the camera, leaving the
+// planets, light source and physical phases exactly where they were.
+function m31Landing(w){
+  const c=camera(0,0,1,1.38+M31_POSE.yaw,.43+M31_POSE.pitch,3.2,O,-.12);
+  const light=norm(mul(w.pos,-1)),mu=dot(light,c.back);
+  if(mu>.16)return M31_POSE;
+  const x=abs(mu)>.999999?c.right:norm(add(c.back,light,-mu));
+  const y=cross(light,x);
+  for(const angle of [0,.24,-.24,.53,-.53,1,-1,PI/2,-PI/2]){
+    const v=add(mul(x,cos(angle)),y,sin(angle));
+    const back=norm(add(mul(v,sqrt(1-.31**2)),light,.31));
+    if(w.type==='ringed'&&abs(dot(back,w.axes.pole))<.18)continue;
+    return {yaw:shortAngle(Math.atan2(back[0],back[2])-1.38),pitch:Math.asin(back[1])-.43,orbit:0};
+  }
+  return M31_POSE;
+}
+function visitM31Body(k){
+  if(!m31.active||!flags.model)return;
+  const system=m31Sys(),w=system.worlds[k];
+  if(k!==-1&&!w)return;
+  m31Go(system.span*(w ? .012 : .037),m31.source,k,w?m31Landing(w):M31_POSE);
+}
 const m31Limit=()=>m31Sys().span*(m31World() ? .012 : .037);
 const m31Field=()=>m31.source>=M31_W||m31.source===M31_ANCHOR?460:2100;
 const m31Weight=r=>1-fadeLog(r,6800,M31_DISK);
@@ -124,13 +159,12 @@ function m31Camera(){
 function m31Frame(active){
   if(active)variablesHud(null);
   m31.active=active;m31.motion=null;lastHud=-1;
-  if(!active){m31.band=0;$('#m31-bands').hidden=true;$('main').classList.remove('band-view')}
+  if(!active){m31.band=0;$('#m31-bands').hidden=$('#m31-worlds').hidden=true;$('main').classList.remove('band-view')}
   $('main').classList.toggle('in-m31',active);
-  $('#inward').title=active?'Fly into M31 · Hold W':'Fly toward the Sun · Hold W';
-  $('#outward').title=active?'Fly back toward the Local Group · Hold S':'Fly toward the horizon · Hold S';
+  displayFlight(cruise);
   $('#route').hidden=$('#provenance').hidden=!active;
   $('nav').hidden=active;$('#back').hidden=true;
-  $('#search').placeholder=active?'Search the atlas or a source ID':'Search stars, galaxies, and more';
+  $('#search').placeholder=active?'Search the atlas or a source ID':'Search or explore destinations';
   hot=[];dirty=true;
 }
 function m31SetRadius(r){
@@ -190,12 +224,16 @@ function m31Go(to,source=m31.source,planet=-1,pose=null,exit=false){
   if(source!==m31.source&&r<30){
     follow={source,to,planet,pose};
     to=M31_DISK;source=m31.source;planet=-1;
+  }else if(!still&&source===m31.source&&planet!==m31.planet&&r<m31Sys().span*.96&&to<m31Sys().span){
+    follow={source,to,planet,pose};
+    to=m31Sys().span;planet=-1;
   }
   if(planet<0&&to>=m31Sys().span&&r<m31Sys().span&&m31World())planet=m31.planet;
   m31Target(source,planet);
   const travel=abs(Math.log(to/r));
   m31.motion={r,to,follow,pan:state.shift,yaw:state.yaw,pitch:state.pitch,orbit:state.orbit,pose,exit,
-    start:performance.now(),ms:still?0:clamp(820+travel*325,850,6750)};
+    start:performance.now(),ms:still?0:clamp(to<=m31Sys().span&&r<=m31Sys().span*1.05?
+      720+travel*192:820+travel*325,850,6750)};
   dirty=true;
 }
 function m31Animate(now){

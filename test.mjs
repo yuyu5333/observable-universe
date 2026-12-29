@@ -7,12 +7,31 @@ import { strict as assert } from 'node:assert';
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const html = read('index.html');
 assert(html.includes('lang="en"'));
-for (const [, file, version] of html.matchAll(/(?:src|href|data-survey)="([\w/.-]+\.(?:css|js))(?:\?v=([\da-f]+))?"/g)) {
+for(const [folder,name,width,height] of [
+  ['moon','lroc',2048,1024],['moon','lola',1024,512],['eht','sgr-a',1280,1280],['eht','m87',1280,746]
+]){
+  const url=html.match(new RegExp('data-map="(catalog/'+folder+'/'+name+'-[0-9a-f]{12}\\.jpg)"'))?.[1];
+  assert(url,name+' observation data source');
+  const bytes = readFileSync(new URL(url,import.meta.url));
+  assert(url.includes(createHash('sha256').update(bytes).digest('hex').slice(0,12)));
+  assert.equal(bytes.readUInt16BE(0),0xffd8);
+  assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9);
+  let dimensions;
+  for(let i=2;bytes[i]===255&&bytes[i+1]!==218;i+=bytes.readUInt16BE(i+2)+2){
+    const k=bytes[i+1];
+    assert(k<=224||k===238,'unexpected embedded metadata');
+    if(k===192||k===194)dimensions=[bytes.readUInt16BE(i+7),bytes.readUInt16BE(i+5)];
+  }
+  assert.deepEqual(dimensions,[width,height]);
+}
+for (const [, file, version] of html.matchAll(/(?:src|href|data-survey|data-terrain)="([\w/.-]+\.(?:css|js))(?:\?v=([\da-f]+))?"/g)) {
   const current = createHash('sha256').update(read(file)).digest('hex').slice(0,12);
   assert.equal(version, current, file+' changed. Run node build.mjs --stamp to update asset URLs.');
 }
-const scripts = Array.from(html.matchAll(/<script (?:src|data-survey)="([^"]+)"/g), m => m[1].split('?')[0]);
+const scripts = Array.from(html.matchAll(/<script (?:src|data-survey|data-terrain)="([^"]+)"/g), m => m[1].split('?')[0]);
 assert.equal(html.match(/<script data-survey="catalog\//g)?.length,7);
+assert.equal(html.match(/<script data-terrain="catalog\/moon\//g)?.length,3,
+  'the three numerical elevation crops load outside the initial survey set');
 assert(scripts.indexOf('controls.js')<scripts.indexOf('catalog/stars/star-data.js'));
 assert(scripts.includes('scene.js') && scripts.indexOf('atlas.js') < scripts.indexOf('navigation.js'));
 assert(scripts.indexOf('navigation.js') < scripts.indexOf('scene.js'));
@@ -20,10 +39,17 @@ assert(scripts.indexOf('navigation.js') < scripts.indexOf('scene.js'));
 // Load the same classic scripts as the page, with an inert canvas for the
 // renderer constructor. Do not replace or truncate any of the camera code.
 const listeners = {}, elements = new Map();
+const labelPen={
+  lines:[],save(){},restore(){},beginPath(){this.path=[]},
+  moveTo(x,y){this.path.push([x,y])},lineTo(x,y){this.path.push([x,y])},
+  arc(){},fill(){},stroke(){if(this.path.length)this.lines.push(this.path)},
+  measureText(text){return {width:7.5*text.length}}
+};
 function element() {
   return {
     style: {setProperty() {}}, classList: {toggle() {}, add() {}, remove() {}},
-    getContext: () => null, append() {}, setAttribute() {}, removeAttribute() {},
+    getContext: () => null, append() {},
+    setAttribute(k,v) {this[k]=String(v)}, removeAttribute(k) {delete this[k]},
     blur() {}, focus() {}, closest() {return null}, replaceChildren() {},
     addEventListener() {}, querySelector: element
   };
@@ -35,6 +61,7 @@ const context = createContext({
     querySelectorAll: () => [],
     querySelector(name) {
       if (!elements.has(name)) elements.set(name, element());
+      if(name==='#scene')elements.get(name).getContext=()=>labelPen;
       return elements.get(name);
     },
     createElement: element, addEventListener() {}
@@ -57,6 +84,19 @@ for (const file of scripts) {
   if(file==='controls.js')runInContext(`
     assert(atlasStarted&&level===2&&!surveys.loaded);
     assert(!getBuffer(1)&&!getBuffer(5));
+    for(const id of ['sgr-a','m87-star','wormhole','moon','change-4','sirius','alpha-centauri-c','proxima-d']){
+      atlasStarted=false;
+      location.hash='#visit='+id;launchLocalVisit();
+      assert(atlasStarted&&!surveys.loaded&&visitHost()&&visit.body===id,'local destination before large surveys · '+id);
+      location.hash='#v='+[level,state.yaw,state.pitch,state.zoom,...state.shift].join(',')+'&near='+focus.id+visitHash();
+      atlasStarted=false;launchLocalVisit();
+      assert(atlasStarted&&visit.body===id,'saved local camera before large surveys · '+id);
+    }
+    for(const link of ['#m31=7401','#v=3,0,0,1,0,0,0&near=lmc','#visit=unknown']){
+      atlasStarted=false;location.hash=link;
+      launchLocalVisit();assert(!atlasStarted,'keep catalog-dependent deep links pending');
+    }
+    atlasStarted=true;location.hash='';restore();
     startJourney();
     assert(!journey.active&&surveys.pending===startJourney);
     assert($('#survey-state').textContent.includes('queued'));
@@ -115,6 +155,189 @@ function checkAtlas() {
   assert.equal(stages.length, 7);
   assert.equal(objects.length, 48);
   assert.equal(bodies.length, 9);
+  const moon=byId('moon');
+  assert(moon&&moon.host==='earth','the Moon should be a searchable satellite of Earth');
+  assert.equal(moon.metric,'384,400 km');
+  for(let i=0;i<=32;i++){
+    const a=lunarFrame(i/32),b=lunarFrame(i/32+1);
+    close(hypot(...a.radial),1,'orbital radius');
+    vector(a.radial,b.radial,'lunar return');
+    close(dot(a.front,a.radial),-1,'the near side always faces Earth');
+    vector(cross(a.east,a.north),a.front,'lunar map orientation');
+  }
+  const earthCamera=lunarPose(0);
+  const naturalView=camera(0,0,1,1.38+earthCamera.yaw,.43+earthCamera.pitch,3.2,O);
+  vector(naturalView.back,lunarFrame(0).front,'initial lunar view faces the near side');
+  const startLight=dot(naturalView.back,lunarFrame(0).sun);
+  assert(startLight>.35&&startLight<.9,'the Moon should show both illuminated terrain and a terminator');
+  for(const [id,lat,lon] of [['apollo-11',.67416,23.47314],['change-4',-45.4561,177.5885],['change-6',-41.6385,-153.9852]]){
+    const site=byId(id);
+    assert(site&&site.host==='moon','a searchable lunar site · '+id);
+    const time=siteLightTime(site);
+    const frame=lunarFrame(time),p=lunarSurfaceNormal(frame,site);
+    close(hypot(...p),1,'point on the lunar globe');
+    close(Math.asin(dot(p,frame.north))/RAD,lat,'lunar latitude');
+    close(Math.atan2(dot(p,frame.east),dot(p,frame.front))/RAD,lon,'east-positive lunar longitude');
+    const field=lunarHeights(site);
+    assert(field&&field.grid.length===512*512);
+    const height={'apollo-11':-1915,'change-4':-5931,'change-6':-5255}[id];
+    close(field.meters,height,'nearest LOLA cell in meters relative to 1737.4 km');
+    const x=Math.floor((lon+180)*16),y=Math.floor((90-lat)*16);
+    assert.equal(field.x,x-256);assert.equal(field.y,y-256);
+    const center=lunarGradient(field,(x+.5)/5760,(y+.5)/2880);
+    close(center.east,field.grid[256*512+257]-field.grid[256*512+255],'adjacent east-west samples');
+    if(id==='change-4'){
+      const a=lunarGradient(field,0,(y+.5)/2880),b=lunarGradient(field,1,(y+.5)/2880);
+      close(a.east,b.east,'relief wraps at the anti-meridian');
+      close(a.north,b.north,'meridian continuity');
+      assert.equal(a.weight,1);
+    }
+    assert.equal(lunarGradient(field,.22,.1).weight,0,'no extrapolation outside the site crop');
+    assert(dot(p,frame.sun)>.4,'land on a lit region');
+    assert((dot(p,frame.front)>0)===(id==='apollo-11'),'near and far side');
+    const pose=lunarPose(time,site);
+    const c=camera(0,0,1,pose.yaw+1.38,pose.pitch+.43,3.2,O,-.12);
+    vector(c.back,p,'center the landing site');
+  }
+  {
+    const slopes=new Int16Array(1024*512*2);
+    const last=2*(256*1024+1023),first=2*256*1024;
+    slopes[last]=50;slopes[first]=10;slopes[last+1]=4;slopes[first+1]=-12;
+    const left=lunarOverviewGradient(slopes,0,256.5/512,{});
+    const right=lunarOverviewGradient(slopes,1,256.5/512,{});
+    close(left.east,30,'smooth the preview lighting at the antimeridian');
+    close(left.north,-4,'retain both slope components');
+    close(left.east,right.east,'seam-free low-resolution terrain');
+  }
+  const ePose=visitPose('earth');
+  const eBack=camera(0,0,1,1.38+ePose.yaw,.43+ePose.pitch,3.2,O).back;
+  assert(dot(eBack,lunarFrame(0).sun)>.25,'an illuminated Earth and Moon on arrival');
+  for(const [id,period,a] of [['sirius',50.1284,19.783],['alpha-centauri',79.762,23.299]]){
+    const host=byId(id);
+    assert(catalog.some(o=>o.host===id&&o.name.endsWith(' B')),'searchable companion for '+id);
+    const system=multipleStars[id];
+    close(system.period,period,'binary period');
+    close(system.a,a,'angular semimajor axis divided by parallax',.0002);
+    const far=binaryPositions(system,0),near=binaryPositions(system,.5);
+    close(hypot(...add(far.a,far.b,-1)),a*(1+system.e),'apastron',.0002);
+    close(hypot(...add(near.a,near.b,-1)),a*(1-system.e),'periastron',.0002);
+    for(let i=0;i<=42;i++){
+      const t=i/42,p=binaryPositions(system,t),q=binaryPositions(system,t+1);
+      vector(p.a,q.a,id+' returns after one period');
+      vector(add(mul(p.a,system.massA),p.b,system.massB),O,id+' center of mass');
+      close(p.anomaly-system.e*sin(p.anomaly),TAU*(t+.5),'Kepler equation');
+    }
+    assert(hypot(...add(near.b,binaryPositions(system,.505).b,-1))>
+      hypot(...add(far.b,binaryPositions(system,.005).b,-1)),'orbital speed changes with separation');
+    assert.equal(host.id,id);
+  }
+  assert(hypot(...multipleStars['alpha-centauri'].outer)>12000,'Proxima lies far beyond the pair');
+  const hostC=byId('proxima');
+  for(const [id,radius,period,mass] of [['proxima-d',.02881,5.12338,.260],['proxima-b',.04848,11.18465,1.055]]){
+    const p=byId(id);
+    assert(p&&p.host===hostC.id,'a Proxima planet from the adopted radial velocity fit · '+id);
+    close(p.orbitAU,radius,'orbital radius from the circular fit');
+    close(p.period,period,'fitted orbital period');
+    close(p.minimum,mass,'minimum mass, not true mass');
+    assert(!('au' in p),'planet distance is relative to Proxima, never the Sun');
+    for(let i=0;i<30;i++){
+      const position=proximaPosition(p,i);
+      vector(position,proximaPosition(p,i+period),'orbital closure in days');
+      vector(position,mul(proximaPosition(p,i+period*.5),-1),'opposite orbital phase');
+      close(hypot(...position),radius,'circular solution');
+    }
+  }
+  // Non-spinning compact object, in units G = c = M = 1.
+  const critical=3*sqrt(3);
+  const captured=traceLight(critical*.999),escape=traceLight(critical*1.001);
+  assert(!captured.escaped&&escape.escaped,'the Schwarzschild critical impact parameter separates capture and escape');
+  assert(escape.angle>TAU,'near-critical rays can wrap around the shadow');
+  const distant=traceLight(1000);
+  close((distant.angle-PI)*1000,4,'Schwarzschild weak deflection',.004);
+  const plunge=traceLight(4);
+  assert(!plunge.escaped&&plunge.angle>0&&plunge.angle<PI,'stop at the event horizon');
+  const sampleRay=traceLight(8);
+  assert(sampleRay.escaped);
+  for(let i=1;i<sampleRay.u.length-2;i++){
+    const u=sampleRay.u[i],rate=(sampleRay.u[i+1]-sampleRay.u[i-1])/(2*sampleRay.step);
+    close(rate**2+u*u-2*u**3,1/64,'photon trajectory integral',.00001);
+  }
+  close(throatAngle(0),0,'a radial throat ray passes straight through');
+  close((throatAngle(30)-PI)*30**2,PI/4,'far field of the Ellis model',.001);
+  assert(throatAngle(.999)>TAU&&throatAngle(1.001)>TAU,'both sides approach a critical curve');
+  const transfer=lensTable();
+  assert.equal(transfer,lensTable(),'reuse the ray table');
+  for(const b of [4.1,5.8,6.74,11.3,18.6,34.8]){
+    const path=traceLight(b,PI/128);
+    for(let j=0;j<min(380,path.u.length-2);j+=9){
+      if(path.u[j]>.22)continue;
+      close(transfer.inverseRadius(b,j*path.step),path.u[j],'interpolated radial trajectory',.00005);
+    }
+  }
+  const initialSky=camera(0,0,1,0,0,3.2,O);
+  const lens=makeLensSampler(initialSky,.21,0,0,false,false);
+  const center=lens(0,0).slice(),left=lens(-10,0).slice(),right=lens(10,0).slice();
+  assert(center[3]>.98&&center[0]<.06&&center[1]<.06,'a dark center in front of the sky');
+  assert(left[1]>right[1]+.1,'the approaching side of the disk should look brighter');
+  // Light at b = 8 intersects the far disk at about 8.8 GM/c².
+  // Slightly closer in, the crossing falls in the empty inner cavity.
+  assert(lens(0,8)[0]>.5&&lens(0,6.4)[0]<.16,'a bright arc above the central shadow');
+  const animated=t=>makeLensSampler(initialSky,.41,.077,t,false,false);
+  const first=animated(0),wrap=animated(1),beforeWrap=animated(1-1e-6),moving=animated(.082);
+  let changingLight=0;
+  for(let i=-21;i<=21;i++){
+    const a=first(i,5).slice(),b=wrap(i,5),c=beforeWrap(i,5);
+    a.forEach((v,k)=>{
+      close(v,b[k],'disk loop closes exactly',1e-6);
+      close(v,c[k],'disk animation stays smooth at the loop boundary',.002);
+    });
+    changingLight+=abs(a[1]-moving(i,5)[1]);
+  }
+  assert(changingLight>.72,'the gas moves inside a fixed shadow');
+  const tunnel=makeLensSampler(initialSky,.2,0,0,true,false);
+  assert(tunnel(0,0)[2]>.05,'an open hypothetical throat reveals the other sky');
+  // Integrate dφ/dl through an Ellis throat independently of the renderer.
+  // Use l = tan ψ to include the endpoint at infinity.
+  for(const d of [3.35,.76,0,-.76,-3.35]){
+    for(const impact of [.02,.39,.92,.989]){
+      const theta=Math.asin(impact/sqrt(1+d*d));
+      let angle=0;
+      const dt=(PI/2+Math.atan(d))/1024;
+      for(let i=0;i<1024;i++){
+        const psi=(i+.5)*dt-PI/2;
+        angle+=dt*impact/sqrt(1-(impact*cos(psi))**2);
+      }
+      close(ellisRay(d,theta),angle,'finite observer deflection through the throat',.00001);
+      close(ellisRay(d,theta)+ellisRay(-d,theta),throatAngle(impact),'complementary paths',.00001);
+    }
+    for(const theta of [0,.19,.52,1.04,1.9,2.69,PI]){
+      close(ellisRay(d,theta),ellisRay(-d,PI-theta),'reflection across the throat',1e-7);
+    }
+  }
+  const opposite=makeLensSampler(initialSky,.2,0,0,true,true);
+  for(const f of [0,.15,.39,.52,.77,.99,1]){
+    const crossing=makeLensSampler(initialSky,.2,0,f,true,false);
+    for(let i=-24;i<=24;i+=2){
+      const rgb=crossing(i,1.21);
+      assert(rgb.every(v=>Number.isFinite(v)&&v>=0&&v<=1),'finite light through the entire crossing');
+      if(f===1)opposite(i,1.21).forEach((v,k)=>close(rgb[k],v,'matching destination sky',.00001));
+    }
+  }
+  // Keep the two skies visually identifiable even when the throat fills
+  // the view and its critical curve has passed beyond the screen.
+  const portal=camera(0,0,1,1.38,.43,3.2,O,-.12);
+  for(const flip of [true,false]){
+    const emerging=makeLensSampler(portal,0,0,.43,true,flip,false);
+    let contrast=0;
+    for(let i=-8;i<=8;i++)for(let j=-4;j<=4;j++){
+      const [red,,blue]=emerging(i*.7,j*.7);
+      contrast+=flip?red-blue:blue-red;
+    }
+    assert(contrast/153>.045,'distinguish the destination by its warm or cool nebula');
+  }
+  for(const f of [lens,tunnel])for(let j=-17;j<=17;j++)for(let i=-25;i<=25;i++){
+    assert(f(i,j).every(v=>Number.isFinite(v)&&v>=0&&v<=1),'finite normalized lens color');
+  }
   assert(shells[0].ly < shells[1].ly);
   assert.equal(shells[1].ly, horizon);
   vector(sky(0, 0), [1, 0, 0], 'RA 0');
@@ -134,7 +357,7 @@ function checkAtlas() {
     }
   }
 
-  CX = 500; CY = 300; R = 250;
+  W = 1000; H = 600; CX = 500; CY = 300; R = 250;
   assert.equal(level,2,'unlinked visits open on the Milky Way');
   assert.equal(spinning,false,'reduced motion visits start still');
   close(fieldRadius(),scales[2],'galaxy framing');
@@ -165,6 +388,30 @@ function checkAtlas() {
   for (const s of [AU, .001, 1, 7300, 290000, 11000000, 45.2e9, horizon]) {
     close(scaleAt(levelAt(s)) / s, 1, 'physical radius round trip');
   }
+
+  // At the widest stop the filaments should fill the frame. The angular
+  // composition must not make a fixed galaxy grow as we fly away.
+  for(const [width,height] of [[1280,720],[390,844],[844,390],[1920,1080],[768,1024]]){
+    W=width;H=height;frameAtlas();
+    const start=at(5),point=mul(start.right,1e8);
+    let offset=Infinity;
+    for(let j=0;j<=90;j++){
+      const c=at(5+j/90);
+      const dx=c.projectWorld(point).x-CX;
+      assert(dx<offset&&dx>0,'a receding web landmark should move steadily inward');
+      offset=dx;
+    }
+    const c=at(6);
+    assert(c.projectWorld(mul(c.right,horizon)).x-CX>width*.397,
+      'the horizon view must use the width of the sky on '+width+' × '+height);
+    close(c.span,horizon,'wide framing preserves the radius');
+    updateHud(6);
+    assert($('#english').textContent.includes('SIMULATED'),'web provenance survives a narrow layout');
+    flags.model=false;updateHud(6);
+    assert(!$('#english').textContent.includes('SIMULATED'),'no web when simulations are off');
+    flags.model=true;
+  }
+  W=1000;H=600;CX=500;CY=300;R=250;
 
   // A fixed point must not jump when the nearest bookmark changes. Probe
   // both sides of all integer stops and all half-stop selection boundaries.
@@ -233,7 +480,7 @@ function checkAtlas() {
       assert(data[k + 6] >= 0 && data[k + 7] > 0, label + ' particle intensity/diameter');
       if (i === 6 || i === 7) {
         const r = hypot(data[k], data[k + 1], data[k + 2]);
-        if (i === 6) assert(r <= 1, 'web particle outside horizon');
+        if (i === 6) assert(r < shells[0].ly/horizon, 'modeled galaxies belong inside last scattering');
         else assert(r >= 29.999 && r <= 100001 && r >= lastRadius * (1 - 2e-7), 'outer solar radius');
         lastRadius = r;
       }
@@ -249,6 +496,15 @@ function checkAtlas() {
   for(const layer of [starBackdrop(),detailedWeb()]){
     assert(layer.length>50000&&layer.length%8===0&&layer.every(Number.isFinite));
   }
+  // In the illustrative web alone, make receding filaments less prominent.
+  // Do not apply this rendering cue to real catalog rows at the same depth.
+  const view=camera(CX,CY,R,0,0,3.2,O);
+  function intensity(z,web){
+    ParticleRenderer.prototype.software.call(raster,[0,0,z,.4,.8,.7,.45,2],{...view,web},1);
+    return raster.ctx.globalAlpha;
+  }
+  close(intensity(.8,1),intensity(.8,0),'near filament light');
+  assert(intensity(-.8,1)<.62*intensity(-.8,0),'distant filaments should recede');
   for(const id of ['ring','virgo','3c273','m13']){
     const model=getDeepField(byId(id));
     assert(model.length>80000*8 && model.length%8===0 && model.every(Number.isFinite),id);
@@ -489,20 +745,77 @@ function checkAtlas() {
   close(fieldRadius(),64*AU,'automatic arrival');
   assert.equal(m31.band,0,'no infrared overlay in the planetary system');
   assert.equal(m31Sys().worlds.length,6);
+  assert(m31PickerVisible(),'offer every world at the system view');
+  m31BodyPicker();
+  const picker=$('#m31-worlds');
+  assert(!picker.hidden&&picker.choices.length===7,'a host and six individually selectable worlds');
+  assert.equal(picker.choices[0].title,'Visit host star');
+  assert(picker.choices[5].title.includes('Ringed giant'));
+  for(const index of [M31_ANCHOR,12,38,9422,M31_W+21,M31_COUNT-2]){
+    const sys=m31System(index);
+    for(const w of sys.worlds){
+      const pose=m31Landing(w),cam=camera(0,0,1,1.38+pose.yaw,.43+pose.pitch,3.2,O,-.12);
+      assert(dot(norm(mul(w.pos,-1)),cam.back)>.14,'arrive with a lit hemisphere on '+w.type);
+      if(w.type==='ringed')assert(abs(dot(w.axes.pole,cam.back))>.15,'a readable view of the rings');
+    }
+  }
   for(const w of m31Sys().worlds)close(hypot(...w.pos),w.a,'model orbit',1e-8);
   const ringed=m31Sys().worlds.find(w=>w.type==='ringed');
   m31Go(m31Sys().span*.012,m31.source,ringed.k);tick(last+10);
   const planetCam=m31Camera();
   const planet=planetCam.project(add(planetCam.star,ringed.pos,1/planetCam.span));
   close(planet.x,CX,'planet lock x');close(planet.y,CY,'planet lock y');
+  const planetCenter=add(planetCam.star,ringed.pos,1/planetCam.span);
+  const toStar=norm(mul(ringed.pos,-1));
+  let projectedPole;
+  for(const [yaw,pitch,roll] of [[0,0,0],[PI,.62,0],[.3,.05,1.1],[4.5,-1,-.45]]){
+    const eye={...camera(0,0,1,yaw,pitch,3.2,planetCenter,roll),span:planetCam.span,star:planetCam.star};
+    const {light:[x,y,z],tilt,opening}=m31Lighting(eye,ringed);
+    const right=add(mul(eye.right,cos(tilt)),eye.up,-sin(tilt));
+    const up=add(mul(eye.up,cos(tilt)),eye.right,sin(tilt));
+    vector(add(add(mul(right,x),up,-y),eye.back,z),toStar,'sunlight follows the modeled host');
+    const pole=add(mul(up,sqrt(1-opening**2)),eye.back,opening);
+    if(projectedPole)vector(pole,projectedPole,'ring normal fixed in space');
+    projectedPole=pole;
+  }
   const planetHash=m31Hash();
   location.hash='#'+planetHash;restore();
   assert.equal(m31World().k,ringed.k);assert.equal(m31Hash(),planetHash);
+  listeners.motion({matches:false});
+  const anchor=m31.source;
+  const beforeSwitch=eye(m31Camera());
+  picker.choices[1].onclick();
+  assert(m31.motion.follow?.planet===0,'back away from the previous planet first');
+  assert.equal(m31World().k,ringed.k);
+  vector(eye(m31Camera()),beforeSwitch,'no jump at the start of a switch');
+  tick(m31.motion.start+m31.motion.ms+1);
+  close(fieldRadius(),m31Sys().span,'identify both worlds on the way across');
+  assert(m31.motion&&m31World().k===0);
+  tick(m31.motion.start+m31.motion.ms+1);
+  close(fieldRadius(),m31Limit(),'planet landing');
+  assert.equal(m31World().type,'lava');
+  const landingCamera=m31Camera();
+  vector(landingCamera.target,add(landingCamera.star,m31World().pos,1/landingCamera.span),'center the selected world');
+  assert(m31Lighting(landingCamera,m31World()).light[2]>.14);
+  const arrived=m31Hash();location.hash='#'+arrived;restore();
+  assert.equal(m31Hash(),arrived,'preserve the illuminated view');
+  visitM31Body(-1);
+  tick(m31.motion.start+m31.motion.ms+1);
+  tick(m31.motion.start+m31.motion.ms+1);
+  assert(!m31World()&&m31.source===anchor,'revisit the source from a planet');
+  close(fieldRadius(),m31Sys().span*.037,'star close-up');
+  listeners.motion({matches:true});
+  visitM31Body(ringed.k);tick(last+10);
+  assert.equal(m31World().k,ringed.k,'reduced motion switches directly');
   $('#model').onchange({target:{checked:false}});
+  assert(!m31PickerVisible(),'never present simulated worlds with the model off');
+  m31BodyPicker();
+  assert(picker.hidden);
   assert.equal(m31World(),null);
   assert.equal(m31.planet,-1);
   $('#model').onchange({target:{checked:true}});
   m31Go(460);tick(last+10);
+  assert(!m31PickerVisible(),'leave the planets behind on the way back to the star field');
   const before=m31Camera(),nextSource=M31_W+21;
   const picked=m31CatalogObject(nextSource);
   const skyBefore=before.fromDisk(m31Point(nextSource));
@@ -513,6 +826,9 @@ function checkAtlas() {
   for(let frame=0;cruise&&frame<2000;frame++)tick(last+16.667);
   assert.equal(m31.source,nextSource);
   close(fieldRadius(),m31Sys().span,'new system arrival');
+  m31BodyPicker();
+  assert.equal(picker.source,m31.source,'rebuild the body list for a different catalog source');
+  assert.equal(picker.choices.length,m31Sys().worlds.length+1);
   close(m31Camera().project(m31Camera().star).x,CX,'new target centered');
   m31Go(460,M31_ANCHOR);
   assert.equal(m31.source,nextSource,'depart from the current source');
@@ -803,6 +1119,318 @@ function checkAtlas() {
   const landing=m31Hash();
   location.hash='#'+landing;restore();
   assert.equal(m31Hash(),landing,'guided landing deep link');
+  location.hash='#visit=moon';restore();
+  assert(!m31.active&&focus===byId('earth')&&visit.body==='moon','Moon deep link');
+  updateHud(active());
+  assert.equal($('#current').textContent,'Moon');
+  assert($('#english').textContent.includes('SIMULATED'),'mark the illustrative lighting');
+  assert.equal($('#english')['data-evidence'],'true','keep the evidence label on short screens');
+  for(const id of ['apollo-11','change-4','change-6']){
+    location.hash='#visit='+id;restore();updateHud(active());
+    assert(visitHost()===earth&&visit.body===id&&$('#current').textContent===byId(id).name);
+    assert(!$('#lunar-sites').hidden,'the site picker is visible on the Moon');
+    const ray=()=>lunarSurfaceNormal(lunarFrame(visit.time),byId(id));
+    vector(getCam().back,ray(),'a lunar site link points at the chosen location');
+    visit.playing=true;advanceVisit(3);
+    vector(getCam().back,ray(),'site tracking follows the rotating Moon');
+    $('#orbit-phase').oninput({target:{value:'0'}});
+    close(visit.time,0,'allow midnight-side views');
+    assert(visitHash().includes('phase=0'),'retain an explicit zero phase instead of default daylight');
+    location.hash='#visit='+id+visitHash();restore();
+    vector(getCam().back,ray(),'restore the lunar surface direction');
+    close(visit.time,0,'reload the requested phase');
+  }
+  location.hash='#visit=moon';restore();updateHud(active());
+  visit.playing=true;advanceVisit(1);
+  assert(visit.time>0,'orbit control moves the Moon');
+  const snapshot=visitHash();
+  const t=visit.time;
+  location.hash='#visit=moon'+snapshot;restore();
+  close(visit.time,t,'lunar share URL',1e-6);
+  assert(!visit.playing,'a saved phase opens paused');
+  for(const id of ['moon','change-4','proxima-b','alpha-centauri-ab','sirius-b','sgr-a','m87-star']){
+    location.hash='#visit='+id;restore();frameAtlas();
+    const host=focus,span=fieldRadius(),original=R;
+    assert(flyDistance(-.51));frameAtlas();
+    assert(visitHost()===host&&R>original*1.5,'move toward the chosen body · '+id);
+    close(fieldRadius(),span,'local magnification never changes the physical ruler');
+    const enlarged=R;
+    location.hash='#visit='+id+visitHash();restore();frameAtlas();
+    close(R,enlarged,'restore magnification',.00001);
+    assert(flyDistance(-12));frameAtlas();
+    assert(!flyDistance(-.1)&&R<original*4,'bound the detail zoom');
+    flyDistance(Math.log(visit.mag));frameAtlas();
+    close(R,original,'retrace the local approach',1e-5);
+    assert(flyDistance(.21));
+    assert(fieldRadius()>span,'zoom out again to rejoin atlas navigation');
+  }
+  location.hash='#visit=moon&mag=Infinity';restore();assert.equal(visit.mag,1);
+  {
+    // Motion uses an interactive sample count. The settled frame must
+    // redraw even when no other camera or hover state changes.
+    location.hash='#visit=change-4&mag=3.25';restore();
+    pointers.set(714,{x:100,y:100});dirty=false;
+    canvas.onpointerup({pointerId:714,type:'pointerup'});
+    assert(dirty,'restore full surface detail after a drag');
+    held.add('arrowleft');dirty=false;
+    listeners.keyup({key:'ArrowLeft',shiftKey:false});
+    assert(dirty,'restore full rendering on key release');
+    displayFlight(-1);dirty=false;
+    assert(!flyDistance(-.1)&&dirty&&!cruise,'redraw when the camera reaches maximum magnification');
+    const full=lunarTextureSize(645);
+    assert(full>=1290,'a settled zoom retains the grid detail');
+    displayFlight(-1);
+    assert(lunarTextureSize(525)===lunarTextureSize(645)&&lunarTextureSize(645)<=616,
+      'avoid repeated high-resolution rendering during continuous zoom');
+    haltFlight();pendingZoom=-.1;
+    assert(lunarTextureSize(645)<full,'wheel zoom also uses interactive resolution');
+    pendingZoom=0;
+    $('#orbit-phase').onpointerdown();
+    assert(lunarTextureSize(645)<full,'prioritize input when scrubbing');
+    dirty=false;$('#orbit-phase').onpointerup();
+    assert(dirty&&lunarTextureSize(645)===full,'a released time slider restores full resolution');
+  }
+  for(const [id,to] of [['earth','moon'],['sirius','sirius-b'],['alpha-centauri','alpha-centauri-c'],
+    ['alpha-centauri-c','proxima'],['proxima','proxima-b']]){
+    location.hash='#visit='+id;restore();updateHud(active());
+    assert.equal($('#inward')['aria-label'],'Approach '+byId(to).name,'distinguish a flight from a sky label');
+    $('#inward').onclick();tick(last+10);
+    assert.equal(visit.body,to,'use the next local destination from '+id);
+    assert(!cruise&&visitHost(),'finish on the selected local subject');
+  }
+  location.hash='#visit=moon';restore();frameAtlas();
+  const phaseInput=$('#orbit-phase');
+  phaseInput.value='10000';
+  phaseInput.oninput({target:phaseInput});
+  assert.equal(visit.time,1,'the right edge of the slider is one full orbit');
+  location.hash='#visit=moon'+visitHash();restore();
+  assert.equal(visit.time,1,'share the far end of the slider');
+  const arrow={key:'ArrowLeft',target:phaseInput,preventDefault(){assert.fail('leave slider keys to the input')}};
+  listeners.keydown(arrow);
+  assert(!held.size,'moving a local phase slider does not steer the camera');
+  visit.time=t;
+  selectObject(moon);
+  assert(!detail.hidden&&detail.innerHTML.includes('384,400 km'),'lunar distance in the detail panel');
+  dismiss();
+  $('#back').onclick();tick(last+40);
+  assert(!focus&&abs(getCam().back[1])>.46,'show distinct solar orbits on return from the Moon');
+  openVisit('earth');tick(last+30);
+  assert.equal(visit.body,'earth');
+  selectObject(earth);
+  assert(!detail.hidden&&detail.innerHTML.includes('Moon'),'companion action on Earth');
+  go(0);tick(last+30);
+  assert(!focus&&!visitHost(),'back to Solar System');
+  {
+    const oldSize=[W,H],draw=window.drawBody;
+    window.drawBody=()=>{};
+    for(const [w,h] of [[1280,720],[390,844],[320,568],[667,375]]){
+      W=w;H=h;frameAtlas();
+      const visible=new Set();
+      pen.lines=[];
+      placeTags(0,getCam(),null,visible);
+      assert(visible.has('earth')&&visible.has('moon'),'Earth and Moon both get targets at '+w+' × '+h+' · '+[...visible]);
+      const point=hot.find(o=>o.o===moon)?.p;
+      assert(point&&pick(point.x,point.y)===moon,'pick the Moon independently');
+      for(const id of ['earth','moon']){
+        const tag=tagNode(byId(id)),left=parseFloat(tag.style.left),y=parseFloat(tag.style.top);
+        const right=left+pen.measureText(tag.textContent).width;
+        for(const line of pen.lines)for(let i=1;i<line.length;i++){
+          const [ax,ay]=line[i-1],[bx,by]=line[i];
+          for(let j=0;j<=20;j++){
+            const px=lerp(ax,bx,j/20),py=lerp(ay,by,j/20);
+            assert(px<left-1||px>right+1||abs(py-y)>7,'keep leaders clear of '+id+' at '+w);
+          }
+        }
+      }
+      if(w===1280)assert(bodies.every(o=>visible.has(o.id)),'preserve Sun and planet labels');
+    }
+    [W,H]=oldSize;frameAtlas();window.drawBody=draw;
+    updateHud(active());
+    assert(!$('#inward')['aria-label']&&$('#inward').title.includes('Sun'),'clear local flight instructions on exit');
+  }
+  location.hash='#visit=missing';restore();
+  assert(!focus&&level===2,'unknown visits fall back to the atlas');
+  location.hash='#v=6,0,0,1,0,0,0&layers=1111';restore();updateHud(active());
+  assert.equal($('#english')['data-evidence'],'true','retain simulated web disclosure on short screens');
+  assert.equal($('#english').textContent,'SIMULATED WEB');
+  for(const id of ['sirius','sirius-b','alpha-centauri','alpha-centauri-a','alpha-centauri-b','alpha-centauri-c']){
+    location.hash='#visit='+id;restore();updateHud(active());
+    assert.equal(visit.body,id);
+    assert($('#english').textContent.includes('SIMULATED'),'multiple star provenance');
+    assert.equal($('#english')['data-evidence'],'true','keep simulation notices visible in landscape');
+    const host=visitHost();
+    assert(host&&host.id===(id.startsWith('sirius')?'sirius':'alpha-centauri'));
+    assert($('#current').textContent.length>3);
+    vector(mul(getCam().target,fieldRadius()),worldPosition(host),'approach the measured stellar host');
+    for(const [width,height] of [[1280,720],[390,844],[320,568],[844,390]]){
+      W=width;H=height;frameAtlas();
+      const {stars}=binaryLayout(getCam(),host);
+      const picked=stars.find(star=>star.o.id===id);
+      if(picked){
+        close(picked.p.x,CX,'lock to '+id,1e-6);
+        close(picked.p.y,CY,'lock to '+id,1e-6);
+        assert(picked.p.size>.37*R,'inspect the individual components');
+      }else{
+        assert.equal(stars.length,id==='sirius'?2:3);
+        for(const [i,{p}] of stars.entries()){
+          assert(p.x>p.size&&p.x<W-p.size&&abs(p.y-CY)<R-p.size,'keep '+id+' in frame');
+          for(const {p:q} of stars.slice(0,i)){
+            assert(hypot(p.x-q.x,p.y-q.y)>q.size+p.size+4,'separate stars in '+id);
+          }
+        }
+        for(let n=0;n<200;n++){
+          visit.time=n/200;
+          const [{p:a},{p:b}]=binaryLayout(getCam(),host).stars;
+          assert(hypot(a.x-b.x,a.y-b.y)>a.size+b.size+2,
+            'magnified star markers must remain distinct in the default orbital view of '+id);
+        }
+        visit.time=0;
+      }
+    }
+    flags.model=false;updateHud(active());
+    assert(!visitHost()&&$('#visit').hidden,'hide the orbit illustration with models off');
+    flags.model=true;go(1);tick(last+10);
+    assert(!focus&&!visitHost()&&level===1);
+  }
+  location.hash='#visit=alpha-centauri-ab';restore();updateHud(active());
+  assert(visitHost()===byId('alpha-centauri')&&$('#current').textContent==='Alpha Centauri AB');
+  assert(!$('#orbit-note').textContent.includes('gap'),'inner pair does not use the shortened outer gap');
+  const ab=binaryLayout(getCam(),focus);
+  assert.equal(ab.stars.filter(x=>x.opacity>.01).length,2,'inner pair only');
+  const separation=({stars:[{p:a},{p:b}]})=>hypot(a.x-b.x,a.y-b.y);
+  location.hash='#visit=alpha-centauri';restore();updateHud(active());
+  assert(separation(ab)>1.22*separation(binaryLayout(getCam(),focus)),'magnify the AB orbit');
+  for(const id of ['proxima','proxima-b','proxima-d']){
+    location.hash='#visit='+id;restore();updateHud(active());
+    assert(visitHost()===hostC&&visit.body===id);
+    assert($('#english').textContent.includes('SIMULATED')&&$('#orbit-note').textContent.includes('RV'),
+      'identify the observation method and surface illustration');
+    vector(mul(getCam().target,fieldRadius()),worldPosition(hostC),'anchor at Proxima');
+    for(const [w,h] of [[1440,900],[390,844],[320,568],[360,620],[844,390],[667,375],[568,320],[480,360],[419,362]]){
+      W=w;H=h;frameAtlas();
+      const {bodies}=proximaLayout(getCam());
+      if(id==='proxima'){
+        assert.equal(bodies.length,3);
+        for(const {p} of bodies)assert(p.x>p.size&&p.x<W-p.size&&abs(p.y-CY)<R-p.size);
+        for(let j=0;j<80;j++){
+          visit.time=j/80;
+          const points=proximaLayout(getCam()).bodies;
+          const labels=systemLabelBoxes(points,o=>o===hostC?'Proxima':'Proxima '+o.letter);
+          for(const {p} of points){
+            if(w<=570&&h>540)assert(p.y-p.size>(h<=740?200:220)&&p.y+p.size<h-184,
+              'keep moving stars and planets clear of the narrow controls at '+w+' × '+h);
+            for(const label of labels){
+              const dx=max(0,abs(label.x-p.x)-.5*label.width),dy=max(0,abs(label.y-p.y)-12);
+              assert(hypot(dx,dy)>p.size,'a moving label never covers a planet');
+            }
+          }
+        }
+        visit.time=0;
+      }else{
+        const planet=bodies.find(({o})=>o.id===id);
+        close(planet.p.x,CX,'planet at center',1e-6);
+        close(planet.p.y,CY,'planet at center',1e-6);
+        assert(planet.p.size>.49*R);
+        if(h<=540)assert(planet.p.x-planet.p.size>=226&&planet.p.x+planet.p.size<=w-54,
+          'a settled planet stays between the time and zoom controls at '+w);
+        assert(planet.light.light[2]>.3,'land on a lit face');
+      }
+    }
+    visit.time=.99999;visit.playing=true;
+    const start=proximaPosition(byId('proxima-d'),proximaDays());
+    advanceVisit(.001);
+    assert(hypot(...add(start,proximaPosition(byId('proxima-d'),proximaDays()),-1))<.00005,
+      'the inner orbit remains continuous when planet b completes a revolution');
+    const days=proximaDays();
+    location.hash='#visit='+id+visitHash();restore();close(proximaDays(),days,'share both phases',1e-5);
+    assert(!visit.playing);
+  }
+  openVisit('alpha-centauri');tick(last+50);tick(last+50);
+  assert.equal(visit.body,'alpha-centauri','return from a planet through Proxima to the triple');
+  openVisit('alpha-centauri-c');tick(last+50);openVisit('proxima');tick(last+50);
+  assert(visitHost()===hostC&&visit.body==='proxima','approach the real planetary system from component C');
+  listeners.motion({matches:false});
+  openVisit('proxima-b');tick(anim.start+anim.ms+1);
+  openVisit('proxima-d');
+  anim.start=-anim.ms*.5;
+  const mid=proximaLayout(getCam());
+  assert(mid.near<.01&&mid.bodies.every(body=>body.opacity>.95),'pull back to the entire system when switching worlds');
+  tick(anim.start+anim.ms+1);
+  assert.equal(visit.body,'proxima-d');
+  listeners.motion({matches:true});
+  selectObject(byId('proxima-b'));
+  assert(detail.innerHTML.includes('Proxima')&&!detail.innerHTML.includes('solar distance'));
+  go(1);tick(last+50);
+  for(const [id,host] of [['sgr-a','galactic-center'],['m87-star','m87']]){
+    assert(byId(id)&&byId(id).kind==='Black hole','a separate entry for '+id);
+    location.hash='#visit='+id;restore();updateHud(active());
+    assert.equal(visitHost().id,host);
+    assert.equal($('#current').textContent,byId(id).name);
+    assert($('#english').textContent.includes('SIMULATED'));
+    vector(mul(getCam().target,fieldRadius()),worldPosition(byId(host)),'lensing anchor');
+    const end=state.zoom;
+    let lastGain=0;
+    for(let j=0;j<=80;j++){
+      state.zoom=lerp(1.45,end,j/80);
+      const gain=lensVisibility(gravity[visitHost()?.id]);
+      assert(gain>=lastGain&&gain-lastGain<.09,'blend from the host galaxy into the black hole continuously');
+      lastGain=gain;
+    }
+    state.zoom=end;
+    close(lastGain,1,'show the complete lens on arrival');
+    displayFlight(1);setObservation(true);updateHud(active());
+    assert(!cruise,'freeze the camera when comparing a static radio image');
+    assert(visitHash().includes('&eht=1')&&$('#english').textContent.includes('EHT'),'observed image mode');
+    location.hash='#visit='+id+visitHash();restore();assert(visit.observation);
+    setObservation(false);assert(!visit.observation);
+    location.hash='#visit='+id+'&layers=0111';restore();updateHud(active());
+    assert(visit.observation&&$('#english').textContent.includes('EHT'),'show the observation when models are off');
+    for(const [w,h] of [[1280,720],[1440,1040],[850,910],[390,844],[320,568],[667,375],[568,320],[480,360]]){
+      const box=observationBox(byId(id),w,h,false);
+      assert(box.left>=8&&box.left+box.width<=w-8,'EHT links stay on screen');
+      assert(box.top>=(h<=540?55:w<=570?195:72),'clear the header');
+      assert(box.height>90&&box.top+box.height<=h-(h<=540?120:180),'reserve the complete credit line above the ruler');
+      if(h<=540)assert(box.left>=204||box.top>=141,'no overlap with the compact controls');
+      else if(w>570)assert(box.left>=330||box.top>=174,'no overlap with the image selector');
+    }
+  }
+  search.value='';listMatches();
+  for(const id of ['moon','sirius','alpha-centauri','sgr-a','m87-star','wormhole','andromeda','scale-6']){
+    assert(results.includes(byId(id)),'discover a destination without knowing its name · '+id);
+  }
+  for(const [query,id] of [['Sagittarius A*','sgr-a'],['M87','m87'],['M87*','m87-star'],
+    ['Sgr A*','sgr-a'],['Moon','moon'],['Sirius B','sirius-b'],['Alpha Centauri C','alpha-centauri-c'],
+    ['binary','sirius'],['triple','alpha-centauri'],['wormhole','wormhole'],['Proxima Centauri b','proxima-b'],
+    ['Proxima d','proxima-d'],['Alpha Centauri AB','alpha-centauri-ab'],['Apollo 11','apollo-11'],
+    ["Chang'e 4",'change-4'],['Chang’e 6','change-6']]){
+    search.value=query;listMatches();
+    assert.equal(results[0]?.id,id,'lead with the best match for '+query);
+  }
+  closeSearch();
+  const theory=byId('wormhole');
+  assert(theory&&theory.kind==='Hypothesis'&&!('ra' in theory||'ly' in theory),'no invented wormhole coordinates');
+  assert(!namesByScene.flat().includes(theory.id));
+  location.hash='#visit=wormhole';restore();updateHud(active());
+  assert(visitHost()===theory&&$('#english').textContent.includes('HYPOTHETICAL'));
+  assert(!$('#metric').innerHTML.includes('ly'),'no invented wormhole distance');
+  const atMouth=fieldRadius();
+  flyDistance(-1.4);
+  assert(visit.time>0&&visit.time<1&&visitHost()===theory,'fly into the theoretical model');
+  close(fieldRadius(),atMouth,'traversal does not move the physical atlas');
+  const half=visit.time;
+  location.hash='#visit=wormhole'+visitHash();restore();
+  close(visit.time,half,'share an intermediate view',1e-6);
+  flyDistance(1);
+  assert(visit.time<half,'reverse motion in a crossing');
+  flyDistance(-80);
+  assert(visit.time===0&&visit.otherSky&&visitHost()===theory,'arrive on the other side');
+  location.hash='#visit=wormhole'+visitHash();restore();
+  assert(visit.otherSky,'restore the other side');
+  flyDistance(-80);
+  assert(!visit.otherSky&&visitHost()===theory,'return through the same throat');
+  $('#back').onclick();tick(last+10);
+  assert(!visitHost()&&level===2&&!focus,'leave the theory and return to the atlas');
+  location.hash='#visit=wormhole&layers=0111';restore();assert(!visitHost());
   resetFlight(2);startJourney();zoom(-.1);
   assert(!journey.active&&fieldRadius()<scales[2],'wheel input takes over');
   console.log('Milky Way orbit, guided flight, pause, takeover and reverse seek checks passed.');
@@ -824,4 +1452,100 @@ function checkAtlas() {
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});
+
+// Exercise the actual software renderer without a native canvas dependency.
+// Snapshot pixels by disk radius so the checks are independent of sprite size.
+function surfaceSampler() {
+  const draws = {allocations:0};
+  const document = {createElement() {
+    draws.allocations++;
+    return {
+      getContext() {return this},
+      createImageData(width,height) {return {width,height,data:new Uint8ClampedArray(4*width*height)}},
+      putImageData(frame) {this.frame=frame}
+    };
+  }};
+  const renderer = {};
+  new Function('window','document',read('exoworlds.js'))(renderer,document);
+  const pen = {
+    save() {}, restore() {}, translate() {}, rotate(a) {this.tilt=a},
+    createRadialGradient() {return {addColorStop() {}}}, fillRect() {},
+    drawImage({frame},x,y,w,h) {
+      const pixels=frame.data.slice(), angle=this.tilt||0;
+      draws.width=frame.width;
+      this.tilt=0;
+      draws.pixel=(u,v)=>{
+        const a=64*(u*Math.cos(angle)+v*Math.sin(angle));
+        const b=64*(v*Math.cos(angle)-u*Math.sin(angle));
+        const i=Math.floor((a-x)*frame.width/w), j=Math.floor((b-y)*frame.height/h);
+        const k=4*(j*frame.width+i);
+        return pixels.slice(k,k+4);
+      };
+    }
+  };
+  return {
+    allocations(){return draws.allocations},
+    star(seed,bv,frame) {renderer.drawExostar(pen,seed,bv,0,0,64,frame);return draws.pixel},
+    world(type,light,opening=.33,spin=0,radius=64,settled=false) {
+      renderer.drawExoworld(pen,946366922,type,0,0,radius,{light,opening,spin,tilt:0},settled);
+      draws.pixel.width=draws.width;
+      return draws.pixel;
+    }
+  };
+}
+const surfaces=surfaceSampler();
+const view=(yaw,pitch=0,roll=0)=>runInContext('camera(0,0,1,'+yaw+','+pitch+',3.2,O,'+roll+')',context);
+const starFrom=(yaw,pitch,roll)=>surfaces.star(1571724322,2.074,view(yaw,pitch,roll));
+const nearStar=starFrom(0), turnedStar=starFrom(Math.PI/2), rolledStar=starFrom(0,0,Math.PI);
+const pixelsAt=(r,n=120)=>Array.from({length:n},(_,i)=>[r*Math.cos(i*2*Math.PI/n),r*Math.sin(i*2*Math.PI/n)]);
+const mean=(points,fn)=>points.reduce((total,[x,y])=>total+fn(x,y),0)/points.length;
+const samples=[.12,.26,.39,.53,.68,.8,.91].flatMap(r=>pixelsAt(r));
+const difference=(a,b)=>a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0);
+assert(mean(samples,(x,y)=>difference(nearStar(x,y),turnedStar(x,y)))>22,
+  'different stellar hemispheres must show different surface detail');
+assert(mean(samples,(x,y)=>difference(nearStar(x,y),rolledStar(-x,-y)))<3,
+  'surface features turn with the sphere when the camera rolls');
+assert(samples.every(([x,y])=>nearStar(x,y)[0]>64&&nearStar(x,y)[3]===255),
+  'cooler regions of the model star should still emit light');
+assert(mean(pixelsAt(.4),(x,y)=>nearStar(x,y)[1])>mean(pixelsAt(.963),(x,y)=>nearStar(x,y)[1])+8,
+  'the apparent limb should be dimmer than the central disk');
+console.log('Stellar surface projection checks passed.');
+const siriusSurface=surfaces.star(4715,.01,view(0));
+assert(mean(samples,(x,y)=>siriusSurface(x,y)[0]>249?1:0)<.24,
+  'blue-white stars retain texture below white clipping');
+assert(mean(samples,(x,y)=>siriusSurface(x,y)[2]-siriusSurface(x,y)[0])>26,
+  'a blue-white star keeps its cool tint');
+const diskLight=pixel=>mean(samples,(x,y)=>pixel(x,y)[1]);
+const full=diskLight(surfaces.world('ice',[0,0,1]));
+const halfLit=surfaces.world('ice',[1,0,0]);
+const dark=diskLight(surfaces.world('ice',[0,0,-1]));
+assert(full>dark+85&&full>diskLight(halfLit)+35&&diskLight(halfLit)>dark+30,
+  'the star direction should produce full, half and dark phases');
+assert(halfLit(.51,0)[1]>halfLit(-.51,0)[1]+75,'the hemisphere facing the star is illuminated');
+const fromLeft=surfaces.world('ringed',[-1,0,0]);
+const fromRight=surfaces.world('ringed',[1,0,0]);
+assert(fromLeft(-1.6,0)[0]>fromRight(-1.6,0)[0]+65&&fromLeft(1.6,0)[0]+65<fromRight(1.6,0)[0],
+  'the ring shadow falls away from the star');
+assert(surfaces.world('ocean',[0,0,-1])(0,0)[2]>0,'the dark hemisphere stays finite at conjunction');
+{
+  const sky=[.6,0,.8],normal=surfaces.world('basalt',sky,.33);
+  const shifted=surfaces.world('basalt',sky,.33,.00027);
+  const jumps=samples.map(([x,y])=>difference(normal(x,y),shifted(x,y)));
+  assert(Math.max(...jumps)<15,'subpixel motions must not pop between terrain cells');
+  const wrap=surfaces.world('basalt',sky,.33,Math.PI*2);
+  assert(mean(samples,(x,y)=>difference(normal(x,y),wrap(x,y)))<.01,'a full turn returns to identical terrain');
+  const forward=surfaces.world('rocky',[.8,0,.6],0);
+  const reverse=surfaces.world('rocky',[-.8,0,.6],0);
+  const meridian=Array.from({length:130},(_,k)=>[0,(k/129-.5)*1.5]);
+  assert(mean(meridian,(x,y)=>difference(forward(x,y),reverse(x,y)))>7,
+    'terrain on the central meridian responds to changing grazing light');
+  const low=surfaces.world('basalt',sky,0,0,330,false);
+  const high=surfaces.world('basalt',sky,0,0,330,true);
+  assert(high.width>=660&&high.width>low.width,'increase sampling for a settled planetary close-up');
+  const allocations=surfaces.allocations();
+  surfaces.world('basalt',sky,0,.13,330,false);
+  surfaces.world('basalt',sky,0,.13,330,true);
+  assert.equal(surfaces.allocations(),allocations,'retain both interactive and settled textures between drags');
+}
+console.log('Planetary phase and ring shadow checks passed.');
 console.log('Atlas checks passed.');

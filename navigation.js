@@ -12,13 +12,13 @@ const atOpeningPose=()=>abs(level-2)<.00001&&abs(state.zoom-1)<.00001&&
 // Rotate the whole camera frame around the galactic pole. Keeping the
 // equatorial up vector fixed would roll the disk as we crossed the poles.
 // The same transform drives projection, picking and the M31 handoff.
-function atlasCamera(target){
+function atlasCamera(target,radius=R){
   let orient=null;
   if(state.orbit){
     const n=galacticPole,c=cos(state.orbit),s=sin(state.orbit);
     orient=v=>add(add(mul(v,c),cross(n,v),s),n,dot(n,v)*(1-c));
   }
-  return camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,target,-.12,orient);
+  return camera(CX,CY,radius,1.38+state.yaw,.43+state.pitch,3.2,target,-.12,orient);
 }
 function orbitMilkyWay(dt){
   state.orbit=shortAngle(state.orbit+.058*dt);

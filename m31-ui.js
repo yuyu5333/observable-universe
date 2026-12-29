@@ -39,7 +39,7 @@ function m31Details(o){
       m31Row('Host source',m31Name(m31.source))+m31Row('Model orbit',(w.a/AU).toFixed(2)+' AU')+
       '<p>This world is fictional. Its existence, orbit, size and appearance are simulated. The host’s sky position and photometry come from a stellar catalog.</p>';
     action=close?'Return to system':'Approach planet';
-    fly=()=>m31Go(m31Sys().span*(close?1:.012),m31.source,close?-1:w.k);
+    fly=()=>close?m31Go(m31Sys().span):visitM31Body(w.k);
   }
   detail.innerHTML='<div class="category">'+m31Tag(star?'obs':'sim',star?'OBSERVED · '+o.kind:'SIMULATED')+'</div>'+
     '<button aria-label="Close details" class="close">'+icon('close')+'</button><h2>'+title+'</h2>'+body+'<button class="fly">'+icon('locate')+action+'</button>';
@@ -51,7 +51,41 @@ function m31ShowInfo(){
   const planet=m31World();
   selectObject(planet?.object&&fieldRadius()<m31Sys().span*.5?planet.object:m31CatalogObject(m31.source));
 }
+function m31BodyPicker(){
+  const strip=$('#m31-worlds');
+  strip.hidden=!m31PickerVisible();
+  if(strip.hidden)return;
+  const sys=m31Sys();
+  if(strip.source!==sys.i){
+    strip.source=sys.i;
+    strip.replaceChildren();
+    strip.choices=[null,...sys.worlds].map((w,i)=>{
+      const item=document.createElement('button');
+      const name='Visit '+(w?w.name:'host star');
+      item.setAttribute('aria-label',name);
+      item.title=name+(w?' · '+(w.a/AU).toFixed(2)+' AU · Simulated':'');
+      item.onclick=()=>visitM31Body(i-1);
+      const thumb=document.createElement('canvas');
+      thumb.setAttribute('aria-hidden','true');thumb.width=thumb.height=84;
+      const ctx=thumb.getContext('2d');
+      if(ctx){
+        if(w)drawExoworld(ctx,w.seed,w.type,42,42,w.type==='ringed'?18:29,
+          {light:[-.48,-.48,.734],tilt:-.38,spin:0,opening:.43});
+        else drawExostar(ctx,sys.seed,m31Index(sys.i),42,42,27,camera(0,0,1,2.65,.35,3.2,O,-.12));
+      }
+      item.append(thumb);strip.append(item);
+      return item;
+    });
+    strip.activeIndex=null;
+  }
+  const pick=fieldRadius()<sys.span*.68?m31.planet+1:-1;
+  if(strip.activeIndex!==pick){
+    strip.activeIndex=pick;
+    strip.choices.forEach((item,i)=>item.setAttribute('aria-pressed',i===pick));
+  }
+}
 function m31Hud(c){
+  m31BodyPicker();
   const r=c.span,sys=m31Sys(),world=m31World(),system=r<sys.span*6,close=world&&c.zoom>.42;
   const inner=r<sys.span*.37&&!world;
   const phase=close?4:system?3:r<30?2:r<7300?1:0;
@@ -93,7 +127,7 @@ function m31Next(){
   if(!flags.model){m31.band=0;$('#model').checked=true;$('#model').onchange({target:$('#model')});return}
   if(r>7300)m31Go(m31Field());
   else if(r>=sys.span*6||r<sys.span*.37||m31Offsets(r).zoom>.42)m31Go(sys.span,m31.source,-1,M31_POSE);
-  else m31Go(sys.span*.012,m31.source,(m31World()||sys.worlds.find(w=>w.type==='ringed')).k);
+  else visitM31Body((m31World()||sys.worlds.find(w=>w.type==='ringed')).k);
 }
 function m31Search(q){
   if(!M31_COUNT)return [];

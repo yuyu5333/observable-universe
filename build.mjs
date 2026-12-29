@@ -7,13 +7,14 @@ const source = read('index.html');
 // The root page is served directly by Pages. Give changed assets distinct
 // URLs so a new document never loads the previous release's camera or UI.
 if(process.argv.includes('--stamp')){
-  const stamped = source.replace(/((?:src|href|data-survey)=")([\w/.-]+\.(?:css|js))(?:\?v=[\da-f]+)?"/g,
+  const stamped = source.replace(/((?:src|href|data-survey|data-terrain)=")([\w/.-]+\.(?:css|js))(?:\?v=[\da-f]+)?"/g,
     (_,prefix,path) => prefix+path+'?v='+createHash('sha256').update(read(path)).digest('hex').slice(0,12)+'"');
   if(stamped!==source)writeFileSync('index.html',stamped);
 }
 const html = source
+  .replace(/data-map="(catalog\/(?:moon|eht)\/[\w-]+\.jpg)"/g,(_,file)=>'data-map="data:image/jpeg;base64,'+readFileSync(file).toString('base64')+'"')
   .replace(/<link rel="stylesheet" href="(.*?)">/g,(_,file)=>'<style>'+read(file)+'</style>')
-  .replace(/<script (?:src|data-survey)="(.*?)"><\/script>/g,(_,file)=>'<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
+  .replace(/<script (?:src|data-survey|data-terrain)="(.*?)"><\/script>/g,(_,file)=>'<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
 mkdirSync('dist',{recursive:true});
 writeFileSync('dist/index.html',html);
 console.log('Standalone HTML:',Buffer.byteLength(html),'bytes');

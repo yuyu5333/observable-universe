@@ -48,7 +48,7 @@ class ParticleRenderer {
       attribute float size;
       uniform vec3 right,up,back,eye;
       uniform vec2 frame,center;
-      uniform float focal,pixel,strength,ratio,innerFade;
+      uniform float focal,pixel,strength,ratio,innerFade,web;
       varying vec4 light;
       void main(){
         vec3 v=pos*ratio-eye;
@@ -58,6 +58,7 @@ class ParticleRenderer {
         gl_Position=vec4((p*2.0/frame-1.0)*vec2(1.,-1.),z<0.035?2.:0.,1.);
         float a=clamp(3.1/max(0.01,z),0.14,4.);
         float gain=(1.-smoothstep(5.,15.,z))*mix(1.,smoothstep(.008,.13,length(pos)*ratio),innerFade);
+        gain*=1.-web*.64*smoothstep(2.52,4.05,z);
         float s=size*pixel*clamp(sqrt(a),0.68,2.0);
         gl_PointSize=clamp(s,1.0,pixel*120.);
         light=vec4(tint.rgb,tint.a*strength*gain*smoothstep(0.035,0.21,z)*min(1.,s*s)*clamp(a,0.32,1.8));
@@ -82,7 +83,7 @@ class ParticleRenderer {
     this.program=program;this.volume=null;gl.useProgram(program);
     this.attrib=['pos','tint','size'].map(n=>gl.getAttribLocation(program,n));
     this.uniform={};
-    for(const name of ['right','up','back','eye','frame','center','focal','pixel','strength','ratio','innerFade'])this.uniform[name]=gl.getUniformLocation(program,name);
+    for(const name of ['right','up','back','eye','frame','center','focal','pixel','strength','ratio','innerFade','web'])this.uniform[name]=gl.getUniformLocation(program,name);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     gl.clearColor(0,0,0,0);
     this.cache=new WeakMap();
@@ -114,6 +115,7 @@ class ParticleRenderer {
     const u=this.uniform;
     gl.uniform1f(u.ratio,c.ratio||1);
     gl.uniform1f(u.innerFade,c.innerFade||0);
+    gl.uniform1f(u.web,c.web||0);
     for(const n of ['right','up','back','eye'])gl.uniform3fv(u[n],c[n]);
     gl.uniform2f(u.center,c.cx,c.cy);gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.strength,opacity);
     gl.drawArrays(gl.POINTS,0,data.length/8);
@@ -143,7 +145,8 @@ class ParticleRenderer {
       }
       ctx.fillStyle=css;
       const inner=c.innerFade?smooth((hypot(data[i],data[i+1],data[i+2])*unit-.008)/.122):1;
-      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8*inner*smooth((15-z)/10)*clamp(3/z,.14,1.7));
+      const depth=c.web?1-c.web*.64*smooth((z-2.52)/1.53):1;
+      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8*inner*depth*smooth((15-z)/10)*clamp(3/z,.14,1.7));
       ctx.fillRect(x-s/2,y-s/2,s,s);
     }
     ctx.restore();
