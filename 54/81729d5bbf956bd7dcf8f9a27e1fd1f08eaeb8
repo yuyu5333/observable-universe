@@ -1,0 +1,56 @@
+atlas.js
+  s_47f679b77beba2::t_219106ba4fff18 1-78
+catalog/galaxy-data.js
+  s_47f679b77beba2::t_219106ba4fff18 1-2716
+atlas.css
+  s_47f679b77beba2::t_219106ba4fff18 1-197
+engine.js
+  s_47f679b77beba2::t_219106ba4fff18 1-129
+landmarks-sources.md
+  s_47f679b77beba2::t_219106ba4fff18 1-48
+catalog/build-galaxies.py
+  s_47f679b77beba2::t_219106ba4fff18 1-61
+controls.js
+  s_47f679b77beba2::t_219106ba4fff18 1-344
+catalog/galaxy-source.md
+  s_47f679b77beba2::t_219106ba4fff18 1-19
+catalog/stars/star-data.js
+  s_47f679b77beba2::t_219106ba4fff18 1-5
+index.html
+  s_47f679b77beba2::t_219106ba4fff18 1-112
+clouds.js
+  s_47f679b77beba2::t_219106ba4fff18 1-134
+build.mjs
+  s_47f679b77beba2::t_219106ba4fff18 1-10
+landmarks.js
+  s_47f679b77beba2::t_219106ba4fff18 1-52
+test.mjs
+  s_47f679b77beba2::t_219106ba4fff18 1-45
+catalog/stars/source.md
+  s_47f679b77beba2::t_219106ba4fff18 1-21
+planets.js
+  s_47f679b77beba2::t_219106ba4fff18 1-241
+catalog/stars/build.py
+  s_47f679b77beba2::t_219106ba4fff18 1-63
+scene.js
+  s_47f679b77beba2::t_219106ba4fff18 1-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "5481729d5bbf956bd7dcf8f9a27e1fd1f08eaeb8",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_219106ba4fff18": 5
+  }
+}
