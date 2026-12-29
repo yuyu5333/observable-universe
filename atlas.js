@@ -1,0 +1,78 @@
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
+const symbols={
+  search:'<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+  layers:'<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
+  help:'<circle cx="12" cy="12" r="9.4"/><path d="M9.2 9a2.9 2.9 0 0 1 5.7.5c0 2.4-2.9 2.5-2.9 4.4m0 3v.1"/>',
+  full:'<path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/>',
+  shrink:'<path d="M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5"/>',
+  plus:'<path d="M4 12h16M12 4v16"/>',minus:'<path d="M4 12h16"/>',
+  locate:'<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/>',
+  orbit:'<ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-38 12 12)"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="16" cy="5" r="1.9" fill="currentColor"/>',
+  close:'<path d="M5 5l14 14M5 19 19 5"/>',
+  info:'<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5M12 7.7v.1"/>',
+  play:'<path fill="currentColor" d="m6 4 13 8-13 8Z"/>',pause:'<path stroke-width="4" d="M8 5v14m8-14v14"/>',
+  click:'<path d="m5 4 16 7-7 2 5 6-2 2-6-6-2 6z"/>',
+  drag:'<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
+  wheel:'<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/>'
+};
+const icon=k=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+symbols[k]+'</svg>';
+$$('i[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon));
+const stages=[
+  ['Solar System','PLANETARY ORBITS','Neptune ≈ 30 AU','Illustration','Eight planets orbit the Sun. One astronomical unit (AU) is roughly the average Earth–Sun distance. Orbital radii use a square-root scale to separate the inner planets. Bodies are enlarged and positions are illustrative.'],
+  ['Nearby Stars','STELLAR NEIGHBORHOOD','Radius 160 ly','HYG catalog','Proxima Centauri is just 4.25 light-years away. More distant stars can still shine brightly in our sky. These points come from the HYG catalog, with colors based on stellar color indices.'],
+  ['Milky Way','OUR GALAXY','Disk ≈ 100,000 ly across','Illustration','The Milky Way is a barred spiral galaxy. The Sun lies near the Orion Arm, about 26,700 light-years from the center. Landmarks use sky coordinates and distances. The arms, stars and central glow are illustrative.'],
+  ['Local Group','GALACTIC NEIGHBORHOOD','Andromeda ≈ 2.5 million ly','Landmarks','The Milky Way, Andromeda, Triangulum and many dwarf galaxies form the Local Group. Selected galaxies appear in their observed directions, enlarged for visibility.'],
+  ['Nearby Galaxies','LOCAL VOLUME','Radius 95 million ly','2MRS survey','Virgo is a major nearby galaxy cluster. Distances in the 2MRS survey are estimated from redshifts, so individual galaxy motions can shift their apparent positions. Named landmarks use independent published distances.'],
+  ['Cosmic Web','LARGE-SCALE STRUCTURE','Radius 720 million ly','2MRS survey','Rotate the view to see galaxies clustering along filaments. The Milky Way obscures part of the sky, leaving a gap in the 2MRS survey. More distant galaxies are also harder to detect.'],
+  ['Observable Universe','COSMIC HORIZON','Radius ≈ 46.1 billion ly','Illustration','The outer shell marks the farthest distance from which signals could have reached us. The inner shell shows where the cosmic microwave background last scattered. The web is illustrative. Named objects use sky coordinates and distances.']
+].map(([name,en,metric,source,desc],stage)=>({id:'scale-'+stage,name,en,metric,source,desc,stage,kind:'Scale'}));
+const horizon=46.1e9, scales=[1,160,50000,1800000,95e6,720e6,horizon];
+const orbitR=au=>sqrt(au/30.05)*1.08;
+const bodies=[
+  ['sun','Sun','Sol',0,0,19,'The Sun is the only star in our solar system. Its light takes about 8 minutes and 20 seconds to reach Earth.'],
+  ['mercury','Mercury','Planet I',.39,3.1,4.2,'Mercury orbits the Sun in just 88 Earth days. It has almost no atmosphere to trap heat.'],
+  ['venus','Venus','Planet II',.72,5.2,6,'Venus is about the size of Earth. Its thick carbon dioxide atmosphere makes its surface the hottest of any planet in our solar system.'],
+  ['earth','Earth','Planet III',1,1.38,7,'Earth is our vantage point on the universe. Oceans cover about 70% of its surface, and the Moon is its only natural satellite.'],
+  ['mars','Mars','Planet IV',1.52,3.9,5.5,'Iron oxide in the dust gives Mars its red color. Traces of ancient rivers remain on its dry surface.'],
+  ['jupiter','Jupiter','Planet V',5.2,.32,16,'Jupiter is the largest planet in our solar system. The Great Red Spot is a giant storm that has raged for generations.'],
+  ['saturn','Saturn','Planet VI',9.58,2.6,13,'Countless pieces of ice and rock orbit Saturn. In sunlight, they appear to form continuous rings.'],
+  ['uranus','Uranus','Planet VII',19.2,4.3,10,'Uranus spins almost on its side. This extreme tilt gives the planet long, dramatic seasons.'],
+  ['neptune','Neptune','Planet VIII',30.05,5.8,9.5,'Neptune is the farthest planet from the Sun. Each orbit takes about 165 Earth years.']
+].map(([id,name,en,au,a,size,desc])=>({id,name,en,au,desc,size,kind:au?'Planet':'Star',stage:0,p:[orbitR(au)*cos(a),0,orbitR(au)*sin(a)]}));
+const shells=[
+  {id:'cmb',name:'Cosmic Microwave Background',en:'CMB',kind:'Last scattering surface',ly:45.2e9,stage:6,aliases:['CMB','Last scattering surface'],desc:'Light began to travel freely when the universe was about 380,000 years old. The radiation we see today comes from a shell now about 45.2 billion light-years away in every direction.'},
+  {id:'horizon',name:'Particle Horizon',en:'Limit of the observable universe',kind:'Horizon',ly:horizon,stage:6,aliases:['Observable boundary','Edge of the universe'],desc:'The particle horizon marks how far signals could have traveled to reach us since the early universe. As light traveled, space expanded, so the present-day radius exceeds 13.8 billion light-years.'}
+];
+const objects=window.LANDMARKS.map(o=>({...o,stage:o.ly<300?1:o.ly<1e5?2:o.ly<5e6?3:o.ly<1e8?4:o.ly<1.5e9?5:6}));
+const catalog=[...stages,...bodies,...objects,...shells];
+const byId=id=>catalog.find(o=>o.id===id);
+const position=(o,i)=>o.p||(!o.ra&&!o.dec?O:sky(o.ra,o.dec,o.ly/scales[i]));
+const centers=[O,O,position(byId('galactic-center'),2),mul(position(byId('andromeda'),3),.46),O,O,O];
+const angles=[[.24,.60,-.12],[-.1,.39,-.12],[2.50,.43,-.18],[.2,.1,-.2],[.42,.4,-.17],[.16,.28,-.24],[.28,.27,-.18]];
+const namesByScene=[
+  bodies.map(o=>o.id),
+  ['sun','proxima','vega','sirius','altair','trappist-1','fomalhaut','51-pegasi','barnard','tau-ceti','alpha-centauri','wolf-359','epsilon-eridani'],
+  ['scale-0','galactic-center','m13','omega-centauri','crab','eagle','orion','ring','pleiades','betelgeuse'],
+  ['scale-2','andromeda','triangulum','lmc','smc'],
+  ['scale-3','virgo','fornax','whirlpool','sombrero','m81','m82','sculptor','centaurus-a','m87'],
+  ['scale-3','shapley','coma','perseus','virgo','fornax'],
+  ['scale-2','gn-z11','jades','3c9','j0100','spt0418','j1342','el-gordo','j0313','3c295','bullet','3c273']
+];
+const pretty=ly=>{
+  const [m,u]=ly>=1e9?[1e9,' billion']:ly>=1e6?[1e6,' million']:[1,''];
+  return (ly/m).toLocaleString('en-US',{maximumSignificantDigits:4})+u+' ly';
+};
+const distance=o=>o.metric||('au' in o?o.au+' AU':pretty(o.ly));
+let W,H,DPR,R,CX,CY,dirty=true,level=6,goal=6,focus=null,selected=null,hover=null,hot=[],anim=null;
+let state={yaw:0,pitch:0,shift:[0,0,0],zoom:1}, spinning=false,touring=false;
+const flags={model:true,names:true,grid:true,stars:true};
+const mobile=()=>W<=570;
+const active=()=>clamp(round(level),0,6);
+const compact=()=>W<=760;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas=$('#scene'), pen=canvas.getContext('2d'), gpu=new ParticleRenderer($('#points'));
+const getCam=i=>{
+  const [ya,pi,ro]=angles[i],distance=3.2*pow(3.45,level-i)/state.zoom;
+  return camera(CX,CY,R,ya+state.yaw,pi+state.pitch,distance,add(centers[i],state.shift),ro);
+};
