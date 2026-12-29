@@ -27,12 +27,6 @@ for(const site of lunarSites){
 }
 const siteById=id=>lunarSites.find(site=>site.id===id);
 const moonView=id=>id==='moon'||!!siteById(id);
-function lunarSurfaceNormal(frame,site){
-  if(!site)return frame.front;
-  const a=site.lon*RAD,b=site.lat*RAD;
-  const equator=add(mul(frame.front,cos(a)),frame.east,sin(a));
-  return add(mul(equator,cos(b)),frame.north,sin(b));
-}
 function siteLightTime(site){
   const frame=lunarFrame(0);
   const noon=Math.atan2(dot(frame.sun,frame.east),dot(frame.sun,frame.front));
@@ -73,6 +67,11 @@ function lunarDetails(o){
   companion.innerHTML=icon('orbit')+(o===moon?'View Earth and Moon':'Visit the Moon');
   companion.onclick=()=>openVisit(id);
   detail.append(companion);
+  if(o===earth){
+    const notes=document.createElement('section');
+    notes.innerHTML=$('#earth-evidence').innerHTML;
+    detail.append(notes);
+  }
 }
 function lunarFrame(time){
   const a=-1.97+time*TAU,i=5.1*RAD;
@@ -81,8 +80,7 @@ function lunarFrame(time){
   return {radial,north,front,east:cross(north,front),sun:norm(mul(earth.p,-1))};
 }
 function lunarPose(time,site=null){
-  const front=lunarSurfaceNormal(lunarFrame(time),site);
-  return {yaw:shortAngle(Math.atan2(front[0],front[2])-1.38),pitch:Math.asin(front[1])-.43,orbit:0};
+  return globePose(surfaceNormal(lunarFrame(time),site));
 }
 
 // Color comes from the LRO Camera mosaic. The lower resolution LOLA grid
@@ -241,7 +239,7 @@ function drawMoon(c,p,frame){
   }
   pen.drawImage(lunarMaps.canvas,p.x-p.size,p.y-p.size,p.size*2,p.size*2);
   if(!site||immersive||!flags.names||p.size<.4*R)return;
-  const normal=lunarSurfaceNormal(frame,site);
+  const normal=surfaceNormal(frame,site);
   if(dot(c.back,normal)<=0)return;
   const x=p.x+p.size*dot(c.right,normal),y=p.y-p.size*dot(c.up,normal);
   circle(pen,x,y,7,null,'#06151cdd',3.2);

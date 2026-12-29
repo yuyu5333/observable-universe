@@ -1,6 +1,7 @@
 // Run with node test.mjs. Only built-in modules are needed.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { inflateSync } from 'node:zlib';
 import { createContext, runInContext } from 'node:vm';
 import { strict as assert } from 'node:assert';
 
@@ -8,6 +9,8 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const html = read('index.html');
 assert(html.includes('lang="en"'));
 for(const [folder,name,width,height] of [
+  ['earth','blue-marble',5400,2700],['earth','black-marble',3600,1800],
+  ['mars','viking',1024,512],['mercury','mdis',1024,512],
   ['moon','lroc',2048,1024],['moon','lola',1024,512],['eht','sgr-a',1280,1280],['eht','m87',1280,746]
 ]){
   const url=html.match(new RegExp('data-map="(catalog/'+folder+'/'+name+'-[0-9a-f]{12}\\.jpg)"'))?.[1];
@@ -24,6 +27,45 @@ for(const [folder,name,width,height] of [
   }
   assert.deepEqual(dimensions,[width,height]);
 }
+{
+  const url=html.match(/data-map="(catalog\/earth\/gfs-[\da-f]{12}\.png)"/)?.[1];
+  assert(url,'one lazy GFS cloud opacity grid');
+  const bytes=readFileSync(new URL(url,import.meta.url));
+  assert(url.includes(createHash('sha256').update(bytes).digest('hex').slice(0,12)));
+  assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  const sections=[];
+  for(let p=8;p<bytes.length;p+=12+bytes.readUInt32BE(p))sections.push(bytes.toString('ascii',p+4,p+8));
+  assert.deepEqual(sections,['IHDR','IDAT','IEND'],'numeric samples only');
+  assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[24],bytes[25]],[1440,721,8,0]);
+  const field=inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)));
+  assert.equal(field.length,1441*721);
+  assert.equal(createHash('sha256').update(field).digest('hex'),'ad29b4173ead50de89d65aabc95d6359563119ebf85fcb57d5f61304a9467bd9');
+  for(let j=0;j<721;j++)assert.equal(field[j*1441],0,'rows are unfiltered');
+  assert(field.subarray(1,1441).every(x=>x===Math.round(255*Math.sqrt(.57616/(.57616+.19)))),
+    'north pole with full forecast cover and 0.57616 kg/m² of cloud water');
+  const mean=field.reduce((a,b)=>a+b,0)/(1440*721*255);
+  assert(mean>.18&&mean<.55,'partial cloud opacity');
+}
+function marsFieldRows(){
+  const url=html.match(/data-map="(catalog\/mars\/mola-[\da-f]{12}\.png)"/)?.[1];
+  assert(url,'load MOLA data on demand');
+  const bytes=readFileSync(new URL(url,import.meta.url));
+  assert(url.includes(createHash('sha256').update(bytes).digest('hex').slice(0,12)));
+  assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  const sections=[];
+  for(let p=8;p<bytes.length;p+=12+bytes.readUInt32BE(p))sections.push(bytes.toString('ascii',p+4,p+8));
+  assert.deepEqual(sections,['IHDR','IDAT','IEND']);
+  assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[24],bytes[25]],[2880,2880,8,0]);
+  const field=inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)));
+  assert.equal(field.length,2881*2880);
+  assert.equal(createHash('sha256').update(field).digest('hex'),'a02bd80e8aef4a939af7afaadbac7d3afc70f9ff90581576255ca02829427b9b');
+  const data=new Uint8Array(2880*2880);
+  for(let j=0;j<2880;j++){
+    assert.equal(field[j*2881],0,'MOLA rows are unfiltered');
+    data.set(field.subarray(j*2881+1,(j+1)*2881),j*2880);
+  }
+  return data;
+}
 for (const [, file, version] of html.matchAll(/(?:src|href|data-survey|data-terrain)="([\w/.-]+\.(?:css|js))(?:\?v=([\da-f]+))?"/g)) {
   const current = createHash('sha256').update(read(file)).digest('hex').slice(0,12);
   assert.equal(version, current, file+' changed. Run node build.mjs --stamp to update asset URLs.');
@@ -32,6 +74,8 @@ const scripts = Array.from(html.matchAll(/<script (?:src|data-survey|data-terrai
 assert.equal(html.match(/<script data-survey="catalog\//g)?.length,7);
 assert.equal(html.match(/<script data-terrain="catalog\/moon\//g)?.length,3,
   'the three numerical elevation crops load outside the initial survey set');
+assert.equal(html.match(/<script [^>]*data-terrain="catalog\/saturn\//g)?.length,1,
+  'load the Voyager profile outside the initial survey set');
 assert(scripts.indexOf('controls.js')<scripts.indexOf('catalog/stars/star-data.js'));
 assert(scripts.includes('scene.js') && scripts.indexOf('atlas.js') < scripts.indexOf('navigation.js'));
 assert(scripts.indexOf('navigation.js') < scripts.indexOf('scene.js'));
@@ -55,7 +99,7 @@ function element() {
   };
 }
 const context = createContext({
-  assert, atob, console, URLSearchParams, listeners,
+  assert, atob, console, URLSearchParams, listeners, molaBytes:marsFieldRows(),
   addEventListener(name, callback) {listeners[name] = callback},
   document: {
     querySelectorAll: () => [],
@@ -83,8 +127,11 @@ for (const file of scripts) {
   runInContext(read(file), context, {filename: file});
   if(file==='controls.js')runInContext(`
     assert(atlasStarted&&level===2&&!surveys.loaded);
+    assert(!earthMaps.day.requested&&!earthMaps.night.requested&&!earthMaps.cover.requested,
+      'opening the Milky Way does not load Earth maps');
+    assert(!mdisMap.requested,'Mercury also loads on demand');
     assert(!getBuffer(1)&&!getBuffer(5));
-    for(const id of ['sgr-a','m87-star','wormhole','moon','change-4','sirius','alpha-centauri-c','proxima-d']){
+    for(const id of ['sgr-a','m87-star','wormhole','earth','moon','change-4','sirius','alpha-centauri-c','proxima-d']){
       atlasStarted=false;
       location.hash='#visit='+id;launchLocalVisit();
       assert(atlasStarted&&!surveys.loaded&&visitHost()&&visit.body===id,'local destination before large surveys · '+id);
@@ -155,6 +202,102 @@ function checkAtlas() {
   assert.equal(stages.length, 7);
   assert.equal(objects.length, 48);
   assert.equal(bodies.length, 9);
+  assert.equal(window.PPS_SATURN.length,14101*3,'one value plus two confidence limits every 5 km');
+  assert.deepEqual(ringReading(80000),[.071,.0571,.0853]);
+  assert.deepEqual(ringReading(105000),[99,3.4273,99]);
+  assert.deepEqual(ringReading(133600),[-.0132,-.0243,-.0019]);
+  assert.equal(ringReading(143000),null);
+  assert.equal(ringZone(80000),'C ring');
+  assert.equal(ringZone(105000),'B ring');
+  assert.equal(ringZone(119000),'Cassini Division');
+  assert.equal(ringZone(128000),'A ring');
+  assert.equal(ringZone(133570),'Encke Gap');
+  assert.equal(ringOpacity(99),1);
+  assert.equal(ringOpacity(-.0132),0);
+  assert.equal(ringText(99),'Opaque');
+  assert.deepEqual(ringWindow(0),[72000,142500]);
+  assert.deepEqual(ringWindow(72000),[72000,74000]);
+  assert.deepEqual(ringWindow(142500),[140500,142500]);
+  assert.deepEqual(ringWindow(133570),[132570,134570]);
+  const detailBins=ringBins(133570,960);
+  assert.equal(detailBins.length,960);
+  close(detailBins[0].mean,ringOpacity(ringReading(132570)[0]),'first sample at the left edge');
+  close(detailBins.at(-1).mean,ringOpacity(ringReading(134570)[0]),'last sample at the right edge');
+  close(detailBins[480].mean,ringOpacity(ringReading(133570)[0]),'sample under the center line');
+  assert(detailBins.every(b=>b.mean>=0&&b.mean<=b.peak+1e-8&&b.peak<=1));
+  assert(ringBins(0,960).every(b=>b.mean>=0&&b.mean<=b.peak+1e-8&&b.peak<=1));
+  const packed=ringTextureData();
+  assert.equal(packed.w,4096);
+  assert.equal(packed.h,1);
+  const ringAt=r=>globeSample(packed,(r-72000)/70500,.5,0,4)/255;
+  assert(ringAt(105000)>.75&&ringAt(119000)<.15);
+  // Filter over the display pixel. The nonzero feature around 133,580 km
+  // also contributes to the next few samples on either side.
+  assert.equal(ringAt(133570).toFixed(5),'0.03297');
+  assert(ringAt(133610)<.01&&ringAt(133580)>ringAt(133610)*5);
+  let total=0,rendered=0;
+  for(let j=0;j<=14100;j++)total+=ringOpacity(ringReading(72000+j*5)[0])*(j===0||j===14100?.5:1);
+  for(let j=0;j<packed.w;j++)rendered+=packed.data[4*j]/255;
+  assert(abs(total/14100-rendered/packed.w)<.0001,'filter without losing overall opacity');
+  {
+    const levels=ringPyramid(packed);
+    assert.equal(levels.length,13);
+    assert.equal(levels.at(-1).w,1);
+    close(levels.at(-1).data[0],rendered*255/packed.w,'integrated ring attenuation');
+    const values=new Float64Array(3);
+    const channel=(km,width)=>{
+      ringFilter(levels,km,width,values);
+      return values[0];
+    };
+    close(channel(133570,0),ringAt(133570),'keep a resolved measurement');
+    assert(channel(133600,.022)>channel(133600,0),'collect the neighboring material in a wide pixel');
+    assert(channel(119000,.006)<.17,'keep the Cassini Division distinct');
+    assert(channel(105000,.01)>.8,'a dense region of the B ring remains opaque');
+    assert.equal(channel(72200+ringMax,.02),0,'no material outside the profile');
+  }
+  assert(ringAt(100000)>ringAt(80000),'the main rings derive from the observed profile');
+  for(const id of ['oblique','edge','pole']){
+    const pose=saturnPose(id);
+    const c=camera(0,0,1,pose.yaw+1.38,pose.pitch+.43,3.2,O,-.12);
+    const angle=dot(c.back,saturnFrame.north);
+    if(id==='edge')close(angle,0,'edge-on Saturn');
+    if(id==='pole')close(angle,1,'above the ring plane');
+    if(id==='oblique')assert(angle>.24&&angle<.68&&dot(c.back,saturnFrame.sun)>.28);
+    const view=globeView(c,saturnFrame,saturnFrame.sun);
+    for(const [w,h] of [[320,568],[360,740],[375,760],[390,844],[430,932],[568,320],[667,375],[820,1180],[960,604],[1150,650],[1280,720],[1920,1080]]){
+      for(const inspect of [false,true]){
+        const frame=ringFrame(w,h,inspect);
+        const size=fitRings(frame,view,1);
+        const extent=axis=>size*max(1,sqrt(max(0,1-view.north[axis]**2))*ringMax/saturnRadius);
+        assert(extent(0)<=(frame.right-frame.left)*.501,'horizontal fit · '+[w,h,id]);
+        assert(extent(1)<=(frame.bottom-frame.top)*.501,'vertical fit · '+[w,h,id]);
+        assert(size>19&&size<=min(w,h)/2,'usable ring size · '+[w,h,id]);
+        close(fitRings(frame,view,1.8),size*1.8,'user magnification after framing');
+      }
+    }
+    const at=(x,y)=>saturnRay(view,x,y);
+    const sample=saturnSampler(view,{w:1,h:1,data:new Uint8Array([222,190,151,255])},packed);
+    assert(at(0,0).hit);
+    assert(!at(2.5,.01).hit&&!at(2.5,.01).ring);
+    assert.equal(sample(2.5,0)[3],0);
+    assert.equal(sample(0,0)[3],255);
+    if(id==='edge'){
+      assert.equal(at(1.6,0).ring,false);
+      assert(!at(view.north[0]*.95,view.north[1]*.95).hit,'oblate gas giant');
+    }
+    if(id==='pole'){
+      assert(at(1.8,0).ring);
+      close(at(1.8,0).km,1.8*60268,'the ring radius uses the equatorial radius');
+      assert(sample(1.8,0)[3]>128&&sample(1.8,0)[3]>sample(1.98,0)[3]);
+    }
+    if(id==='oblique'){
+      const r=1.67,b=hypot(...view.north.slice(0,2)),a=r*view.north[2]/b;
+      const far=at(a*view.north[0],a*view.north[1]);
+      const near=at(-a*view.north[0],-a*view.north[1]);
+      assert(far.hit&&near.hit&&!far.ring&&near.ring,'ring plane behind and in front of Saturn');
+      close(near.km,r*60268,'inverse projection of a foreground ring');
+    }
+  }
   const moon=byId('moon');
   assert(moon&&moon.host==='earth','the Moon should be a searchable satellite of Earth');
   assert.equal(moon.metric,'384,400 km');
@@ -166,6 +309,45 @@ function checkAtlas() {
     vector(cross(a.east,a.north),a.front,'lunar map orientation');
   }
   const earthCamera=lunarPose(0);
+  {
+    const field={w:4,h:2,data:new Uint8Array([20,40,60,80,120,140,160,180])};
+    const view={east:[1,0,0],north:[0,1,0],front:[0,0,1],sun:[0,0,1]};
+    const raw=mercurySampler(view,'mdis',field);
+    assert.deepEqual([...raw(0,0)],[100,100,100,255],'zero longitude matches the middle of the MDIS mosaic');
+    assert(raw(.7,0)[0]>raw(-.7,0)[0],'longitude increases eastward');
+    assert(raw(0,.7)[0]<raw(0,-.7)[0],'north at the top');
+    assert.equal(raw(1.01,0)[3],0);
+    const dark=mercurySampler({...view,sun:[0,0,-1]},'lit',field);
+    assert(dark(0,0)[0]<20,'night side of the illuminated view');
+    assert.equal(mercurySampler({...view,sun:[0,0,-1]},'mdis',field)(0,0)[0],100,'lighting is optional');
+  }
+  {
+    const direction=solarPose(byId('sun'));
+    assert(sunCells.repeatY,'the shader repeats both axes of the noise lattice');
+    const lattice=solarLattice().data;
+    for(let i=0;i<256;i+=7)for(let j=0;j<256;j+=7){
+      assert.equal(lattice[4*(j*256+i)+1],lattice[4*(((j+17)%256)*256+(i+37)%256)],
+        'adjacent volume slices agree at their shared plane');
+    }
+    const sampleAt=(yaw,roll)=>{
+      const view=camera(0,0,1,1.38+direction.yaw+yaw,.43+direction.pitch,3.2,O,roll);
+      const sample=sunSampler(globeView(view,sunFrame,view.back));
+      return (x,y)=>[...sample(x,y)];
+    };
+    const first=sampleAt(0,0),back=sampleAt(PI,0),rolled=sampleAt(0,PI);
+    let contrast=0,light=0,edge=0,n=0;
+    for(let i=0;i<228;i++){
+      const a=TAU*i/228,x=cos(a),y=sin(a);
+      const here=first(.63*x,.63*y);
+      assert.equal(here[3],255);
+      assert.deepEqual(here,rolled(-.63*x,-.63*y),'features rotate with the photosphere');
+      contrast+=abs(here[1]-back(.63*x,.63*y)[1]);
+      light+=here[1];edge+=first(.98*x,.98*y)[1];n++;
+    }
+    assert(contrast/n>13,'two solar hemispheres have different features');
+    assert(light/n>edge/n+23,'solar limb darkening');
+    assert.equal(first(1.03,0)[3],0,'keep the surrounding corona visible');
+  }
   const naturalView=camera(0,0,1,1.38+earthCamera.yaw,.43+earthCamera.pitch,3.2,O);
   vector(naturalView.back,lunarFrame(0).front,'initial lunar view faces the near side');
   const startLight=dot(naturalView.back,lunarFrame(0).sun);
@@ -174,7 +356,7 @@ function checkAtlas() {
     const site=byId(id);
     assert(site&&site.host==='moon','a searchable lunar site · '+id);
     const time=siteLightTime(site);
-    const frame=lunarFrame(time),p=lunarSurfaceNormal(frame,site);
+    const frame=lunarFrame(time),p=surfaceNormal(frame,site);
     close(hypot(...p),1,'point on the lunar globe');
     close(Math.asin(dot(p,frame.north))/RAD,lat,'lunar latitude');
     close(Math.atan2(dot(p,frame.east),dot(p,frame.front))/RAD,lon,'east-positive lunar longitude');
@@ -209,9 +391,113 @@ function checkAtlas() {
     close(left.north,-4,'retain both slope components');
     close(left.east,right.east,'seam-free low-resolution terrain');
   }
+  {
+    const field=decodeMola(molaBytes,1);
+    assert(field.length===2880*1440,'one height per eighth-degree cell');
+    assert.equal(marsHeight(field,0,0),-1533);
+    assert.equal(marsHeight(field,226,18.4),20245);
+    assert.equal(marsHeight(field,300.8,-13.74),-4266);
+    assert.equal(marsHeight(field,70,-42.66),-6711);
+    assert.equal(marsHeight(field,-134,18.4),20245,'west longitudes wrap');
+    let low=Infinity,high=-Infinity;
+    for(const h of field){low=min(low,h);high=max(high,h)}
+    assert.deepEqual([low,high],[-8135,21159],'global topographic range');
+    assert.throws(()=>decodeMola(molaBytes.subarray(1),1),'reject truncated topography');
+    const tex=marsSlopes(field);
+    assert.equal(tex.length,4*field.length);
+    for(let i=0;i<field.length;i+=659){
+      assert.equal(tex[i*4+2]*128+tex[i*4+3]-8192,field[i],'no precision loss in packed heights');
+    }
+    for(const id of ['mars','olympus-mons','valles-marineris','hellas-planitia']){
+      const site=marsSite(id)||marsOverview;
+      const t=marsPhase(id),frame=marsFrame(t),pose=marsPose(t,id);
+      const p=surfaceNormal(frame,site);
+      const c=camera(0,0,1,pose.yaw+1.38,pose.pitch+.43,3.2,O,-.12);
+      vector(c.back,p,'geographic center · '+id);
+      vector(marsFrame(t+1).front,frame.front,'one Martian sol');
+      vector(cross(frame.east,frame.north),frame.front,'orientation');
+      assert(dot(frame.sun,p)>.35,'land in daylight · '+id);
+      const geo=marsCoords(c.back,frame);
+      close(geo.lon,site.lon,'Martian east longitude');
+      close(geo.lat,site.lat,'planetocentric latitude');
+      const view=globeView(c,frame,frame.sun);
+      const probe=globeRay(c,.3,-.7);
+      close(dot(c.right,probe),.3,'inverse longitude on the projected disk');
+      close(dot(c.up,probe),-.7,'inverse latitude on the projected disk');
+      assert.equal(globeRay(c,1,-.5),null);
+      const sample=marsSampler(view,'height',{topography:{data:tex,w:2880,h:1440}});
+      const rgb=sample(0,0);
+      assert.equal(rgb[3],255);
+      if(id==='olympus-mons')assert(rgb[0]>215&&rgb[1]>175,'summit plateau near the top of the color scale');
+      if(id==='hellas-planitia')assert(rgb[0]<rgb[2]*.5,'basin in blue');
+    }
+  }
   const ePose=visitPose('earth');
   const eBack=camera(0,0,1,1.38+ePose.yaw,.43+ePose.pitch,3.2,O).back;
   assert(dot(eBack,lunarFrame(0).sun)>.25,'an illuminated Earth and Moon on arrival');
+  {
+    const first=earthFrame(0);
+    vector(earthFrame(.25).front,first.east,'the Earth turns eastward');
+    close(Math.acos(first.north[1])/RAD,23.4,'Earth obliquity');
+    for(const d of [0,.1,.37,1,27.319,27.32,142.2]){
+      const frame=earthFrame(d);
+      vector(earthFrame(d+1).front,frame.front,'one model solar day');
+      vector(cross(frame.east,frame.north),frame.front,'right-handed geographic axes');
+      vector(frame.north,first.north,'fixed spin axis');
+      const c=camera(0,0,1,d,.6,3.2,O,-.12);
+      const local=earthView(c,d);
+      for(const axis of ['east','front','north','sun']){
+        const v=local[axis];
+        vector(add(add(mul(c.right,v[0]),c.up,v[1]),c.back,v[2]),
+          axis==='sun'?lunarFrame(0).sun:frame[axis],'shared camera and solar direction');
+      }
+    }
+    for(const size of [76,158,260,511]){
+      close(earthRadius(111,1,2*size),2*earthRadius(111,1,size),'the globe follows close-up magnification');
+      assert(earthRadius(90,1,size)>.53*size&&earthRadius(180,1,size)<.66*size,'leave room for the Moon');
+    }
+    for(const [w,h,r,y] of [[320,568,85,290],[375,667,118,340],[390,844,157,412],[1280,720,252,328]]){
+      const planet={x:w/2,y,size:.6*r};
+      const satellite={x:w/2+.997*r,y:y+.09*r,size:.164*r};
+      const label=companionLabel(satellite,planet,36,w,h);
+      assert(label&&label.x>=8&&label.x+36<=w-(h<=740&&w<571?52:8),'a legible Moon label outside the toolbar');
+      const dx=clamp(planet.x,label.x,label.x+36)-planet.x;
+      const dy=clamp(planet.y,label.y-12,label.y+12)-planet.y;
+      assert(hypot(dx,dy)>planet.size+3,'Moon label avoids the globe');
+    }
+    assert(!earthMaps.day.image&&!earthMaps.night.image&&!earthMaps.cover.image,'defer the terrestrial maps');
+    const map={w:4,h:2,data:Uint8ClampedArray.from([0,16,32,48,64,80,96,112])};
+    close(globeSample(map,.125,.25),0,'geographic cell centers');
+    close(globeSample(map,.625,.75),96,'southern hemisphere');
+    close(globeSample(map,1,.25),24,'interpolate across the meridian');
+    close(globeSample(map,-.125,.25),48,'wrap to the west');
+    close(globeSample(map,.875,1),112,'clamp at the south pole');
+    const fill=x=>({w:1,h:1,data:Uint8ClampedArray.from(x)});
+    const sample={day:fill([90,125,37,255]),night:fill([0]),cover:fill([0])};
+    const view={east:[1,0,0],front:[0,0,1],north:[0,1,0],sun:[0,0,1]};
+    const pixel=(layer='globe',x=0,y=0)=>Array.from(earthSampler(view,layer,sample)(x,y));
+    const green=pixel();
+    assert(green[1]>green[0]&&green[1]>green[2]&&green[3]===255,'green terrain under a high Sun');
+    const surface=pixel('surface');
+    sample.cover=fill([255]);
+    assert(pixel()[2]>green[2]+50,'clouds are visible in sunlight');
+    assert.deepEqual(pixel('surface'),surface,'the surface map omits model clouds');
+    sample.cover=fill([0]);sample.night=fill([255]);
+    assert.deepEqual(pixel(),green,'hide the lights under direct sunlight');
+    const lights=pixel('lights');
+    view.sun=[0,0,-1];
+    assert.deepEqual(pixel('lights'),lights,'the lights map is independent of phase');
+    assert.deepEqual(pixel('surface'),surface,'the surface map is independent of phase');
+    assert(pixel()[0]>155&&pixel()[0]>pixel()[2],'show warm lamps on the night side');
+    sample.night=fill([0]);
+    assert(pixel()[0]<20,'unlit night surface');
+    assert.equal(pixel('globe',1.15,0)[3],0,'transparent space outside the atmosphere');
+    assert.equal(pixel('globe',.8,.6).every(Number.isFinite),true,'finite limb');
+    assert(earthCaption('surface').en.includes('Loading'));
+    earthMaps.day.failed=true;
+    assert(/unavailable/.test(earthCaption('surface').en),'never present a fallback drawing as measured terrain');
+    earthMaps.day.failed=false;
+  }
   for(const [id,period,a] of [['sirius',50.1284,19.783],['alpha-centauri',79.762,23.299]]){
     const host=byId(id);
     assert(catalog.some(o=>o.host===id&&o.name.endsWith(' B')),'searchable companion for '+id);
@@ -1064,6 +1350,261 @@ function checkAtlas() {
     const c=getCam();
     return m31.active?add(add(M31_CENTER,c.aim),eye(c)):eye(c);
   }
+  for(const start of [0,1,2,3,6]){
+    resetFlight(start);flags.model=true;
+    state={yaw:.15,pitch:-.12,orbit:start===2?2.93:0,zoom:1,shift:[.12,.07,-.03]};
+    const initial=journeyEye(),look=getCam().back;
+    $('#earth-flight').onclick();
+    assert(journey.active&&journey.paused&&journey.route==='earth','start a separate Earth flight');
+    vector(journeyEye(),initial,'keep position at Earth flight departure');
+    vector(getCam().back,look,'keep orientation at Earth flight departure');
+    assert(journey.stops.some(s=>s.key==='solar')&&journey.stops.some(s=>s.key==='earth'));
+    if(start===2){
+      assert(journey.duration>=28&&journey.duration<=43);
+      assert(journey.stops.some(s=>s.key==='nearby'&&s.kind==='obs'));
+      assert(journey.stops.some(s=>s.key==='oort'&&s.kind==='sim'));
+      paintJourney(journey.earth.t);
+      assert($('#journey-kicker').textContent.includes('Loading'),'report a pending Earth mosaic');
+      earthMaps.day.failed=true;
+      updateJourneyCaption();
+      assert($('#journey-kicker').textContent.includes('unavailable'),'report a missing Earth mosaic while paused');
+      assert(!$('#journey-note').textContent.includes('2016'),'do not claim a map that cannot be shown');
+      earthMaps.day.failed=false;
+      for(const map of Object.values(earthMaps))map.image={};
+      earthMaps.cover.failed=true;
+      updateJourneyCaption();
+      assert($('#journey-note').textContent.includes('cloud grid is unavailable'));
+      earthMaps.cover.failed=false;updateJourneyCaption();
+      assert($('#journey-note').textContent.includes('2016'),'recover the satellite credit after loading');
+      for(const map of Object.values(earthMaps))delete map.image;
+      paintJourney(journey.landing.t);
+      lunarMaps.lrocFailed=true;updateJourneyCaption();
+      assert(!$('#journey-kicker').textContent.includes('LRO'),'do not label an empty disk as lunar data');
+      assert($('#journey-note').textContent.includes('unavailable'));
+      lunarMaps.lrocFailed=false;
+      paintJourney(0);
+      const size=[W,H];
+      for(const [w,h] of [[320,568],[375,667],[390,844],[430,930],[600,860],[768,1024],[1280,720],[667,375]]){
+        W=w;H=h;
+        for(let t=journey.earth.t;t<journey.moon.t;t+=.1){
+          journeyPose(t);frameAtlas();
+          const {e,m,near}=earthMoonGeometry(getCam(),{size:.56*R});
+          assert(m.x-m.size>6&&m.x+m.size<w-6,'Moon fits during the approach at '+w+' × '+h);
+          if(near<.1)assert(e.x-e.size>6&&e.x+e.size<w-6,'Earth in frame before the transfer');
+        }
+      }
+      [W,H]=size;frameAtlas();
+    }
+    const path=[];
+    for(let k=0;k<=1800;k++){
+      const t=k*journey.duration/1800;
+      const r=journeyPose(t),p=journeyEye(),v=getCam().back;
+      close(r,fieldRadius(),'journey radius matches the local ruler');
+      assert(!m31.active);
+      if(k){
+        const prev=path[k-1];
+        assert(r<=prev.r*(1+1e-7),'fly inward without reversing the physical lens');
+        assert(hypot(...add(p,prev.p,-1))/max(r,prev.r)<1.5,'continuous physical travel at '+t);
+        assert(dot(v,prev.v)>.995,'continuous direction at '+t);
+        assert(abs(visit.mag-prev.mag)<.045&&abs(visit.leg-prev.leg)<.04,'continuous close approach at '+t);
+      }
+      path.push({r,p,v,t,mag:visit.mag,leg:visit.leg,phase:visit.time,body:visit.body});
+    }
+    assert(focus===earth&&visit.body==='apollo-11'&&visit.leg===2&&visit.mag>1);
+    const frame=lunarFrame(visit.time);
+    const normal=surfaceNormal(frame,lunarSites[0]);
+    vector(getCam().back,normal,'arrive centered on the landing site');
+    assert(dot(normal,frame.sun)>.45,'landing site in daylight');
+    for(let j=path.length-1;j>=0;j-=27){
+      const q=path[j];
+      journeyPose(q.t);
+      vector(journeyEye(),q.p,'reverse seeking restores position');
+      vector(getCam().back,q.v,'reverse seeking restores direction');
+      assert.equal(visit.body,q.body);
+      close(visit.mag,q.mag,'reverse magnification');close(visit.time,q.phase,'reverse local time');
+      close(visit.leg,q.leg,'reverse transfer');
+    }
+    paintJourney(0);seekChapter(1);assert(journey.time>0);
+    const mid=path.find(q=>q.leg>.56);
+    // Selecting a chapter explicitly invalidates the canvas. Continuous
+    // playback must also render between chapters after entering the Sun's frame.
+    {
+      const oldRender=render;
+      let draws=0;
+      render=()=>{draws++;dirty=false};
+      paintJourney(journey.earth.t);pauseJourney(false);
+      dirty=false;
+      for(let i=0;i<6;i++)tick(last+33);
+      assert.equal(draws,6,'keep rendering while the camera approaches the Moon');
+      render=oldRender;pauseJourney(true);
+    }
+    paintJourney(mid.t);
+    const before=visitHash();
+    $('#journey-exit').onclick();
+    assert(!journey.active&&visitHost()===earth);
+    vector(journeyEye(),mid.p,'transfer takeover keeps the eye');
+    close(visit.leg,mid.leg,'takeover leaves the Moon where it was');
+    location.hash='#visit='+mid.body+before;restore();
+    close(visit.leg,mid.leg,'reopen a partial Earth–Moon approach',1e-7);
+  }
+  resetFlight(2);flags.model=false;
+  $('#earth-flight').onclick();toggleJourney();advanceJourney(journey.duration);
+  assert(!journey.active&&visit.body==='earth'&&earthLayer()==='surface');
+  assert(!journey.stops.some(s=>s.key==='oort'||s.key==='apollo-11'),'honor the simulated structures switch');
+  resetFlight(2);flags.model=true;
+  $('#earth-flight').onclick();toggleJourney();advanceJourney(journey.duration);
+  assert(!journey.active&&visit.body==='apollo-11'&&visitHost()===earth);
+  assert(!$('#lunar-sites').hidden&&$('#current').textContent==='Apollo 11');
+  for(const route of ['earth','andromeda']){
+    location.hash='#flight='+route;
+    listeners.hashchange();
+    assert(journey.active&&journey.route===route&&journey.paused,'reduced motion flight link · '+route);
+    close(fieldRadius(),scales[2],'flight link departs from the Milky Way');
+    endJourney();
+  }
+  location.hash='#flight=unknown';listeners.hashchange();
+  assert(!journey.active&&atOpeningPose(),'ignore an unknown route');
+  listeners.motion({matches:false});
+  const beforeSolarSize=[W,H];
+  W=1280;H=720;frameAtlas();
+  for(const item of [...bodies,moon]){
+    resetFlight(2);
+    launchSolar(item);
+    assert(anim?.solarRoute,'direct route to '+item.id);
+    tick(anim.start+anim.ms);
+    assert.equal(visitHost(),item===moon?earth:item);
+    assert.equal(visit.body,item.id);
+    updateHud(0);
+    assert.equal($('#current').textContent,item.name);
+    assert(!$('#solar-dock').hidden,'keep the planet picker available');
+    location.hash='#visit='+item.id;restore();updateHud(0);
+    assert.equal(visit.body,item.id);
+    assert.equal(visitHost(),item===moon?earth:item);
+    const start=journeyEye();
+    const next=item.id==='saturn'?mars:saturn;
+    launchSolar(next);
+    tick(anim.start);
+    vector(journeyEye(),start,'first transfer frame at '+item.id);
+    tick(anim.start+anim.ms+1);
+    close(fieldRadius(),scales[0],'pass through the orbital overview between planets');
+    tick(anim.start+anim.ms+1);updateHud(0);
+    assert.equal(visitHost(),next);
+    assert.equal($('#saturn-panel').hidden,next!==saturn);
+    const beforeExit=getCam().span;
+    go(2);tick(anim.start);
+    close(getCam().span,beforeExit,'no jump in camera radius on departure');
+    assert.equal(visitHost(),next,'keep the close view on the first frame of a distant return');
+    tick(anim.start+anim.ms*.54);
+    assert(!focus,'release the planet after the orbit view');
+    tick(anim.start+anim.ms+1);updateHud(active());
+    assert($('#solar-dock').hidden);
+  }
+  location.hash='#visit=saturn&ring=119000';restore();updateHud(0);
+  assert.equal(visit.ring,119000);
+  assert(visitHash().includes('&ring=119000'));
+  assert($('#ring-feature').textContent.includes('Cassini'));
+  $('#ring-range').oninput({target:{value:'105000'}});updateHud(0);
+  assert.equal(visit.ring,105000);
+  assert($('#ring-depth').textContent.includes('Opaque'));
+  assert(!$('#ring-depth').textContent.includes('99'));
+  $('#pick-encke').onclick();updateHud(0);
+  $('#ring-zoom').onclick();updateHud(0);
+  assert.equal(+$('#ring-range').min,132570);
+  assert.equal(+$('#ring-range').max,134570);
+  $('#ring-range').oninput({target:{value:'133600'}});updateHud(0);
+  assert.equal(visit.ring,133600);
+  assert.equal(+$('#ring-range').min,132570,'keep the interval still while dragging');
+  assert.equal($('#ring-depth').textContent,'τ -0.0132','retain the signed measurement');
+  assert(visitHash().includes('&bandkm=133570'));
+  location.hash='#visit=saturn'+visitHash();restore();updateHud(0);
+  assert.equal(+$('#ring-range').min,132570,'restore the visible interval');
+  assert.equal(visit.ring,133600);
+  $('#pick-gap').onclick();updateHud(0);
+  assert.equal(+$('#ring-range').min,118000);
+  $('#ring-zoom').onclick();updateHud(0);
+  assert.equal(+$('#ring-range').max,142500);
+  assert.equal(visit.ring,119000);
+  assert(!visitHash().includes('&bandkm='));
+  assert.equal($('#ring-blocked').textContent,'6.5% blocked');
+  flags.model=false;updateHud(0);
+  assert(!$('#ring-values').hidden&&$('#ring-angles').hidden,'read the profile independently of the lighting model');
+  const priorProfile=window.PPS_SATURN;
+  window.PPS_SATURN=null;ringMaps.failed=ringMaps.requested=true;updateHud(0);
+  assert($('#ring-values').hidden&&!$('#ring-status').hidden&&$('#ring-status').textContent.includes('unavailable'),
+    'explain a missing ring profile in observations-only mode');
+  window.PPS_SATURN=priorProfile;ringMaps.failed=false;flags.model=true;updateHud(0);
+  assert(!$('#ring-values').hidden&&$('#ring-status').hidden,'recover the selected sample');
+  search.value='';listMatches();updateHud(0);
+  assert(!$('#solar-picker').hidden&&$('#solar-dock').hidden,'one set of solar destinations during search');
+  closeSearch();updateHud(0);
+  assert(!$('#solar-dock').hidden,'restore the dock after search');
+  W=320;H=568;frameAtlas();updateHud(active());
+  search.value='';listMatches();
+  assert(!$('#solar-picker').hidden&&$('#solar-dock').hidden);
+  assert.equal($('#solar-picker').items.length,10,'narrow displays keep all ten destinations');
+  closeSearch();
+  [W,H]=beforeSolarSize;frameAtlas();
+  location.hash='#visit=earth&ring=119000';restore();updateHud(0);
+  assert.equal(visit.ring,0);
+  assert(!visitHash().includes('&ring='));
+  for(const id of ['mars','olympus-mons','valles-marineris','hellas-planitia']){
+    resetFlight(2);
+    selectObject(byId(id),true);
+    assert(anim?.solarRoute,'fly through the planetary system · '+id);
+    const {start,ms,solarRoute}=anim;
+    tick(start+solarRoute.solar.t);
+    close(fieldRadius(),scales[0],'pass the planetary orbits on the way to Mars');
+    tick(start+ms+1);updateHud(0);
+    assert.equal(visitHost(),mars);assert.equal(visit.body,id);
+    assert(!$('#mars-maps').hidden&&$('#earth-layers').hidden);
+    assert.equal($('#current').textContent,byId(id).name);
+    vector(mul(getCam().target,fieldRadius()),worldPosition(mars),'Mars arrival');
+    const site=marsSite(id)||marsOverview;
+    vector(getCam().back,surfaceNormal(marsFrame(visit.time),site),'Mars express arrival');
+    if(id!=='mars')assert(visit.mag>1.4,'a closer view of a surface feature');
+    $('#mars-height').onclick();updateHud(0);
+    assert.equal(marsLayer(),'height');
+    const saved=visitHash();
+    assert(saved.includes('&map=height')&&!saved.includes('clock=orbit'));
+    location.hash='#visit='+id+saved;restore();updateHud(0);
+    assert.equal(marsLayer(),'height');
+    vector(getCam().back,surfaceNormal(marsFrame(visit.time),site),'share a feature and layer');
+    $('#mars-relief').onclick();updateHud(0);
+    assert.equal(marsLayer(),'relief');
+    flags.model=false;updateHud(0);
+    assert.equal(marsLayer(),'height','MOLA remains accessible without simulated light');
+    assert($('#mars-relief').hidden);
+    $('#mars-viking').onclick();assert.equal(marsLayer(),'viking');
+    flags.model=true;
+    go(0);tick(anim.start+anim.ms+1);updateHud(0);
+    assert(!focus&&$('#mars-maps').hidden);
+  }
+  for(const id of ['earth','moon','change-4']){
+    resetFlight(2);
+    state={...baseState(),...openingPose,orbit:1.9};
+    const origin=journeyEye(),direction=getCam().back;
+    if(id==='earth')$('#earth-open').onclick();
+    else selectObject(byId(id),true);
+    assert(anim?.solarRoute&&!journey.active,'a direct approach uses the same solar route · '+id);
+    const {start,ms,solarRoute}=anim;
+    tick(start);vector(journeyEye(),origin,'preserve position at express departure');
+    vector(getCam().back,direction,'preserve direction at express departure');
+    tick(start+solarRoute.solar.t);
+    close(fieldRadius(),scales[0],'pass the planetary orbits');
+    tick(start+ms+1);
+    assert(!anim&&visitHost()===earth&&visit.body===id);
+    vector(mul(getCam().target,fieldRadius()),worldPosition(earth),'direct visit target');
+    assert.equal(visit.leg,lunarLeg(id));
+    if(id!=='earth')vector(getCam().back,surfaceNormal(lunarFrame(visit.time),siteById(id)),'express lunar arrival');
+  }
+  resetFlight(2);selectObject(earth,true);
+  tick(anim.start+anim.ms*.5);
+  const manual=journeyEye();
+  beginFlight();tick(last+100);
+  assert(!anim&&!journey.active);
+  vector(journeyEye(),manual,'take control in a direct Earth approach');
+  listeners.motion({matches:true});
+  console.log('Earth flight, day and night maps, lunar approach and reverse seek checks passed.');
   for(const start of [0,2,3,6]){
     resetFlight(start);
     state={yaw:6.41,pitch:-.19,orbit:start===2?-2.85:0,zoom:1.03,shift:[.13,-.12,.06]};
@@ -1119,6 +1660,49 @@ function checkAtlas() {
   const landing=m31Hash();
   location.hash='#'+landing;restore();
   assert.equal(m31Hash(),landing,'guided landing deep link');
+  {
+    location.hash='#visit=earth';restore();updateHud(active());
+    assert(!$('#earth-layers').hidden&&!$('#earth-rate').hidden);
+    assert.equal($('#orbit-phase')['aria-label'],'Solar day');
+    assert.equal($('#orbit-play')['aria-label'],'Play day');
+    assert.equal(earthLayer(),'globe');
+    const scrubEarth=n=>$('#orbit-phase').oninput({target:{value:String(n)}});
+    scrubEarth(5000);updateHud(active());
+    close(earthDays(),.5,'Earth time is in days');
+    assert.equal($('#orbit-clock').textContent,'12.0 h');
+    $('#earth-lights').onclick();updateHud(active());
+    assert.equal(earthLayer(),'lights');
+    assert.equal($('#earth-lights')['aria-pressed'],'true');
+    location.hash='#visit=earth'+visitHash();restore();updateHud(active());
+    close(earthDays(),.5,'share the time of day',.000002);
+    assert.equal(earthLayer(),'lights','share the night map');
+    scrubEarth(10000);updateHud(active());
+    assert.equal($('#orbit-phase').value,10000,'the end of the day remains selectable');
+    $('#earth-rate').onclick();updateHud(active());
+    assert.equal($('#orbit-phase')['aria-label'],'Orbital phase');
+    scrubEarth(9999);visit.playing=true;
+    const start=earthDays();
+    advanceVisit(.2);
+    close(earthDays()-start,moon.period*.2/24,'continuous rotation through lunar orbit wrap');
+    $('#earth-rate').onclick();updateHud(active());
+    const resumed=earthDays();
+    visit.playing=true;advanceVisit(6);
+    close(earthDays()-resumed,.2,'one Earth day in thirty seconds');
+    const before=earthDays();
+    openVisit('moon');tick(last+30);updateHud(active());
+    assert($('#earth-layers').hidden&&$('#earth-rate').hidden);
+    openVisit('earth');tick(last+30);updateHud(active());
+    close(earthDays(),before,'return from Moon preserves subsolar longitude');
+    assert.equal(earthLayer(),'lights','keep the chosen layer across a lunar visit');
+    $('#earth-globe').onclick();flags.model=false;updateHud(active());
+    assert.equal(earthLayer(),'surface','observations remain accessible without simulated layers');
+    assert($('#earth-globe').hidden&&$('#orbit-track').hidden);
+    flags.model=true;updateHud(active());
+    assert.equal(earthLayer(),'globe');
+    location.hash='#visit=earth&map=unknown&lap=-2&clock=unknown';restore();
+    assert.equal(earthLayer(),'globe');assert.equal(earthDays(),0);
+    assert(!visit.orbitClock);
+  }
   location.hash='#visit=moon';restore();
   assert(!m31.active&&focus===byId('earth')&&visit.body==='moon','Moon deep link');
   updateHud(active());
@@ -1129,8 +1713,27 @@ function checkAtlas() {
     location.hash='#visit='+id;restore();updateHud(active());
     assert(visitHost()===earth&&visit.body===id&&$('#current').textContent===byId(id).name);
     assert(!$('#lunar-sites').hidden,'the site picker is visible on the Moon');
-    const ray=()=>lunarSurfaceNormal(lunarFrame(visit.time),byId(id));
+    const ray=()=>surfaceNormal(lunarFrame(visit.time),byId(id));
     vector(getCam().back,ray(),'a lunar site link points at the chosen location');
+    // Exercise the actual pixel and marker paths together after a texture
+    // has arrived. Geometry-only checks miss errors in the overlay.
+    {
+      const saved={...lunarMaps},oldRadius=R;
+      const marker=[],oldArc=pen.arc;
+      R=84;
+      const n=lunarTextureSize(48);
+      Object.assign(lunarMaps,{requested:true,canvas:{width:n},ctx:{putImageData(){}},
+        color:new Uint8Array(2048*1024*4).fill(190),image:{data:new Uint8Array(n*n*4)}});
+      pen.drawImage=()=>{};
+      pen.arc=(x,y,r)=>marker.push([x,y,r]);
+      drawMoon(getCam(),{x:67,y:82,size:48},lunarFrame(visit.time));
+      assert.equal(lunarMaps.image.data[4*(n*n/2+n/2)+3],255,'opaque lunar surface');
+      assert.equal(marker.length,3,'outline and center point · '+id);
+      vector(marker[2],[67,82,1.8],'actual landing marker is centered');
+      pen.arc=oldArc;delete pen.drawImage;R=oldRadius;
+      for(const key of Object.keys(lunarMaps))delete lunarMaps[key];
+      Object.assign(lunarMaps,saved);
+    }
     visit.playing=true;advanceVisit(3);
     vector(getCam().back,ray(),'site tracking follows the rotating Moon');
     $('#orbit-phase').oninput({target:{value:'0'}});
@@ -1207,6 +1810,7 @@ function checkAtlas() {
   assert.equal(visit.time,1,'share the far end of the slider');
   const arrow={key:'ArrowLeft',target:phaseInput,preventDefault(){assert.fail('leave slider keys to the input')}};
   listeners.keydown(arrow);
+  listeners.keydown({...arrow,target:$('#ring-range')});
   assert(!held.size,'moving a local phase slider does not steer the camera');
   visit.time=t;
   selectObject(moon);
@@ -1222,9 +1826,21 @@ function checkAtlas() {
   assert(!focus&&!visitHost(),'back to Solar System');
   {
     const oldSize=[W,H],draw=window.drawBody;
-    window.drawBody=()=>{};
+    let disk;
+    window.drawBody=(pen,id,x,y,radius)=>{if(id===focus?.id)disk=radius};
     for(const [w,h] of [[1280,720],[390,844],[320,568],[667,375]]){
-      W=w;H=h;frameAtlas();
+      W=w;H=h;
+      for(const item of bodies.filter(illustratedBody)){
+        const radii=[1,1.7,3.25].map(mag=>{
+          location.hash='#visit='+item.id+'&mag='+mag;restore();frameAtlas();
+          disk=null;placeTags(0,getCam(),null,new Set());
+          assert(disk>0,'render '+item.id+' at '+mag);
+          return disk;
+        });
+        close(radii[1]/radii[0],1.7,'displayed close-up zoom · '+item.id);
+        close(radii[2]/radii[0],3.25,'maximum close-up zoom · '+item.id);
+      }
+      go(0);tick(last+30);frameAtlas();
       const visible=new Set();
       pen.lines=[];
       placeTags(0,getCam(),null,visible);
@@ -1452,6 +2068,29 @@ function checkAtlas() {
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});
+
+// The longitude seam of a rotating map should look like any other
+// neighboring pair of columns. Include both gas giants and ice giants.
+{
+  const renderer={},document={createElement:()=>({
+    getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)})})
+  })};
+  new Function('window','document',read('planets.js'))(renderer,document);
+  for(const id of ['jupiter','neptune','venus','saturn','uranus']){
+    const {w,h,data}=renderer.bodyAtlas(id);
+    const jump=x=>{
+      let total=0;
+      for(let y=0;y<h;y++){
+        const i=4*(y*w+x),j=4*(y*w+(x+1)%w);
+        for(let k=0;k<3;k++)total+=Math.abs(data[i+k]-data[j+k]);
+      }
+      return total/(3*h);
+    };
+    const typical=(jump(0)+jump(1)+jump(w-2)+jump(w-3))/4;
+    assert(jump(w-1)<1.6*typical+.2,'seam on '+id+' exceeds the local texture contrast');
+  }
+  console.log('Longitude continuity checks passed.');
+}
 
 // Exercise the actual software renderer without a native canvas dependency.
 // Snapshot pixels by disk radius so the checks are independent of sprite size.

@@ -10,19 +10,27 @@ Open the search box to browse destinations, or follow a link below. The informat
 
 | Destination | Try this |
 | --- | --- |
-| [Earth and Moon](https://yuyu5333.github.io/observable-universe/#visit=earth) | Select **Moon** and play its orbit. Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
+| [Sun](https://yuyu5333.github.io/observable-universe/#visit=sun) | Drag around the simulated photosphere. Follow a dark spot to the limb, then cross to [Mercury](https://yuyu5333.github.io/observable-universe/#visit=mercury) to inspect a MESSENGER mosaic. |
+| [Earth](https://yuyu5333.github.io/observable-universe/#visit=earth) | Play one solar day. Switch between **Surface** and [Night lights](https://yuyu5333.github.io/observable-universe/#visit=earth&map=lights&mag=1.65) at the same longitude. Choose **Day ⇄** to follow a lunar orbit. |
+| [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
+| [Mars](https://yuyu5333.github.io/observable-universe/#visit=mars) | Fly over [Valles Marineris](https://yuyu5333.github.io/observable-universe/#visit=valles-marineris). Compare [Olympus Mons](https://yuyu5333.github.io/observable-universe/#visit=olympus-mons&map=height) with [Hellas Planitia](https://yuyu5333.github.io/observable-universe/#visit=hellas-planitia&map=height) and tap the globe to sample the terrain. |
+| [Saturn](https://yuyu5333.github.io/observable-universe/#visit=saturn&ring=119000) | Compare the rings from above and edge-on. Tap a ring, drag through the Voyager 2 measurements, or inspect the [Encke Gap](https://yuyu5333.github.io/observable-universe/#visit=saturn&ring=133570&bandkm=133570&layers=0111) at 5 km intervals. |
 | [Sirius](https://yuyu5333.github.io/observable-universe/#visit=sirius) | Play the binary orbit. Track the separation of A and B as they turn around their common center of mass, then zoom in on the white dwarf. |
 | [Alpha Centauri](https://yuyu5333.github.io/observable-universe/#visit=alpha-centauri) | Switch from **Trio** to **AB** for the inner pair. Choose **C**, then **Planets** for [Proxima Centauri](https://yuyu5333.github.io/observable-universe/#visit=proxima) and its two modeled orbits. Select [b](https://yuyu5333.github.io/observable-universe/#visit=proxima-b) or [d](https://yuyu5333.github.io/observable-universe/#visit=proxima-d) for a simulated surface. |
 | [Sagittarius A*](https://yuyu5333.github.io/observable-universe/#visit=sgr-a) and [M87*](https://yuyu5333.github.io/observable-universe/#visit=m87-star) | Drag to view the disk from different angles. Switch to **EHT image** to see the corresponding radio reconstruction. |
 | [Hypothetical wormhole](https://yuyu5333.github.io/observable-universe/#visit=wormhole) | Select **Cross throat** or move the transit slider to trace a path between two invented skies. The camera turns to look back as it emerges. |
 
+Choose [**Solar System**](https://yuyu5333.github.io/observable-universe/#v=0,0,0.22,1,0,0,0&layers=1111) and open the search box to visit the Sun, the Moon and all eight planets. A row of shortcuts also appears on wide displays. The camera pulls back through the orbits when you change planets.
+
 The local clock shows elapsed model time. A saved link restores the chosen phase at rest. Zooming into a local model adds up to 3.25× magnification at a fixed atlas radius. Fly out to undo magnification and rejoin the wider atlas. Choose **Back to overview** to return directly.
 
-## From our galaxy to a red supergiant
+## Two flights from the Milky Way
 
-Choose **Play flight** for a 35-second journey from the Milky Way through the Local Group and Andromeda to a star in a Hubble field. The last chapters visit a simulated stellar surface and fictional planets. The flight uses the live 3D atlas. Pause with Space, scrub backward, or step between chapters. Drag the sky, scroll or press Esc to explore from that exact spot.
+Choose [**Play Earth flight**](https://yuyu5333.github.io/observable-universe/#flight=earth) to follow the Sun past nearby stars and the hypothetical Oort Cloud. The 37-second flight crosses the planetary orbits, watches night fall on Earth and carries you over the Moon to the Apollo 11 landing coordinates. Choose the Earth thumbnail for a shorter approach.
 
-With **Simulated structures** off, the flight ends at the observed star. The system’s reduced motion preference disables the opening orbit and starts the flight in step mode. Choose **Resume flight** to play it.
+Choose [**Play flight**](https://yuyu5333.github.io/observable-universe/#flight=andromeda) for a 35-second journey through the Local Group and Andromeda to a red supergiant in a Hubble field. The last chapters visit a simulated stellar surface and fictional planets.
+
+Both flights move the atlas camera. Pause with Space, scrub backward, or step between chapters. Drag the sky, scroll or press Esc to explore from that spot. With **Simulated structures** off, the flights stop at Earth’s surface mosaic or the observed star. The system’s reduced motion preference disables the opening orbit and starts a flight in step mode. Choose **Resume flight** to play it.
 
 ## Compare two stellar populations
 
@@ -49,7 +57,15 @@ Inside a planetary system, select a thumbnail to visit its host star or one of t
 
 ## Local observations and models
 
+**Sun and Mercury.** The Sun is a procedural illustration. The modeled [photosphere](https://science.nasa.gov/sun/facts/) and [sunspots](https://science.nasa.gov/sun/sunspots/) rotate with the viewing direction. Mercury uses the [MESSENGER MDIS monochrome mosaic](catalog/mercury/README.md) from USGS. Disable **Simulated structures** to remove the added day–night boundary. Credit to the MESSENGER team, Arizona State University, Johns Hopkins Applied Physics Laboratory and Carnegie Science.
+
+**Earth.** The [map notes](catalog/earth/README.md) describe NASA’s July 2004 Blue Marble and 2016 Black Marble satellite composites. The cloud layer uses two NOAA GFS forecast fields for 15 July 2024. Lighting, ocean reflections, false-color night lights and the model clock are illustrative. The layers represent different years. Turn off **Simulated structures** to compare the two satellite maps without modeled clouds or a day–night boundary.
+
 **The Moon.** The [lunar data notes](catalog/moon/README.md) list NASA’s LROC color mosaic, LOLA terrain products, landing coordinates and rebuild commands. The camera can follow a marked location as the Moon turns. The nearest-cell height is relative to a sphere of radius 1,737.4 km. The lighting, orbital phase and enlarged spacing are illustrative. The spacecraft are too small to resolve.
+
+**Mars.** Compare the [USGS Viking mosaic and NASA MOLA terrain](catalog/mars/README.md) at the same location. The crosshair reads an averaged ⅛° cell relative to the Martian areoid. The three markers point to geographic centers. **Relief** exaggerates slopes and simulates sunlight over one Martian day. Turn off **Simulated structures** for the flat elevation scale and colorized mosaic.
+
+**Saturn.** The [Voyager 2 profile](catalog/saturn/README.md) contains 14,101 optical depth estimates with published limits. **Zoom plot** expands a 2,000 km interval. Arrow keys move the focused slider by 5 km. The rendering repeats one stellar occultation profile around the planet with simulated color, shadows and atmospheric bands. Turn off **Simulated structures** to view the measurements alone.
 
 **Binary stars.** The relative orbit follows Kepler’s equation, with the two stars placed about the barycenter according to their fitted masses. Dividing angular semimajor axis by parallax gives the semimajor axis in AU. The clock starts at apastron. The stars are enlarged and their photospheres are simulated.
 
@@ -100,7 +116,7 @@ For details, see [landmarks and distance methods](landmarks-sources.md), [MIT's 
 
 ## Run locally
 
-For a portable offline file, run `node build.mjs` and open `dist/index.html`. No dependency installation, API keys or external scripts are needed. For development, serve the source tree with a local static HTTP server so the browser can sample the lunar images. GitHub Pages serves that same tree from the root of the main branch. It loads image and terrain assets on demand.
+For a portable offline file, run `node build.mjs` and open `dist/index.html`. No dependency installation, API keys or external scripts are needed. For development, serve the source tree with a local static HTTP server so the browser can sample the planetary maps. GitHub Pages serves that same tree from the root of the main branch. It loads maps, elevation data and the ring profile on demand.
 
 WebGL renders luminous volumes. When WebGL is unavailable, Canvas projects the same disk coordinates onto thin luminous layers, retains the 3D point fields and supports both WISE bands. Canvas samples the largest point clouds and gravitational lens views more sparsely to keep navigation responsive.
 

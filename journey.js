@@ -29,8 +29,13 @@ const clockText=t=>floor(t/60)+':'+String(floor(t%60)).padStart(2,'0');
 const flightTime=r=>r>1.6e9?9.1:r<5000?7:r>8e6?5:4;
 function journeyLength(r){
   if(journey.active)return;
+  if(journey.lastRadius===r&&journey.lastModel===flags.model)return;
+  journey.lastRadius=r;journey.lastModel=flags.model;
   const text=round(flightTime(r)+(flags.model?30.9:16.1))+'s';
   if($('#journey-length').textContent!==text)$('#journey-length').textContent=text;
+  const arrival=earthFlightStops(r).at(-1);
+  const home=round(arrival.t+arrival.hold)+'s';
+  if($('#earth-length').textContent!==home)$('#earth-length').textContent=home;
 }
 function journeyPath(r){
   const stops=[],sys=m31System(M31_ANCHOR);
@@ -96,6 +101,7 @@ function m31ApproachPoint(r){
   return add(mul(targetAt(r),1-weight),M31_CENTER,weight);
 }
 function journeyPose(time,path=journey){
+  if(path.route==='earth')return earthFlightPose(time,path);
   const {stops,from,group,disk,system,ring,express}=path;
   const r=journeyRadius(stops,time);
   const approach=express||time>=group.t;
@@ -150,9 +156,19 @@ function quickAndromedaFrame(now){
   journeyPose(t,anim);
   if(t===1){anim=null;goal=level;save()}
 }
+function updateJourneyCaption(){
+  const {route,chapter}=journey;
+  const copy=route==='earth'?earthFlightCaption(chapter):chapter;
+  if(journey.caption===copy.note)return;
+  journey.caption=copy.note;
+  $('#journey-kicker').textContent=copy.kicker;
+  $('#journey-kicker').setAttribute('data-kind',copy.kind);
+  $('#journey-note').textContent=copy.note;
+}
 function paintJourney(time){
   const {stops,duration,marks}=journey;
   const r=journeyPose(time);
+  dirty=true;
   let step=0;
   for(let i=1;i<stops.length;i++){
     const a=stops[i-1],b=stops[i];
@@ -164,12 +180,13 @@ function paintJourney(time){
   if(journey.chapter!==chapter){
     journey.chapter=chapter;
     $('#journey-title').textContent=chapter.title;
-    $('#journey-kicker').textContent=chapter.kicker;
-    $('#journey-kicker').setAttribute('data-kind',chapter.kind);
-    $('#journey-note').textContent=chapter.note;
+    updateJourneyCaption();
   }
   journey.time=time;
-  const radius='View radius ≈ '+formatRadius(r),clock=clockText(time)+' / '+clockText(duration);
+  const local=journey.route==='earth'&&visitHost()===earth&&chapter.key!=='solar';
+  const radius=local?(chapter.key==='earth'?'Mean solar distance · 1 AU':'Mean lunar distance · 384,400 km'):
+    'View radius ≈ '+formatRadius(r);
+  const clock=clockText(time)+' / '+clockText(duration);
   if($('#journey-radius').textContent!==radius)$('#journey-radius').textContent=radius;
   $('#journey-seek').value=time;
   $('#journey-track').style.setProperty('--progress',100*time/duration+'%');
@@ -182,22 +199,30 @@ function paintJourney(time){
   marks.forEach((mark,i)=>mark.classList.toggle('passed',time>=stops[i].t));
   if(abs(time-journey.savedAt)>1||journey.paused){journey.savedAt=time;save()}
 }
-function startJourney(){
+function startJourney(route='andromeda'){
   if(m31.active||journey.active)return;
-  if(waitForM31(startJourney))return;
+  const home=route==='earth';
+  if(!home&&waitForM31(startJourney))return;
   const c=getCam(),r=c.span;
   const from=journeyOrigin(c);
-  const stops=journeyPath(r),byKey=key=>stops.find(stop=>stop.key===key);
+  const stops=home?earthFlightStops(r):journeyPath(r),byKey=key=>stops.find(stop=>stop.key===key);
   haltFlight();stopTour();stopMove();setSpin(false);dismiss();closeSearch();closeOptions();
+  if(home){
+    resetVisit('earth');
+    loadEarthMaps();
+    if(flags.model)lunarHeights(lunarSites[0]);
+  }
   const duration=round(stops.at(-1).t+stops.at(-1).hold);
   const marks=stops.map(({t})=>{
     const span=document.createElement('span');span.style.left=100*t/duration+'%';return span;
   });
-  Object.assign(journey,{active:true,from,stops,duration,marks,chapter:null,savedAt:0,
+  Object.assign(journey,{active:true,route,from,stops,duration,marks,chapter:null,savedAt:0,
+    solar:byKey('solar'),earth:byKey('earth'),moon:byKey('moon'),landing:byKey('apollo-11'),
     group:byKey('group'),disk:byKey('disk'),system:byKey('system'),
-    ring:m31System(M31_ANCHOR).worlds.find(w=>w.type==='ringed').k});
+    ring:home?-1:m31System(M31_ANCHOR).worlds.find(w=>w.type==='ringed').k});
   $('#journey-marks').replaceChildren(...marks);
   $('#journey-seek').max=duration;
+  $('#journey').setAttribute('aria-label',home?'Guided Earth flight':'Guided Andromeda flight');
   $('#journey').hidden=false;$('main').classList.add('guided');
   pauseJourney(still);paintJourney(0);
   if(still)statusMsg('Reduced motion · Use Next chapter to advance');
@@ -234,7 +259,8 @@ function seekChapter(direction){
   const stop=direction>0?stops.find(s=>s.t>time+.04):stops.slice().reverse().find(s=>s.t<time-.04);
   if(stop){pauseJourney(true);paintJourney(stop.t)}
 }
-$('#journey-start').onclick=startJourney;
+$('#journey-start').onclick=()=>startJourney();
+$('#earth-flight').onclick=()=>startJourney('earth');
 $('#journey-toggle').onclick=toggleJourney;
 $('#journey-exit').onclick=()=>{endJourney();canvas.focus({preventScroll:true})};
 $('#journey-prev').onclick=()=>seekChapter(-1);

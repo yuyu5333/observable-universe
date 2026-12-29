@@ -80,7 +80,15 @@
       const lat = panorama?y*Math.PI*.5:Math.asin(.988*y-.15*z);
       const lon = panorama?x*Math.PI:Math.atan2(x,.988*z+.15*y);
       const u = lon*4+28, v = lat*4+65;
-      const f = terrain(u,v)-.5, grain = noise(17*u,17*v)-.5;
+      // Continue the cloud patterns past the first meridian. Overlap
+      // their ends before using them to displace the narrower bands.
+      const seam=panorama?ease(clamp(1+(lon-Math.PI)/.53)):0;
+      const west=u-4*TAU;
+      let f=terrain(u,v)-.5, grain=noise(17*u,17*v)-.5;
+      if(seam){
+        f=lerp(f,terrain(west,v)-.5,seam);
+        grain=lerp(grain,noise(17*west,17*v)-.5,seam);
+      }
       let r,g,b;
       if (id === 'sun') {
         // Warped granulation, bright magnetic lanes and small sunspot groups.
@@ -123,7 +131,8 @@
         const tone = 163+f*139+grain*51;
         r=tone+8; g=tone; b=tone-8;
       } else if (id === 'venus') {
-        const veil = terrain(u*.65+f*2,v*2.3+Math.cos(u*.63)*1.7+f*2);
+        let veil=terrain(u*.65+f*2,v*2.3+Math.cos(u*.63)*1.7+f*2);
+        if(seam)veil=lerp(veil,terrain(west*.65+f*2,v*2.3+Math.cos(west*.63)*1.7+f*2),seam);
         const tone = (veil-.5)*110+grain*12+f*37;
         r=250+tone*.55; g=210+tone; b=141+tone;
       } else {
@@ -132,7 +141,9 @@
         const eye = Math.sqrt(dx*dx+dy*dy)+f*.28;
         const q = lat+f*(gas ? .089 : .026)+(gas ? .075 : 0)*dx*Math.exp(-eye*eye);
         const band = noise(32,q*9+44)*.65 + noise(93,q*36)*.35;
-        const wisps = (noise(u*.4,q*72+f)-.5)*25+grain*8;
+        let fine=noise(u*.4,q*72+f);
+        if(seam)fine=lerp(fine,noise(west*.4,q*72+f),seam);
+        const wisps=(fine-.5)*25+grain*8;
         if (gas) {
           const belt = clamp(1.65-Math.abs(Math.abs(q)-.255)*14);
           const rust = clamp((band-.36)*1.22+belt*.59+f*.35);
@@ -143,12 +154,16 @@
           g=lerp(235-124*rust,93,spot)+swirl+rim*58;
           b=lerp(205-126*rust,53,spot)+swirl+rim*65;
         } else if (id==='saturn') {
-          const streaks=(noise(q*150,17+lon*.65)-.5)*16;
+          let streak=noise(q*150,17+lon*.65);
+          if(seam)streak=lerp(streak,noise(q*150,17+(lon-TAU)*.65),seam);
+          const streaks=(streak-.5)*16;
           const gold=clamp(1.2-3*Math.abs(q));
           const tone = (band-.5)*74+wisps*.56-Math.abs(lat)*27+streaks;
           r=224+tone+28*gold; g=192+tone+24*gold; b=152+tone+9*gold;
         } else if (ice) {
-          const cloud = clamp((noise(u*.7,q*62)+band*.4-1.06)*8)*clamp(.88-Math.abs(q));
+          let haze=noise(u*.7,q*62);
+          if(seam)haze=lerp(haze,noise(west*.7,q*62),seam);
+          const cloud=clamp((haze+band*.4-1.06)*8)*clamp(.88-Math.abs(q));
           const tone = (band-.5)*85+wisps*.6-53*clamp((1-eye)*4)+cloud*144;
           r=54+tone*.9; g=111+tone; b=225+tone*.6;
         } else {
@@ -182,6 +197,11 @@
 
   // Inverse-project every visible surface normal into a cylindrical atlas.
   // Cache the latitude lookup for horizontal drags and auto-rotation.
+  window.bodyAtlas = id => {
+    const width=768,key=id+'-map';
+    if(!cache.has(key))cache.set(key,texture(id,width,true));
+    return {w:width,h:width,data:new Uint8Array(cache.get(key).buffer)};
+  };
   let basis;
   function globe(id,yaw,pitch){
     const n=384, width=768;
@@ -202,9 +222,7 @@
       }
       basis.pitch=pitch;
     }
-    const key=id+'-map';
-    if(!cache.has(key))cache.set(key,texture(id,width,true));
-    const map=cache.get(key),off=(Math.round(yaw*width/TAU)%width+width)%width;
+    const map=new Uint32Array(window.bodyAtlas(id).data.buffer),off=(Math.round(yaw*width/TAU)%width+width)%width;
     for(let i=0;i<row.length;i++){
       pixels[i]=row[i]<0?0:map[row[i]+(lon[i]+off)%width];
       img.data[4*i+3]=alpha[i];
@@ -363,14 +381,13 @@
     ctx.restore();
   }
 
-  let earthShade,earthPhase;
-  window.drawBody = function(ctx,id,x,y,radius,lightAngle=0,pose=null,phase=.56) {
+  let phaseShade,lastPhase;
+  window.drawBody = function(ctx,id,x,y,radius,lightAngle=0,pose=null,phase=.56,solarView=null) {
     if (!(radius>0) || !Object.hasOwn(colors,id)) return;
     const sun = id==='sun';
     const size = radius>52 ? 512 : radius>24 ? 224 : 96;
     const key = id+size;
     const spin=pose&&radius>37&&!sun&&id!=='mercury';
-    if(!spin&&!cache.has(key))cache.set(key,texture(id,size));
     const outer=radius*(sun?4.35:1.55);
     ctx.save();
     ctx.globalCompositeOperation='source-over';
@@ -386,18 +403,21 @@
     if(id==='saturn') rings(ctx,radius,false,lightAngle);
     ctx.save();
     ctx.rotate(tilt[id]||0);
-    ctx.drawImage(spin?globe(id,pose.yaw,pose.pitch):cache.get(key),-radius,-radius,2*radius,2*radius);
+    if(!solarView||radius<=33||!solarDisk(solarView,radius)){
+      if(!spin&&!cache.has(key))cache.set(key,texture(id,size));
+      ctx.drawImage(spin?globe(id,pose.yaw,pose.pitch):cache.get(key),-radius,-radius,2*radius,2*radius);
+    }
     ctx.restore();
     if(!sun) {
       if(!cache.has('shade')) cache.set('shade',shade());
       let mask=cache.get('shade');
-      if(id==='earth'&&pose){
+      if(pose){
         const bin=Math.round(phase*192)/192;
-        if(earthPhase!==bin){
-          earthShade||=surface(320);
-          shade(bin,earthShade);earthPhase=bin;
+        if(lastPhase!==bin){
+          phaseShade||=surface(320);
+          shade(bin,phaseShade);lastPhase=bin;
         }
-        mask=earthShade.canvas;
+        mask=phaseShade.canvas;
       }
       ctx.save();
       ctx.rotate(lightAngle);

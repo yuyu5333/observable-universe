@@ -9,9 +9,10 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="atlas.css?v=1a1357f4c356">
 <link rel="stylesheet" href="m31.css?v=bddf46ca03a8">
-<link rel="stylesheet" href="journey.css?v=ac3ece5a6e25">
+<link rel="stylesheet" href="journey.css?v=fb8a8b1513f1">
 <link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
-<link rel="stylesheet" href="visits.css?v=f325fd3d352e">
+<link rel="stylesheet" href="visits.css?v=ca3420279143">
+<link rel="stylesheet" href="solar.css?v=dce8381c6543">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -34,6 +35,7 @@
         <button id="clear" hidden aria-label="Clear search"><i data-icon="close"></i></button>
       </div>
       <div class="panel" id="matches" hidden>
+        <div id="solar-picker" class="solar-items" role="group" aria-label="Solar System destinations" hidden></div>
         <div id="caption"></div><div id="results" role="listbox" aria-label="Search results"></div>
       </div>
     </section>
@@ -52,24 +54,80 @@
       <button id="about"><i data-icon="info"></i>About data and scale</button>
     </section>
   </header>
-  <div id="m31-entry" class="glass" role="group" aria-label="Andromeda">
-    <button id="m31-open" title="Go directly to the Andromeda disk">
-      <i id="preview-pending" data-icon="orbit" aria-hidden="true"></i>
-      <canvas id="m31-preview" aria-hidden="true" width="256" height="164"></canvas>
-      <span>Explore Andromeda</span>
-    </button>
-    <button id="journey-start" aria-label="Play flight" aria-describedby="journey-length" title="Fly to a red supergiant in Andromeda">
-      <i data-icon="play"></i><span>Play flight</span><small id="journey-length"></small>
-    </button>
+  <div id="m31-entry" class="glass" role="group" aria-label="Featured flights">
+    <div class="flight-card">
+      <button id="m31-open" class="destination" aria-label="Explore Andromeda" title="Go directly to the Andromeda disk">
+        <i id="preview-pending" data-icon="orbit" aria-hidden="true"></i>
+        <canvas id="m31-preview" aria-hidden="true" width="256" height="164"></canvas>
+        <span><b>Explore </b>Andromeda</span>
+      </button>
+      <button id="journey-start" class="play-route" aria-label="Play flight" aria-describedby="journey-length" title="Fly to a red supergiant in Andromeda">
+        <i data-icon="play"></i><span>Play flight</span><small id="journey-length"></small>
+      </button>
+    </div>
+    <div class="flight-card">
+      <button id="earth-open" class="destination" aria-label="Explore Earth and Moon" title="Go directly to Earth">
+        <canvas id="earth-preview" aria-hidden="true" width="192" height="152"></canvas>
+        <span>Earth &amp; Moon</span>
+      </button>
+      <button id="earth-flight" class="play-route" aria-label="Play Earth flight" aria-describedby="earth-length" title="Fly through the Solar System to Earth">
+        <i data-icon="play"></i><span>Play flight</span><small id="earth-length"></small>
+      </button>
+    </div>
   </div>
   <figure id="eht-figure" hidden>
     <img hidden id="eht-sgr-a" alt="Event Horizon Telescope reconstruction of Sagittarius A*" data-map="catalog/eht/sgr-a-9588fabe12de.jpg">
     <img hidden id="eht-m87" alt="Event Horizon Telescope reconstruction of M87*" data-map="catalog/eht/m87-591a0bb6528a.jpg">
     <figcaption><a id="eht-credit" target="_blank" rel="noopener noreferrer"></a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></figcaption>
   </figure>
+  <div id="solar-dock" class="solar-items glass" role="group" aria-label="Planet shortcuts" hidden></div>
   <section id="visit" class="glass" aria-label="Explore this system" hidden>
     <div class="visit-options"><div id="visit-destinations"></div><button id="orbit-play" aria-label="Play orbit" aria-pressed="false"></button></div>
-    <label id="orbit-track"><span id="track-title">Model time</span><input id="orbit-phase" aria-label="Orbital phase" type="range" min="0" max="10000" value="0"><span id="orbit-clock"></span></label>
+    <div id="orbit-track"><span id="track-title">Model time</span><button id="earth-rate" hidden></button><input id="orbit-phase" aria-label="Orbital phase" type="range" min="0" max="10000" value="0"><span id="orbit-clock"></span></div>
+    <div id="earth-layers" role="group" aria-label="Earth maps" hidden>
+      <button id="earth-globe" aria-pressed="true" title="Combine the maps with simulated sunlight and cloud cover">Globe</button>
+      <button id="earth-surface" aria-pressed="false" title="Blue Marble · July 2004">Surface</button>
+      <button id="earth-lights" aria-pressed="false" title="Black Marble · 2016">Night lights</button>
+    </div>
+    <div id="mars-maps" hidden>
+      <div id="mars-probe" title="Drag the surface or tap a point to read its MOLA grid height">
+        <span id="mars-position"></span><span id="mars-value"></span>
+      </div>
+      <div id="mars-layers" role="group" aria-label="Mars maps">
+        <button id="mars-relief" title="Colorized Viking mosaic with simulated sunlight">Relief</button>
+        <button id="mars-viking" title="Colorized Viking mosaic without simulated light">Viking</button>
+        <button id="mars-height" title="Color represents elevation above the areoid">Elevation</button>
+      </div>
+      <div id="mars-scale" hidden>
+        <span>−8.2</span><div id="mars-ramp"><i id="mars-pin"></i></div><span>+21.2 km</span>
+      </div>
+    </div>
+    <div id="saturn-panel" hidden>
+      <div id="ring-angles" role="group" aria-label="Saturn views">
+        <button id="ring-oblique" title="View the rings at an angle">Oblique</button>
+        <button id="ring-edge" title="Look along the ring plane">Edge-on</button>
+        <button id="ring-pole" title="Look down from the north pole">Pole</button>
+      </div>
+      <div id="ring-heading"><span>VOYAGER 2 · PPS</span><button id="ring-toggle" aria-controls="ring-values" aria-expanded="false">Inspect rings</button></div>
+      <p id="ring-status" role="status" hidden></p>
+      <div id="ring-values" hidden>
+        <div><b id="ring-feature"></b><span id="ring-km"></span><button id="ring-zoom" aria-controls="ring-range">Zoom plot</button></div>
+        <div id="ring-plot" title="Fraction of light blocked along the ring normal. Drag to sample.">
+          <canvas id="ring-chart" width="960" height="174" aria-hidden="true"></canvas>
+          <i id="ring-line"></i>
+          <input type="range" id="ring-range" min="72000" max="142500" value="119000" step="5" aria-label="Distance from Saturn’s center">
+        </div>
+        <div id="ring-scale"><span id="ring-start"></span><strong id="ring-blocked"></strong><span id="ring-end"></span></div>
+        <div><b id="ring-depth"></b><span id="ring-limits"></span></div>
+        <div id="ring-picks" role="group" aria-label="Sample a ring">
+          <button id="pick-c" aria-label="Sample C ring">C</button>
+          <button id="pick-b" aria-label="Sample B ring">B</button>
+          <button id="pick-gap" aria-label="Sample Cassini Division">Cassini</button>
+          <button id="pick-a" aria-label="Sample A ring">A</button>
+          <button id="pick-encke" aria-label="Sample Encke Gap">Encke</button>
+        </div>
+      </div>
+    </div>
     <div id="orbit-note" hidden></div>
     <div id="lunar-sites" role="group" aria-label="Lunar landing sites" hidden></div>
   </section>
@@ -166,11 +224,15 @@
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
   <article id="controlsPane">
     <p>The atlas opens in orbit around the Milky Way. Press Space or tap Auto-rotate to pause. Choose COSMOS to fly home. Press 7 or choose Observable Universe to see the horizon. Shared views open at rest.</p>
-    <p><b>Play flight</b> follows a red supergiant in Andromeda. Pause with Space, drag the timeline or step between chapters. Drag the sky, scroll or press Esc to take control where you are. With reduced motion, use Next chapter to advance at your own pace.</p>
+    <p><b>Play Earth flight</b> takes you to Earth and the Apollo 11 landing site. <b>Play flight</b> follows a red supergiant in Andromeda. Pause with Space, drag the timeline or step between chapters. Drag the sky, scroll or press Esc to take control where you are. With reduced motion, use Next chapter to advance at your own pace.</p>
     <p>Choose <b>Explore Andromeda</b>, then <b>Fly in</b> to travel through a Hubble field to a simulated planetary system. Pick a different source to redirect the flight. Use the thumbnails to visit the star and its fictional planets. Fly out to return to the Local Group.</p>
     <p>Search for <b>LMC</b> or <b>SMC</b> and choose <b>Fly closer</b> to compare two populations of variable stars observed by OGLE. Select the star count for the data notes.</p>
     <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
     <h3>Explore a destination</h3>
+    <p>Choose <b>Solar System</b> and tap the search box to visit the Sun, any of the eight planets or the Moon. Wide screens also show a row of shortcuts below the orbits.</p>
+    <p>On <b>Earth</b>, choose <b>Surface</b> or <b>Night lights</b> to see each satellite map. <b>Globe</b> adds a model sky. Play a full day or drag the clock to move the sunset. Choose <b>Day ⇄</b> to follow the Moon around Earth.</p>
+    <p>On <b>Mars</b>, tap a point or drag the globe under the crosshair to read the terrain height. Compare <b>Viking</b> and <b>Elevation</b> at the same spot. In <b>Relief</b>, play one Martian day to see the shadows move.</p>
+    <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile.</p>
     <p>Tap the search box to browse. Choose <b>Moon</b> to visit three landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
     <p>Play the orbit of <b>Sirius</b>, or try <b>Alpha Centauri</b>. Choose AB for the close pair, then C and Planets to follow Proxima Centauri to its two modeled planets. Local clocks show elapsed model time.</p>
     <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, search for <b>Wormhole</b> and choose Cross throat.</p>
@@ -189,9 +251,35 @@
   <article id="sourcesPane" hidden>
     <h3>Milky Way</h3>
     <p><b class="ev-sim">Illustration</b> · Our model draws on <a href="https://science.nasa.gov/resource/the-milky-way-galaxy/">NASA’s Spitzer-based view</a> of a central bar, two prominent spiral arms, fainter branches and a short spur near the Sun. The camera moves around the disk. The arms, dust, glow and dense star clouds are simulated. Named landmarks use sky directions and estimated distances.</p>
+    <h3>Sun</h3>
+    <div id="sun-evidence">
+      <p><b class="ev-sim">Simulation</b> · Drag to turn around a model <a href="https://science.nasa.gov/sun/facts/">photosphere</a>. The granulation, <a href="https://science.nasa.gov/sun/sunspots/">sunspots</a>, golden color and bright loops are illustrative. The simulated surface has no observation date.</p>
+    </div>
+    <h3>Mercury</h3>
+    <div id="mercury-evidence">
+      <p><b class="ev-obs">Observed</b> · The <a href="https://astrogeology.usgs.gov/search/map/mercury_messenger_mdis_global_basemap_bdr_166m">MDIS monochrome mosaic</a> combines images from MESSENGER. Credit to the MESSENGER team, Arizona State University, Johns Hopkins Applied Physics Laboratory and Carnegie Science. USGS provides the 1,024-pixel overview.</p>
+      <p><b class="ev-sim">Simulated</b> · The atlas brightens midtones and adds a day–night boundary. Turn off <b>Simulated structures</b> to see the mosaic alone. Shadows from the source images remain visible.</p>
+    </div>
+    <h3>Earth</h3>
+    <div id="earth-evidence">
+      <p><b class="ev-obs">Observed</b> · NASA’s <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/">Blue Marble</a> shows the surface in July 2004. <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/">Black Marble</a> combines VIIRS night observations from 2016. Gold represents light intensity.</p>
+      <p><b class="ev-sim">Simulated</b> · Cloud cover and cloud water come from a <a href="https://www.nco.ncep.noaa.gov/pmb/products/gfs/gfs.t00z.pgrb2.0p25.f003.shtml">NOAA GFS forecast</a> for 15 July 2024. The cloud pattern stays fixed. Sunlight, atmosphere, time and distances in the Earth–Moon view are illustrative.</p>
+    </div>
     <h3>Moon</h3>
     <p><b class="ev-obs">Observed</b> · <a href="https://science.nasa.gov/svs/cgi-moon-kit/">NASA Goddard and the LROC and LOLA teams</a> provide the color mosaic and elevation grids. At the three landing sites, terrain samples are spaced 1/16° apart. A ring marks the published coordinates. Individual landers are too small to resolve.</p>
     <p><b class="ev-sim">Simulated</b> · A circular orbit keeps the near side facing Earth. The model enlarges sizes, spacing and relief. The Sun angle is independent of the landing date.</p>
+    <h3>Mars</h3>
+    <div id="mars-evidence">
+      <p><b class="ev-obs">Observed</b> · The <a href="https://astrogeology.usgs.gov/search/map/mars_viking_colorized_global_mosaic_232m">USGS Viking mosaic</a> uses orbiter images with artistic color by NASA Ames. <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html">NASA’s MOLA team</a> mapped terrain with a laser altimeter.</p>
+      <p><b class="ev-inf">Derived</b> · The crosshair reads a ⅛° cell above or below the Martian areoid, a reference surface. Each value averages four cells of the published grid, which fills gaps by interpolation. Elevation colors are a scale in kilometers.</p>
+      <p><b class="ev-sim">Simulated</b> · Relief exaggerates slopes and adds sunlight and haze. Play one <a href="https://science.nasa.gov/mars/facts/">Martian solar day</a> from an illustrative phase. Choose Viking to see the colorized map alone.</p>
+    </div>
+    <h3>Saturn</h3>
+    <div id="saturn-evidence">
+      <p><b class="ev-obs">Observed</b> · Voyager 2 measured the changing light of Delta Scorpii through Saturn’s rings in 1981. The <a href="https://pds-rings.seti.org/voyager/pps/profiles.html">PDS Ring-Moon Systems Node</a> provides the stellar occultation profile.</p>
+      <p><b class="ev-inf">Derived</b> · The plot shows the fraction of light blocked along the ring normal. The readout gives normal optical depth τ and the published 68% limits every 5 km. Negative estimates reflect noise. Opaque samples have no finite depth estimate. <a href="https://pds-rings.seti.org/saturn/saturn_rings_table.html">Ring boundaries</a> are approximate.</p>
+      <p><b class="ev-sim">Simulated</b> · The main rings repeat this single profile around an oblate planet. The <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/saturnfact.html">polar and equatorial radii</a> set the proportions. Colors, bands, season, light and shadow are illustrative.</p>
+    </div>
     <h3>Nearby systems</h3>
     <p><b class="ev-inf">Inferred</b> · We use fitted orbits for <a href="https://arxiv.org/pdf/1703.10625#page=45">Sirius</a> and <a href="https://arxiv.org/pdf/2104.10086#page=15">Alpha Centauri AB</a>. Each pair starts at its widest separation. The triple view shortens the <a href="https://arxiv.org/pdf/1611.03495#page=3">roughly 12,950 AU gap to Proxima</a> and keeps the outer star fixed.</p>
     <p><a href="https://arxiv.org/pdf/2507.21751#page=14">Radial velocities</a> constrain two circular orbits and minimum masses around Proxima. <b class="ev-sim">Simulated</b> · Viewing angles, orbital phases, enlarged sizes and surface textures are illustrative.</p>
@@ -221,6 +309,12 @@
     <p>One camera moves continuously between seven bookmarks. The ruler interpolates distances logarithmically between stops. The radius readout gives the approximate viewing scale, including during a flight. The <a href="https://science.nasa.gov/solar-system/kuiper-belt/facts/">Kuiper Belt</a> and the hypothetical <a href="https://science.nasa.gov/solar-system/oort-cloud/facts/">Oort Cloud</a> are simulated. Apparent sizes, brightness and colors are illustrative. The Andromeda and Magellanic fields use the surveys listed above. Other galaxy close-ups, nebulae, star clusters and quasars use procedural illustrations. The sky includes decorative stars. The 3D cosmic web models the shapes of <a href="https://science.nasa.gov/universe/galaxies/large-scale-structures/">filaments and voids</a> without plotting individual distant galaxies. In the <a href="https://science.nasa.gov/solar-system/cosmic-distances/">Solar System</a>, orbital radii scale with the square root of distance. The planets’ positions along their orbits are illustrative.</p>
   </article>
 </dialog>
+<img hidden alt="" id="blue-marble" data-map="catalog/earth/blue-marble-85a248856160.jpg">
+<img hidden alt="" id="black-marble" data-map="catalog/earth/black-marble-5dead02d6f43.jpg">
+<img hidden alt="" id="gfs" data-map="catalog/earth/gfs-8cf3423c5cfb.png">
+<img hidden alt="" id="mdis" data-map="catalog/mercury/mdis-8ed8014bfc26.jpg">
+<img hidden alt="" id="viking" data-map="catalog/mars/viking-33f5c66b0faa.jpg">
+<img hidden alt="" id="mola" data-map="catalog/mars/mola-f5454df6801a.png">
 <img hidden alt="" id="lroc" data-map="catalog/moon/lroc-ed4c3949a89e.jpg">
 <img hidden alt="" id="lola" data-map="catalog/moon/lola-9fe8a05bfe28.jpg">
 <script src="landmarks.js?v=431e6f6c6cf1"></script>
@@ -230,24 +324,35 @@
 <script src="disks.js?v=e0246c30c0f1"></script>
 <script src="nebulae.js?v=554acb02c411"></script>
 <script src="clouds.js?v=74a8286123c0"></script>
-<script src="planets.js?v=b8e1faada4af"></script>
+<script src="planets.js?v=0c3a55c8c72d"></script>
 <script src="atlas.js?v=71e63f919621"></script>
 <script src="navigation.js?v=e32e2b8a1cb0"></script>
-<script src="scene.js?v=ef32945d4662"></script>
+<script src="scene.js?v=d69b0c114648"></script>
 <script src="exoworlds.js?v=351fadc5a1f5"></script>
 <script src="m31.js?v=3fe2cc93865f"></script>
 <script src="group.js?v=ad67f69f0b9d"></script>
 <script src="m31-view.js?v=8ea0db15b85a"></script>
 <script src="m31-ui.js?v=7a9fc39fee05"></script>
-<script src="journey.js?v=310934aba170"></script>
-<script src="moon.js?v=71d86e5818ce"></script>
+<script src="journey.js?v=d23dcaac9ffb"></script>
+<script src="globe.js?v=a0472ac98c23"></script>
+<script src="sun.js?v=54cb8db10f49"></script>
+<script src="mercury.js?v=79f73d154112"></script>
+<script src="moon.js?v=e6ccfeb6a135"></script>
+<script src="mars-globe.js?v=18d07adbe822"></script>
+<script src="saturn-globe.js?v=0613aede60d9"></script>
+<script src="saturn.js?v=e58de4b993aa"></script>
+<script src="mars.js?v=147449ace645"></script>
+<script src="earth-globe.js?v=a27cff9f9c95"></script>
+<script src="earth.js?v=3f8766822394"></script>
 <script src="multiples.js?v=b50aaf9ce303"></script>
 <script src="proxima.js?v=572c6f1f39f0"></script>
 <script src="ellis.js?v=9a75b65a516e"></script>
 <script src="lensing.js?v=b51c1b3d09f5"></script>
 <script src="gravity.js?v=58ff1f2296b1"></script>
-<script src="visits.js?v=ec1be5ba0d0f"></script>
-<script src="controls.js?v=fc3e86761f57"></script>
+<script src="solar.js?v=9c13af86708f"></script>
+<script src="visits.js?v=1418161b165e"></script>
+<script src="earth-flight.js?v=f77dd92caec9"></script>
+<script src="controls.js?v=c36270ad4db9"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>
@@ -255,6 +360,7 @@
 <script data-survey="catalog/stars/star-data.js?v=4e27dfae15ec"></script>
 <script data-survey="catalog/galaxy-data.js?v=92389495e713"></script>
 <script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
+<script data-terrain="catalog/saturn/profile.js?v=ee45fd3b9321"></script>
 <script data-terrain="catalog/moon/apollo-11.js?v=5839711330c3"></script>
 <script data-terrain="catalog/moon/change-4.js?v=ebd36c6a8688"></script>
 <script data-terrain="catalog/moon/change-6.js?v=949d4b72ac2f"></script>

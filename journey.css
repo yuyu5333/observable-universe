@@ -1,39 +1,60 @@
-/* One measured infrared preview, two paths into the same atlas. */
+/* Each featured flight has a direct destination and a guided route. */
 #m31-entry{
-  display:grid;grid-template-columns:auto;isolation:isolate;
-  background:linear-gradient(115deg,#091222ca,#0a1a28bc);border-color:#92cbd135;
+  display:grid;isolation:isolate;
+  background:linear-gradient(115deg,#091222d9,#0a1a28bf);border-color:#92cbd135;
   box-shadow:inset 0 1px #ffffff07,0 10px 24px #03061128;
 }
-#m31-entry button{border-radius:9px;white-space:nowrap;justify-content:flex-start}
-#m31-open{font-size:14px;font-weight:540;letter-spacing:.01em;gap:10px;height:37px;padding:6px 16px 0 87px;color:#e6f7ff}
-#m31-preview{width:95px;height:65px;left:-4px;top:1px;pointer-events:auto;transition:filter .25s}
-#preview-pending{position:absolute;top:50%;left:40px;transform:translate(-50%,-50%);color:var(--a)}
-#m31-open span:after{content:"";display:inline-block;border:solid #9ab4ce;border-width:1px 1px 0 0;transform:rotate(45deg);height:6px;width:6px;margin:0 0 2px 8px}
-#journey-start{color:var(--a);gap:7px;font-size:13px;line-height:1.2;margin:0 8px 2px 81px;height:30px;padding:0 6px 5px}
-#journey-start i svg{width:12px}
-#journey-start small{color:#adc1d6;font-variant-numeric:tabular-nums;font-size:12px;margin-left:4px}
-#journey-start small:not(:empty):before{content:"·";margin-right:10px}
-#m31-open:hover{color:var(--a)}
-#m31-entry:hover #m31-preview{filter:brightness(1.28)}
-#journey-start:hover{color:white;text-shadow:0 0 12px #80efde77}
-@media(max-width:840px),(max-height:585px){
+.flight-card{display:grid;position:relative}
+.flight-card+.flight-card:before{content:"";position:absolute;top:0;left:12px;right:12px;height:1px;background:#a4c3ec24}
+.flight-card button{border-radius:9px;white-space:nowrap;justify-content:flex-start}
+.flight-card .destination{font-size:14px;font-weight:540;letter-spacing:.01em;gap:10px;height:34px;padding:5px 16px 0 82px;color:#e6f7ff}
+.destination b{font-weight:inherit}
+.flight-card canvas{width:85px;height:57px;left:-2px;top:3px;pointer-events:auto;transition:filter .25s}
+#earth-preview{width:72px;left:4px}
+#preview-pending{position:absolute;top:50%;left:39px;transform:translate(-50%,-50%);color:var(--a)}
+.destination span:after{content:"";display:inline-block;border:solid #9ab4ce;border-width:1px 1px 0 0;transform:rotate(45deg);height:6px;width:6px;margin:0 0 2px 8px}
+.play-route{color:var(--a);gap:7px;font-size:13px;line-height:1.2;margin:0 8px 2px 76px;height:28px;padding:0 6px 5px}
+.play-route i svg{width:12px}
+.play-route small{color:#adc1d6;font-variant-numeric:tabular-nums;font-size:12px;margin-left:4px}
+.play-route small:not(:empty):before{content:"·";margin-right:10px}
+.flight-card .destination:hover{color:var(--a)}
+.flight-card:hover canvas{filter:brightness(1.28)}
+.play-route:hover{color:white;text-shadow:0 0 12px #80efde77}
+@media(max-width:1050px),(max-height:650px){
   #m31-entry{display:flex;align-items:center}
-  #m31-open{height:42px;font-size:13px;padding:0 11px 0 50px}
-  #m31-preview{width:56px;height:39px;left:-2px}
-  #preview-pending{left:24px}
-  #m31-open span:after{display:none}
-  #journey-start{margin:0;position:relative;height:42px;font-size:13px;gap:5px;padding:0 12px}
-  #journey-start:before{content:"";width:1px;height:18px;background:#7395b552;position:absolute;left:0}
-  #journey-start small{margin-left:0;font-size:11px}
-  #journey-start small:not(:empty):before{display:none}
+  .flight-card{display:flex;align-items:center}
+  .flight-card+.flight-card:before{left:0;right:auto;top:8px;bottom:8px;height:auto;width:1px}
+  .flight-card .destination{height:45px;font-size:13px;padding:0 0 0 49px}
+  .flight-card canvas,#earth-preview{width:52px;height:36px;left:0;top:5px}
+  #earth-preview{width:46px;left:2px}
+  #preview-pending{left:22px}
+  .destination span:after,.destination b,.play-route span{display:none}
+  .play-route{margin:0;position:relative;height:45px;font-size:13px;gap:4px;padding:0 10px;min-width:34px}
+  .play-route small{margin-left:0;font-size:11px}
+  .play-route small:not(:empty):before{display:none}
 }
-@media(max-width:365px){#journey-start small{display:none}#m31-open{padding-left:44px}#m31-preview{width:48px}}
+@media(max-width:570px) and (min-height:541px){
+  #m31-entry{width:calc(100% - 2*var(--pad));max-width:405px}
+  .flight-card{flex:1;justify-content:space-between}
+  .flight-card .destination{flex:1;font-size:clamp(12px,3.3vw,13px);padding-left:43px}
+  .flight-card canvas{width:45px;height:32px;top:7px}
+  #earth-preview{width:40px;height:32px;top:7px}
+  .play-route{justify-content:center;padding:0 8px 0 5px}
+}
+@media(max-width:407px){.play-route small{display:none}}
+@media(max-width:350px){
+  .flight-card .destination{padding-left:35px}
+  .flight-card canvas,#earth-preview{left:0;width:36px;height:28px;top:8px}
+  #preview-pending{left:18px}
+}
 @media(max-height:540px){
   #m31-entry{display:grid;text-align:left}
-  #m31-open{height:31px;font-size:12px;padding:4px 10px 0 54px}
-  #m31-preview{width:58px;height:44px;top:8px}
-  #journey-start{height:29px;font-size:12px;padding:0 6px 4px 0;margin:0 0 0 54px}
-  #journey-start:before{display:none}
+  .flight-card{justify-content:space-between}
+  .flight-card .destination{height:34px;font-size:12px;padding:0 0 0 47px;flex:1}
+  .flight-card+.flight-card:before{left:8px;right:8px;top:0;height:1px;width:auto}
+  .flight-card canvas,#earth-preview{width:43px;height:31px;top:2px;left:2px}
+  .play-route{height:34px;font-size:12px;padding:0 9px}
+  .play-route small{display:none}
   .tools{flex-direction:column;gap:5px;top:42%}
   .column{flex-direction:column}
   .column button,.tools>button{width:35px;height:34px}
@@ -57,8 +78,9 @@
 @media(max-height:540px) and (max-width:490px){
   .brand b,.readout{display:none}
   #finder{width:45vw;left:40%}
-  #m31-preview,#preview-pending{display:none}
-  #m31-open,#journey-start{margin:0;padding:2px 9px;font-size:11px}
+  .flight-card canvas,#preview-pending{display:none}
+  .flight-card .destination{padding:0 0 0 9px;font-size:11px}
+  .play-route{padding:0 7px}
 }
 
 /* Keep the map interactive. Only the transport controls capture the pointer. */
@@ -118,4 +140,4 @@ main.guided .shade{background:linear-gradient(to bottom,#030710b3,transparent 15
   #journey-radius{margin:2px 0 5px;font-size:11px}
   #journey-bar{height:55px}
 }
-@media(prefers-reduced-motion:reduce){#m31-preview{transition:none}}
+@media(prefers-reduced-motion:reduce){.flight-card canvas{transition:none}}

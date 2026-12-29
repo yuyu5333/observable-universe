@@ -12,9 +12,11 @@ if(process.argv.includes('--stamp')){
   if(stamped!==source)writeFileSync('index.html',stamped);
 }
 const html = source
-  .replace(/data-map="(catalog\/(?:moon|eht)\/[\w-]+\.jpg)"/g,(_,file)=>'data-map="data:image/jpeg;base64,'+readFileSync(file).toString('base64')+'"')
+  .replace(/data-map="(catalog\/[\w-]+\/[\w-]+\.(jpg|png))"/g,(_,file,ext)=>
+    'data-map="data:image/'+(ext==='jpg'?'jpeg':'png')+';base64,'+readFileSync(file).toString('base64')+'"')
   .replace(/<link rel="stylesheet" href="(.*?)">/g,(_,file)=>'<style>'+read(file)+'</style>')
   .replace(/<script (?:src|data-survey|data-terrain)="(.*?)"><\/script>/g,(_,file)=>'<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
+if(/data-map="(?!data:image\/)/.test(html))throw Error('Missing map in the standalone build.');
 mkdirSync('dist',{recursive:true});
 writeFileSync('dist/index.html',html);
 console.log('Standalone HTML:',Buffer.byteLength(html),'bytes');
