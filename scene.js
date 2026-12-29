@@ -14,13 +14,13 @@ function glow(ctx,x,y,r,color,alpha){
 function background(){
   const ctx=$('#sky').getContext('2d'),rand=rng(617);
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
-  glow(ctx,CX,CY,R*2.65,'18,46,95',.43);
+  glow(ctx,CX,CY,R*2.7,'16,35,70',.29);
   if(!flags.stars)return;
-  for(let i=0;i<W*H/315;i++){
+  for(let i=0;i<W*H/1360;i++){
     const x=rand()*W,y=rand()*H,m=rand()**5,bright=rand();
     const c=bright<.14?'250,205,170':bright<.57?'153,193,255':'220,232,255';
     if(m>.92)glow(ctx,x,y,rand()*5+3,c,.19);
-    circle(ctx,x,y,.27+rand()*.38+m*.41,'rgba('+c+','+(.14+rand()*.36+m*.45)+')');
+    circle(ctx,x,y,.27+rand()*.38+m*.41,'rgba('+c+','+(.14+rand()*.29+m*.28)+')');
     if(m>.994){
       ctx.fillStyle='#93c9ff88';ctx.fillRect(x-3.5,y-.28,7,.56);ctx.fillRect(x-.28,y-3.5,.56,7);
     }
@@ -33,7 +33,8 @@ function resize(){
   const top=mobile()?119:H<=540?58:clamp(.099*H,66,100);
   const bottom=mobile()?H-245:H<=540?H-61:H-clamp(.188*H,108,195);
   CX=W/2;CY=(top+bottom)/2;
-  R=max(68,min(W*(mobile()?.391:.312),.475*(bottom-top)));
+  R=max(68,min(W*(mobile()?.404:.382),.49*(bottom-top)));
+  if(immersive){CY=H/2;R=.45*min(W,H)}
   background();dirty=true;
 }
 function path3(c,fn,color,width=1,dash=[],segments=160){
@@ -50,6 +51,12 @@ function grid(i,c){
   const ring=(r,a)=>[r*cos(a),0,r*sin(a)];
   if(!i){
     for(const o of bodies.slice(1))path3(c,a=>ring(orbitR(o.au),a),'#abcfff59',.85);
+    return;
+  }
+  if(i===3){
+    // This reference plane is centered on the Local Group, not the Sun.
+    const plane=(r,a)=>add(centers[3],ring(r,a));
+    for(const r of [.5,1])path3(c,a=>plane(r,a),'#84b8ec70',.85,[2,6]);
     return;
   }
   if(i===2){
@@ -102,7 +109,7 @@ function shell(c){
   outline(1,'#9ad5ffab',.95);
   pen.shadowBlur=4;outline(45.2/46.1,'#7ea7ff94',1.2);
   pen.restore();
-  if(flags.grid&&rr>105){
+  if(!immersive&&flags.grid&&rr>105){
     for(let k=0;k<180;k++){
       const a=TAU*k/180,first=rim(1,a),last=rim(.997,a);
       const v=norm([first.x-last.x,first.y-last.y]);
@@ -127,48 +134,99 @@ function tagNode(o){
   return labelNodes.get(o.id);
 }
 function marker(o,p,emphasis,home){
-  const {x,y}=p, col=home?'79,255,232':o.kind==='Quasar'?'255,195,124':'179,221,255';
-  const r=emphasis?10:home?7:4.7;
-  glow(pen,x,y,r*3.6,col,emphasis?.9:.64);
-  circle(pen,x,y,r,'#050d20a1','rgba('+col+','+(emphasis||home?1:.84)+')',home?1.7:1.2);
-  circle(pen,x,y,home?2.6:2.1,'#ffffff');
-  if(emphasis||home)circle(pen,x,y,r+4,null,'rgba('+col+',.48)',1);
+  const {x,y}=p, nucleus=['galactic-center','andromeda','triangulum','scale-2'].includes(o.id);
+  const col=home?'115,255,224':o.kind==='Quasar'?'255,182,113':nucleus?'255,214,162':'160,207,255';
+  if(!nucleus||!flags.model||o===hover||p.size<6){
+    const r=emphasis?3.4:home?2.5:1.8;
+    glow(pen,x,y,r*6.8,col,emphasis?.9:.65);
+    circle(pen,x,y,r,'#fffdf9');
+  }
+  if((emphasis||home)&&(!nucleus||p.size<=5||emphasis)){
+    circle(pen,x,y,emphasis?11.5:7.5,null,'rgba('+col+',.84)',1);
+  }
 }
 function placeTags(i,c,ends,visible){
-  const priorities=namesByScene[i].map(byId);
+  const span=c.span,au=span/AU;
+  // Choose recognizable landmarks by their visibility, independently of the ruler.
+  const ids=[];
+  if(au<=270)ids.push(...namesByScene[0]);
+  else if(span<750)ids.push('sun');
+  if(span>=.65&&span<=1200)ids.push(...namesByScene[1].slice(1));
+  if(span>=750&&span<175000)ids.push('scale-0');
+  if(span>140&&span<175000)ids.push(...namesByScene[2].slice(1));
+  if(span>=175000)ids.push(span<12e6||span>4e9?'scale-2':'scale-3');
+  if(span>40000&&span<=20e6)ids.push(...namesByScene[3].slice(1));
+  if(span>2e6&&span<=450e6)ids.push(...namesByScene[4].slice(1));
+  if(span>60e6&&span<=3.5e9)ids.push(...namesByScene[5].slice(1));
+  if(span>450e6)ids.push(...namesByScene[6].slice(1));
+  const home=ids[0],pinned=focus||selected;
+  if(pinned&&!shells.includes(pinned)&&!stages.includes(pinned))ids.unshift(pinned.id);
+  const priorities=[...new Set(ids)].map(byId);
   if(ends)priorities.unshift(...shells);
-  const home=namesByScene[i][0];
-  const picked=selected&&priorities.includes(selected)?selected:null;
-  if(picked)priorities.unshift(...priorities.splice(priorities.indexOf(picked),1));
   const records=priorities.map(o=>{
     const isShell=shells.includes(o);
-    const p=isShell?ends[shells.indexOf(o)]:c.project(position(o,i));
-    return {o,p,isShell,origin:o.id===home,selected:o===picked};
-  }).filter(({p})=>p&&p.z>.04&&p.x>-110&&p.x<W+110&&p.y>-90&&p.y<H+90);
-  if(!i){
-    const sunXY=c.project(O);
-    [...records].sort((a,b)=>b.p.z-a.p.z).forEach(({p,o})=>{
-      p.size=clamp(o.size*(mobile()?.78:1)*pow(3.2/p.z,.72),3,o.id==='sun'?78:52);
-      drawBody(pen,o.id,p.x,p.y,p.size,Math.atan2(sunXY.y-p.y,sunXY.x-p.x));
-    });
+    const p=isShell?ends[shells.indexOf(o)]:c.projectWorld(worldPosition(o));
+    return {o,p,isShell,origin:o.id===home,selected:o===selected};
+  }).filter(({o,p})=>p&&p.z>.04&&p.z<11&&p.x>-170&&p.x<W+170&&p.y>-160&&p.y<H+160&&
+    (o===pinned||o.id===home||o.au!==undefined||!o.ly||o.ly/span>.066));
+  const sunXY=c.project(O);
+  const planets=records.filter(({o})=>o.au!==undefined).sort((a,b)=>b.p.z-a.p.z);
+  for(const {o,p} of planets){
+    const mag=pow(scales[0]/span*3.2/p.z,.73);
+    const bigScale=1-fadeLog(span,scales[0]*.045,scales[0]*.5);
+    const base=o.size*(mobile()?.77:1);
+    const cap=min(mobile()?W*(o.id==='saturn'?.185:.31):H*.195,o.id==='saturn'?R*.42:R*.565);
+    const size=min(cap,mag*base*(1+bigScale*max(0,12/base-1)));
+    p.size=max(o.au?1.1:2.3,size);
+    if(o===focus&&o.stage===0)p.size=lerp(p.size,cap,fadeLog(detailPower(),1.1,18));
+    if(o.au&&au>75)pen.globalAlpha=1-fadeLog(au,75,270);
+    if(focus?.stage===0&&o!==focus){
+      const f=fadeLog(detailPower(),1.45,8.4);
+      p.size=lerp(p.size,min(p.size,o.au?2.2:10),f);
+      pen.globalAlpha*=1-(o.au?.68:.16)*f;
+    }
+    drawBody(pen,o.id,p.x,p.y,p.size,Math.atan2(sunXY.y-p.y,sunXY.x-p.x),o===focus?state:null);
+    pen.globalAlpha=1;
   }
-  // Cull only overlapping, low-priority markers. Their objects stay searchable.
-  for(let j=records.length-1;j>0&&i!==0;j--){
-    const {p}=records[j];
-    if(records.slice(0,j).some(k=>hypot(p.x-k.p.x,p.y-k.p.y)<(mobile()?17:13)))records.splice(j,1);
+  if(immersive){
+    if(focus?.kind==='Star'&&focus.stage!==0&&detailPower()>1.7){
+      const p=c.projectWorld(worldPosition(focus));
+      if(p.z>.04)drawBody(pen,'sun',p.x,p.y,min(115,R*.43)*fadeLog(detailPower(),1,7));
+    }
+    hot=[];return;
+  }
+  for(let j=records.length-1;j>0;j--){
+    const {p,o}=records[j];
+    if(o.au!==undefined&&au<55)continue;
+    if(records.slice(0,j).some(k=>hypot(p.x-k.p.x,p.y-k.p.y)<(mobile()?18:14)))records.splice(j,1);
   }
   for(const rec of [...records].reverse()){
     const {p,o,origin}=rec;
+    if(focus&&detailPower()>1.7&&guideWeight(focus,span)>.5&&o!==focus)continue;
     const emphasis=rec.selected||o===hover;
-    if(i)marker(o,p,emphasis,origin);
-    else if(emphasis)circle(pen,p.x,p.y,p.size+6,null,'#87f5e5',1.4);
+    if(o.au===undefined){
+      if(o===focus&&closeModel(o)&&detailPower()>2&&flags.model&&(gpu.volume||!['Galaxy','Early galaxy'].includes(o.kind)))continue;
+      const radius=({'galactic-center':52000,'scale-2':52000,andromeda:217800,triangulum:99000})[o.id];
+      if(radius)p.size=clamp(p.k*radius/span*.26,5,55);
+      if(o===focus&&detailPower()>1.7&&o.kind==='Star'){
+        p.size=min(115,R*.43)*(fadeLog(detailPower(),1,7));
+        drawBody(pen,'sun',p.x,p.y,p.size);
+      }else if(!(focus===o&&detailPower()>1.7&&radius&&flags.model)){
+        if(flags.model&&o.id==='scale-2'&&span<8e6&&p.size<=5){
+          glow(pen,p.x,p.y,24,'243,186,116',.38);
+        }
+        marker(o,p,emphasis,origin);
+      }
+    }else if(emphasis&&o!==focus)circle(pen,p.x,p.y,p.size+6,null,'#87f5e5',1.1);
   }
-  hot=records.map(({p,o})=>({p,o}));
-  const rects=[],limit=mobile()?5:compact()?6:i===6?6:i===2?6:10;
+  hot=records.filter(({o})=>!focus||detailPower()<=1.7||o===focus).map(({p,o})=>({p,o}));
+  const rects=[],limit=mobile()?4:compact()?5:i===0?9:i===6?5:6;
   const fontSize=mobile()||W<=760?12:W<=1050?13:14;
   pen.font='500 '+fontSize+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   for(const {p,o,isShell,origin,selected:chosen} of records){
+    if(focus&&detailPower()>1.7&&guideWeight(focus,span)>.5)continue;
     if(!flags.names&&!(chosen||o===hover))continue;
+    if(o.au&&au>90)continue;
     if(rects.length>=limit&&!chosen)continue;
     const label=tagNode(o);
     const labelText=compact()&&o.id==='cmb'?'CMB':o.name;
@@ -177,7 +235,8 @@ function placeTags(i,c,ends,visible){
     const width=pen.measureText(labelText).width+labelText.length*.6+2;
     const right=p.x>CX+3||origin;
     const size=p.size||5;
-    const first=isShell&&!compact()?clamp(.31*R,50,126):origin&&i?27:max(13,(o.id==="saturn"?size*2.15:size)+7);
+    const clearance=o.kind==='Galaxy'?min(size*4.2,72):o.id==='saturn'?size*2.15:size;
+    const first=isShell&&!compact()?clamp(.26*R,50,100):origin&&i?max(27,size+8):max(13,clearance+8);
     const directions=right?[1,-1]:[-1,1];
     let spot=null;
     const heights=isShell?[p.y<CY?-first*.53:first*.53,0,26,-26]:origin&&i?[22,-22,0,37]:[0,-18,20,-36,36];
@@ -198,35 +257,121 @@ function placeTags(i,c,ends,visible){
     if(!spot)continue;
     rects.push(spot);visible.add(o.id);
     const {x,y,d}=spot;
-    if(abs(y-p.y)>4||isShell){
+    if(abs(y-p.y)>4||isShell||(size>14&&o.au===undefined)){
       const end=x-(d===1?6:-width-6);
       const start=norm([d*(abs(y-p.y)||1),p.y-y]);
       const sign=isShell?1:.62;
-      pen.beginPath();pen.moveTo(p.x+start[0]*(size+2),p.y-start[1]*(size+2));
-      pen.lineTo(p.x+d*abs(y-p.y)*sign,y);pen.lineTo(end,y);
+      const inset=o.au===undefined?min(10,size+2):size+2;
+      pen.beginPath();pen.moveTo(p.x+start[0]*inset,p.y-start[1]*inset);
+      if(abs(y-p.y)>inset)pen.lineTo(p.x+d*abs(y-p.y)*sign,y);
+      pen.lineTo(end,y);
       pen.lineWidth=.9;pen.strokeStyle=origin?'#72edddbf':'#b3cff2a8';pen.stroke();
     }
     label.style.left=round(x)+'px';label.style.top=round(y)+'px';label.hidden=false;
     label.classList.toggle('origin',origin);label.classList.toggle('focus',chosen);
   }
 }
+// Objects too small to resolve in the catalogs get a local, illustrative
+// model. It shares the world-space center of the selected landmark.
+function closeModel(o){
+  return !!o && (o.kind==='Early galaxy'||o.kind==='Galaxy'&&!['andromeda','triangulum'].includes(o.id)||
+    ['Nebula','Supernova remnant','Open cluster','Globular cluster','Supercluster','Galaxy cluster','Quasar'].includes(o.kind));
+}
+function paintCloseModel(c){
+  if(!flags.model||!closeModel(focus)||detailPower()<=1.3)return;
+  const p=worldPosition(focus),zoom=closeZoom(focus),radius=scales[focus.stage]/zoom;
+  const alpha=fadeLog(detailPower(),1.3,zoom*.85)*guideWeight(focus,c.span);
+  const center=mul(p,1/c.span);
+  const pos=c.project(center);
+  if(pos.z<.04||pos.z>13||abs(pos.x-CX)>W*2||abs(pos.y-CY)>H*2)return;
+  if(gpu.volume&&['Galaxy','Early galaxy'].includes(focus.kind)){
+    const normal={sombrero:[-.17,.98,.06],m82:[-.18,.97,-.22],whirlpool:[.76,.62,.07],
+      'centaurus-a':[.69,.57,-.34],sculptor:[-.08,.94,-.39]}[focus.id]||[.56,.77,-.11];
+    gpu.volume.paint(c,p,radius,[.5,-.1,.4],normal,alpha,focus.id!=='m81');
+    return;
+  }
+  const offset=inUnits(c,radius);
+  offset.eye=add(c.eye,center,-1);
+  offset.project=x=>c.project(add(center,x,radius/c.span));
+  const model=getDeepField(focus);
+  if(model)gpu.draw(model,offset,alpha*clamp((R/270)**1.45,.32,2)*clamp((detailPower()/zoom)**1.6,.005,2.25));
+}
+function paintGalaxies(c){
+  const span=c.span;
+  const group=fadeLog(span,3e4,2e5)*(1-fadeLog(span,3.8e6,21e6));
+  const mw=1-fadeLog(span,7e5,3.5e6);
+  const field=fadeLog(span,110,1900);
+  const near=focus&&['andromeda','triangulum'].includes(focus.id)&&detailPower()>1;
+  const exposure=clamp((R/310)**1.3,.38,2.3)*(focus&&closeModel(focus)?1-.89*fadeLog(detailPower(),1.25,6):1);
+  if(gpu.gl&&gpu.volume!==false&&(mw>0||group>0||closeModel(focus))){
+    try{
+      gpu.volume??=new DiskVolume(gpu.gl);
+      if(mw>0)gpu.volume.paint(c,galacticCenter,52000,norm(galacticCenter),sky(192.86,27.13),
+        mw*(.145+.855*fadeLog(span,2100,21000)),true);
+      if(group>0||near){
+        gpu.volume.paint(c,worldPosition(byId('andromeda')),217800,[.3,1,.1],[.261,.878,-.397],max(group,near?1:0),false);
+        gpu.volume.paint(c,worldPosition(byId('triangulum')),99000,[.3,1,.1],[-.978,.107,.162],max(group,near?1:0),false);
+      }
+    }catch(err){console.warn('Volume lighting unavailable',err);gpu.volume=false}
+  }
+  if(mw>0&&field>0){
+    const weight=gpu.volume ? .57 : 1.9;
+    const gain=weight*mw*field*clamp((50000/span)**1.68,.002,2.8);
+    gpu.draw(getBuffer(2),inUnits(c,scales[2]),gain*exposure);
+  }
+  if(group>0||near){
+    const gain=max(group,near?1:0)*clamp((2.1e5/span)**1.77,.008,1.54);
+    gpu.draw(getBuffer(3),inUnits(c,scales[3]),gain*exposure*(gpu.volume?.76:2.5));
+  }
+}
 function render(){
   dirty=false;gpu.begin(W,H,DPR);pen.clearRect(0,0,W,H);
-  const current=active(),visible=new Set();
-  for(let i=max(0,floor(level));i<=min(6,Math.ceil(level));i++){
-    const alpha=smooth(1-abs(i-level)),c=getCam(i);
-    const opacity=(level<0&&i===0)||(level>6&&i===6)?1:alpha;
-    if((flags.model||[1,4,5].includes(i))&&opacity>.01){
-      gpu.draw(getBuffer(i),c,opacity*(i===6?clamp((R/277)**1.4,.33,2.4):i===5?clamp((R/400)**1.5,.24,1.05):i===1?clamp((R/290)**1.35,.32,1.2):i===2?clamp((R/238)**1.5,.42,2.8):1));
-    }
+  const current=active(),visible=new Set(),c=getCam(),s=c.span,au=s/AU;
+  const closeUp=focus&&detailPower()>1.3&&closeModel(focus)?fadeLog(detailPower(),1.3,closeZoom(focus)*.75):0;
+  const exposure=clamp((R/310)**1.32,.39,2.4)*(1-.87*closeUp);
+  const field=(i,opacity,innerFade=0)=>{
+    if(opacity<.002)return;
+    const layer=inUnits(c,i===7?AU:scales[i]);layer.innerFade=innerFade;
+    gpu.draw(getBuffer(i),layer,opacity);
+  };
+  if(flags.stars&&gpu.gl){
+    const skyCam={...c,eye:O};
+    gpu.draw(starBackdrop(),skyCam,(.88-.54*fadeLog(s,120e6,5e9))*(.82+.2*fadeLog(s,15000,70000)));
   }
-  const c=getCam(current);
+  if(flags.model){
+    paintGalaxies(c);
+    paintCloseModel(c);
+    field(0,1-fadeLog(au,38,160));
+    field(7,exposure*(.88+.67*fadeLog(au,55,235)-.43*fadeLog(au,2200,6800))*
+      fadeLog(au,3,22)*(1-fadeLog(s,1.45,6.4)),1);
+    const fine=fadeLog(s,.58e9,2.1e9)*(1-fadeLog(s,7.8e9,24e9));
+    if(fine>.001)gpu.draw(detailedWeb(),inUnits(c,10.6e9),1.82*exposure*fine*clamp((5.2e9/s)**1.6,.01,2));
+    field(6,1.24*exposure*fadeLog(s,450e6,2.37e9)*clamp((horizon/s)**1.03,.04,6.4));
+  }
+  field(1,exposure*fadeLog(s,.48,4.2)*(1-fadeLog(s,1700,4400))*clamp((175/s)**1.5,.015,1.25));
+  field(5,exposure*fadeLog(s,2.7e6,11e6)*(1-fadeLog(s,2.3e9,14e9))*clamp((437e6/s)**1.75,.013,1.75));
   pen.save();
-  if(flags.grid)grid(current,c);
-  const ends=current===6?shell(c):null;
+  let ends=null;
+  if(!immersive&&flags.grid&&(!focus||detailPower()<1.7)){
+    for(let j=0;j<7;j++){
+      const ratio=s/scales[j];
+      let opacity=j===0?1-fadeLog(ratio,1.2,5):fadeLog(ratio,.34,.91)*(1-fadeLog(ratio,1.2,3.4));
+      if(opacity<.01)continue;
+      pen.globalAlpha=opacity*(j===0?.86:j===6?.66:.47);
+      grid(j,inUnits(c,scales[j]));
+    }
+    pen.globalAlpha=1;
+  }
+  if(s>horizon*.32){
+    const h=inUnits(c,horizon);
+    const surface={...h,eye:mul(c.eye,1/h.ratio),target:mul(c.target,1/h.ratio),
+      project:v=>{const p=h.project(v);p.z/=h.ratio;return p}};
+    pen.globalAlpha=fadeLog(s/horizon,.32,.63);
+    ends=shell(surface);pen.globalAlpha=1;
+  }
   placeTags(current,c,ends,visible);
   pen.restore();
   labelNodes.forEach((el,id)=>{if(!visible.has(id))el.hidden=true});
-  if(hover)showHover(hover);
+  if(hover)showHover(hot.some(h=>h.o===hover)?hover:null);
   updateHud(current);
 }

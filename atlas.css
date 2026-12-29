@@ -195,3 +195,57 @@ h1{font-weight:510;letter-spacing:-.035em;font-size:clamp(32px,3.25vw,54px)}
   #detail{max-height:calc(100dvh - 102px)}
   #guide{display:none}
 }
+
+#back{padding:0 16px;height:43px;color:var(--a);font-size:14px}
+.tour-wrap:has(#back:not([hidden])) #tour{display:none}
+#metric span{white-space:nowrap}
+@media(max-width:570px){#back{height:38px;padding:0 10px;font-size:12px}}
+
+#hide-ui{display:flex;align-items:center;justify-content:start;gap:10px;font-size:14px;line-height:32px;margin-top:4px}
+#hide-ui svg{width:18px}
+#reveal{position:absolute;right:var(--pad);top:22px;width:42px;height:42px;z-index:3;opacity:.3}
+#reveal:hover,#reveal:focus-visible{opacity:1}
+main.immersive>:is(header,nav,.tools,.shade,.readout,#detail,#labels,.tour-wrap,#guide,#tooltip){display:none}
+@media(max-width:570px){
+ #back{max-width:115px;font-size:11px;line-height:1.2}
+ .readout:has(~ .tour-wrap #back:not([hidden])) h1{font-size:clamp(17px,5vw,22px);max-width:54vw}
+ .readout:has(~ .tour-wrap #back:not([hidden])) #english{font-size:10px;letter-spacing:1px}
+ .readout:has(~ .tour-wrap #back:not([hidden])) #metric span{display:none}
+}
+
+.tour-wrap{display:flex;align-items:center;gap:10px}
+#flight{display:flex;padding:0 2px;align-items:center;position:relative;height:44px}
+#flight:after{content:"";width:1px;height:17px;background:var(--stroke);position:absolute;left:50%;pointer-events:none}
+#flight button{min-width:93px;height:38px;gap:6px;font-size:14px;border-radius:9px;touch-action:manipulation}
+#flight button[aria-pressed=true]{background:#3bd3c81c;color:var(--a)}
+#flight i svg{width:16px;height:16px}
+#flight i{color:var(--a)}
+.column button{touch-action:none;-webkit-touch-callout:none}
+.column button.flying{background:#40d9cc1a;color:var(--a)}
+@media(max-width:1200px){#guide{display:none}}
+@media(max-width:790px){
+ .tour-wrap{gap:6px}
+ #flight button{min-width:77px;font-size:13px;gap:4px}
+ #flight{height:40px}
+ #back{padding:0 9px}
+}
+@media(max-width:660px){
+ .tour-wrap{flex-direction:column;align-items:flex-end;gap:5px;bottom:calc(var(--foot) + 13px)}
+ #flight{height:36px}
+ #flight button{height:32px;min-width:71px;font-size:12px}
+ #flight svg{max-width:13px}
+ #tour,#back{height:32px;font-size:12px}
+ .readout{max-width:calc(100vw - 192px)}
+ #metric span{display:none}
+ .readout h1{font-size:clamp(17px,4.8vw,23px);line-height:1.07}
+ #english{font-size:10px;letter-spacing:.8px}
+ #english:before{display:none}
+}
+@media(max-width:430px){
+ #flight i{display:none}
+ #flight button{min-width:56px}
+ .readout{max-width:calc(100vw - 158px)}
+}
+@media(max-height:540px){
+ .tour-wrap{bottom:calc(var(--foot) + 6px);flex-direction:row;align-items:center;right:var(--pad)}
+}

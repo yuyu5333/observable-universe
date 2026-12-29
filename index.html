@@ -43,14 +43,15 @@
       <label>Reference lines <input type="checkbox" id="grid" checked></label>
       <label>Background stars <input type="checkbox" id="stars" checked></label>
       <label>Simulated structures <input type="checkbox" id="model" checked></label>
+      <button id="hide-ui"><i data-icon="eye"></i>Hide interface</button>
       <button id="about"><i data-icon="info"></i>About data and scale</button>
     </section>
   </header>
   <aside id="detail" class="panel" hidden aria-live="polite"></aside>
   <div class="tools">
     <div class="glass column">
-      <button id="plus" title="Zoom in  +" aria-label="Zoom in"><i data-icon="plus"></i></button>
-      <button id="minus" title="Zoom out  −" aria-label="Zoom out"><i data-icon="minus"></i></button>
+      <button id="plus" title="Zoom in · Hold to fly inward" aria-label="Zoom in"><i data-icon="plus"></i></button>
+      <button id="minus" title="Zoom out · Hold to fly outward" aria-label="Zoom out"><i data-icon="minus"></i></button>
       <button id="reset" title="Reset view  R" aria-label="Reset view"><i data-icon="locate"></i></button>
     </div>
     <button class="glass" id="spin" title="Auto-rotate  Space" aria-pressed="false" aria-label="Auto-rotate"><i data-icon="orbit"></i></button>
@@ -61,34 +62,41 @@
     <div id="metric"></div>
   </div>
   <div class="tour-wrap">
+    <div id="flight" class="glass" role="group" aria-label="Continuous flight">
+      <button id="inward" title="Fly toward the Sun · Hold W" aria-pressed="false"><i data-icon="inward"></i><span>Fly in</span></button>
+      <button id="outward" title="Fly toward the horizon · Hold S" aria-pressed="false"><i data-icon="outward"></i><span>Fly out</span></button>
+    </div>
+    <button id="back" class="glass" hidden>Back to overview</button>
     <button id="tour" class="glass" aria-pressed="false"><i data-icon="play"></i><span>Start tour</span></button>
   </div>
-  <div id="guide"><span><i data-icon="drag"></i>Drag to rotate</span><span><i data-icon="wheel"></i>Scroll to zoom</span><span><i data-icon="click"></i>Click to explore</span></div>
+  <div id="guide"><span><i data-icon="drag"></i>Drag to rotate</span><span><i data-icon="wheel"></i>Scroll or hold W / S to fly</span></div>
   <nav aria-label="Cosmic scales">
     <div id="ruler">
       <div class="line"></div><div id="tickmarks"></div><div id="cursor"></div>
       <div id="stops"></div>
     </div>
   </nav>
+  <button id="reveal" class="glass" hidden aria-label="Show interface" title="Show interface (I)"><i data-icon="eye"></i></button>
   <div id="status" role="status" hidden></div>
 </main>
 <dialog id="manual" class="panel">
   <div class="modal-head"><h2>Explore the Universe Atlas</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
   <article id="controlsPane">
-    <p>Select a scale or drag along the ruler at the bottom to travel from the Solar System to the observable universe. Click an object’s name to learn about it and fly closer.</p>
+    <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
     <dl class="keys">
+      <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
       <dt>Rotate</dt><dd>Drag / arrow keys</dd>
-      <dt>Zoom</dt><dd>Scroll / pinch / + −</dd>
-      <dt>Free flight</dt><dd>W S forward/back · A D left/right · Q E up/down</dd>
+      <dt>Continuous flight</dt><dd>Hold W to fly in or S to fly out. Scroll, pinch or hold + / − for the same route.</dd>
+      <dt>Free flight</dt><dd>Shift + W / S follows the exact line of sight. A / D moves left or right. Q / E moves up or down.</dd>
       <dt>Pan</dt><dd>Right-drag / Shift + drag</dd>
-      <dt>Search and scale</dt><dd>/ to search · 1–7 to switch scales</dd>
+      <dt>Search and scale</dt><dd>/ to search · 1–7 to visit bookmarks</dd>
       <dt>Rotation and reset</dt><dd>Space to rotate · R to reset</dd>
     </dl>
     <p>The URL saves your view. Copy it to reopen the same view on any device that can access the atlas.</p>
   </article>
   <article id="sourcesPane" hidden>
-    <p>The map places the observer near the Solar System. The sphere in the overview marks the extent of today’s observable universe. Points outside it are decorative. Turn off “Simulated structures” to hide the modeled cosmic web, galactic disk and asteroid belt.</p>
+    <p>The map places the observer near the Solar System. The sphere in the overview marks the extent of today’s observable universe. Points outside it are decorative. Turn off “Simulated structures” to hide the modeled cosmic web, galactic disks and simulated belts and clouds.</p>
     <h3>Observable extent</h3>
     <p>In a spatially flat model, the particle horizon has a present-day comoving radius of about 46.1 billion light-years. The surface of last scattering lies about 45.2 billion light-years away in the same coordinates. The universe is about 13.8 billion years old. These distances are so large because space expanded as the light traveled to us. The sphere marks a limit on what we can observe. The universe may extend beyond it. <a href="https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15">MIT distance calculations</a> · <a href="https://www.nasa.gov/science-research/astrophysics/how-big-is-space-we-asked-a-nasa-expert-episode-61/">NASA on cosmic scales</a></p>
     <h3>Catalogs and distance estimates</h3>
@@ -96,16 +104,21 @@
     <p><a href="https://heasarc.gsfc.nasa.gov/W3Browse/all/twomassrsc.html">2MRS · Huchra et al. (2012)</a>, via HEASARC at NASA’s Goddard Space Flight Center, provides 43,390 galaxies. The atlas estimates their distances from redshifts using H₀ = 70 km/s/Mpc. Individual galaxy motions can skew nearby estimates. The Milky Way obscures parts of the survey near the Galactic plane. The sample thins with distance as fainter galaxies fall below the survey’s detection limit.</p>
     <p>2MASS was a joint project of the University of Massachusetts and IPAC at Caltech, funded by NASA and the U.S. National Science Foundation. Featured objects use approximate right ascensions, declinations and published distances that may differ slightly from catalog values.</p>
     <h3>Reading the map</h3>
-    <p>Each scale has its own field of view, with animated transitions between scales. The map projects objects from 3D coordinates. Point sizes, brightness, colors and galaxy shapes are illustrative. The 3D cosmic web models the shapes of <a href="https://science.nasa.gov/universe/galaxies/large-scale-structures/">filaments and voids</a> without plotting individual distant galaxies. In the <a href="https://science.nasa.gov/solar-system/cosmic-distances/">Solar System</a>, orbital radii scale with the square root of distance. The planets’ positions along their orbits are illustrative.</p>
+    <p>One camera moves continuously between seven bookmarks. The ruler interpolates distances logarithmically between stops. The radius readout gives the approximate viewing scale, including during a flight. The <a href="https://science.nasa.gov/solar-system/kuiper-belt/facts/">Kuiper Belt</a> and the hypothetical <a href="https://science.nasa.gov/solar-system/oort-cloud/facts/">Oort Cloud</a> are simulated. Apparent sizes, brightness and colors are illustrative. Close-ups of galaxies, nebulae, star clusters and quasars are procedural interpretations, enlarged for visibility. Their shapes and orientation are illustrative. The sky includes decorative stars. The 3D cosmic web models the shapes of <a href="https://science.nasa.gov/universe/galaxies/large-scale-structures/">filaments and voids</a> without plotting individual distant galaxies. In the <a href="https://science.nasa.gov/solar-system/cosmic-distances/">Solar System</a>, orbital radii scale with the square root of distance. The planets’ positions along their orbits are illustrative.</p>
   </article>
 </dialog>
 <script src="catalog/stars/star-data.js"></script>
 <script src="catalog/galaxy-data.js"></script>
 <script src="landmarks.js"></script>
 <script src="engine.js"></script>
+<script src="web-field.js"></script>
+<script src="interstellar.js"></script>
+<script src="disks.js"></script>
+<script src="nebulae.js"></script>
 <script src="clouds.js"></script>
 <script src="planets.js"></script>
 <script src="atlas.js"></script>
+<script src="navigation.js"></script>
 <script src="scene.js"></script>
 <script src="controls.js"></script>
 </body>

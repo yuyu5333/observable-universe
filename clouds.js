@@ -4,63 +4,8 @@ function clouds(seed) {
   const rand=rng(seed), data=[];
   const g=()=> (rand()+rand()+rand()+rand()-2)*1.73;
   const put=(p,color,a,s)=>data.push(p[0],p[1],p[2],color[0],color[1],color[2],a,s);
-  const at=(p,w)=>[p[0]+w*g(),p[1]+w*g(),p[2]+w*g()];
-  const ball=()=>{let p;do p=[rand()*2-1,rand()*2-1,rand()*2-1];while(dot(p,p)>1);return p};
   const ice=[.28,.61,1],violet=[.46,.32,1],fog=[.27,.39,.9],aqua=[.15,.81,.98],gold=[1,.53,.25],white=[.9,.96,1];
   const blend=(c1,c2,t)=>[lerp(c1[0],c2[0],t),lerp(c1[1],c2[1],t),lerp(c1[2],c2[2],t)];
-  function web(){
-    // Distort clustered graph filaments in 3-D to hint at voids, sheets and knots.
-    const nodes=[{p:O,m:1,c:ice}];
-    for(let i=0;i<595;i++){
-      const p=mul(ball(),.945);
-      if(nodes.some(n=>dot(add(n.p,p,-1),add(n.p,p,-1))<.006))continue;
-      const t=sin(p[0]*5+1.2)*cos(p[1]*6-p[2]*3);
-      const c=t<0?blend(ice,violet,-t):blend(ice,aqua,t*.94);
-      nodes.push({p,c,m:.12+pow(rand(),3)*.94});
-    }
-    for(let i=0;i<nodes.length;i++){
-      const {p,c,m}=nodes[i], hot=rand()>.70, core=hot?gold:blend(c,white,.32);
-      put(p,core,.68*m,4+m*2);
-      put(p,core,(hot?.58:.34)*m,8+m*12);
-      put(p,hot?gold:c,(hot?.13:.065)*m,38+m*65);
-      for(let k=0;k<30+m*110;k++){
-        const q=at(p,(rand()**3)*.028+.002);
-        put(q,rand()<.32?core:c,.12+.34*rand(),.9+1.45*rand());
-      }
-      const neighbors=nodes.map((n,j)=>{const v=add(n.p,p,-1);return {j,d:dot(v,v)}})
-        .sort((a,b)=>a.d-b.d).slice(1,7);
-      for(const {j,d} of neighbors){
-        if(j<i||d>.14||rand()>.8)continue;
-        const n=nodes[j], vec=add(n.p,p,-1), len=sqrt(d);
-        const w=.24+rand()**2*1.35;
-        const curve=mul(ball(),len*.26), eddy=mul(ball(),len*.058);
-        const N=floor(190*len*(1+w));
-        const hairs=2+floor(rand()*4);
-        for(let b=0;b<hairs;b++){
-          const sub=mul(ball(),len*.095),f=rand()*TAU;
-          for(let k=0;k<N;k++){
-            const t=rand(), a=sin(t*PI),s=sin(2*PI*t+f),drift=sin(t*13+f);
-            let q=p.map((v,h)=>v+t*vec[h]+a*(curve[h]+sub[h]*s+eddy[h]*(drift+.2*sin(29*t))));
-            q=at(q,(.0014+.011*rand()**3)*(.58+.64*a));
-            if(dot(q,q)>.939)continue;
-            const hue=blend(c,n.c,t);
-            const br=rand()**3;
-            put(q,hue,(.08+.26*br)*w,.9+rand()*.97+br*.55);
-            if(k%14===0)put(q,hue,.019*w,6+rand()*9);
-          }
-        }
-      }
-    }
-    for(let i=0;i<29000;i++){
-      const q=ball();put(q,rand()<.85?ice:gold,.11+rand()**4*.8,.95+rand()**3*1.8);
-    }
-    // Last-scattering shell, with stylized color variations, not a CMB survey map.
-    for(let i=0;i<52500;i++){
-      const q=mul(norm(ball()),.9801+.002*g());
-      const t=sin(q[0]*28+sin(q[1]*13)+q[2]*30)*sin(q[1]*39+q[0]*14)*.5+.5;
-      put(q,blend([.22,.38,.85],[.24,.85,1],t),.075+rand()*.18,1.25+rand()*.84);
-    }
-  }
   function disc(center,radius,axis,normal,total,spiral=true){
     const z=norm(normal),u=norm(cross(z,axis)),v=cross(z,u);
     const local=(x,y,h)=>[0,1,2].map(i=>center[i]+radius*(x*v[i]+y*u[i]+z[i]*h));
@@ -68,18 +13,18 @@ function clouds(seed) {
     for(let i=0;i<total;i++){
       const r=rand()**.84;
       const arm=floor(rand()*4);
-      const a=(spiral?arm*PI/2+3.45*Math.log(r+.20)+(.11+rand()**4*.44)*g()+.04*sin(r*35+arm):rand()*TAU);
-      const thick=spiral?.018:.17;
+      const a=(spiral?arm*PI/2+3.45*Math.log(r+.20)+(.07+rand()**2*.63)*g()+.04*sin(r*35+arm):rand()*TAU);
+      const thick=spiral?.011:.17;
       const p=local(cos(a)*r,sin(a)*r,g()*(thick+.043*(1-r)**4));
-      const q=rand(), c=r<.18?warm:q<.31?luminous:q<.75?ice:q<.94?violet:[1,.36,.58];
-      put(p,c,(.14+rand()**3*.75)*(1-r**4),.88+rand()**3*2);
+      const q=rand(), c=r<.18?warm:q<.34?luminous:q<.79?[.48,.74,1]:q<.94?[.58,.55,1]:[1,.29,.49];
+      put(p,c,(.095+rand()**4*1.05)*(1-r**5),.75+rand()**4*2.3);
       if(i%9===0)put(p,c,.032*(1-r*r),4+rand()*8);
     }
     for(let j=0;j<total*.22;j++){
       const p=local(.16*g(),.082*g(),.06*g());
-      put(p,rand()>.4?warm:luminous,.145,1.65);
+      put(p,rand()>.4?warm:luminous,.063,1.42);
     }
-    put(center,warm,.24,72);put(center,luminous,.42,24);
+    put(center,warm,.24,spiral?32:10);put(center,luminous,.72,spiral?9:4);
   }
   function survey(index){
     if(index===1){
@@ -112,23 +57,52 @@ function clouds(seed) {
       put([r*cos(a),.014*g(),r*sin(a)],[.74,.78,1],.12+rand()*.35,1.35);
     }
   }
-  return {web,disc,survey,belt,result:()=>new Float32Array(data)};
+  return {disc,survey,belt,result:()=>new Float32Array(data)};
 }
 
 const buffers=new Map();
 function getBuffer(i){
   if(buffers.has(i))return buffers.get(i);
   const b=clouds(9321+i);
-  if(i===6)b.web();
+  if(i===6||i===7){
+    const buf=i===6?makeWebField():makeOuterSystem();
+    buffers.set(i,buf);return buf;
+  }
   if(i===2)b.disc(centers[2],1.04,norm(centers[2]),sky(192.86,27.13),90500);
   if(i===0)b.belt();
   if(i===1||i===4||i===5)b.survey(i);
   if(i===3){
-    b.disc(O,.073,[0,0,1],sky(192.86,27.13),2600);
+
     for(const o of objects.filter(x=>x.ly>100000&&x.ly<4.6e6&&x.kind==='Galaxy')){
       const major=['andromeda','triangulum','lmc','smc'].indexOf(o.id);
-      b.disc(position(o,3),[.121,.055,.027,.019][major]||.012,[.3,1,.1],[.61,.36,.8],major===0?3300:major>0?750:145,major===0||major===1);
+      b.disc(position(o,3),[.121,.055,.027,.019][major]||.012,[.3,1,.1],major===0?[.261,.878,-.397]:[-.978,.107,.162],major===0?32500:major===1?9000:major>1?1450:170,major===0||major===1);
     }
   }
   const buf=b.result();buffers.set(i,buf);return buf;
+}
+
+// A distant, decorative sky sphere responds to rotation without translation.
+// The survey stars use their measured distances in a separate buffer.
+let skySphere;
+function starBackdrop(){
+  if(skySphere)return skySphere;
+  const rand=rng(28461),buf=[];
+  const north=sky(192.86,27.13);
+  const pole=norm(cross(north,[0,1,0])),plane=cross(north,pole);
+  function light(p,c,a,r){buf.push(...p,...c,a,r)}
+  for(let i=0;i<39000;i++){
+    let angle=rand()*TAU,height=rand()*2-1;
+    if(i%3===0)height=(rand()+rand()+rand()-1.5)*.34;
+    const w=sqrt(1-height*height);
+    const p=mul(add(add(mul(north,height),pole,w*cos(angle)),plane,w*sin(angle)),3.45);
+    const m=rand()**14;
+    const color=rand()<.17?[1,.69,.48]:rand()<.58?[.56,.72,1]:[.89,.93,1];
+    light(p,color,.17+rand()*.38+m*.83,1.03+rand()*.97+m*2.3);
+    if(m>.55){
+      light(p,color,.19*m,9+rand()*8);
+      if(m>.91)light(p,color,.048,27+rand()*11);
+    }
+  }
+  skySphere=new Float32Array(buf);
+  return skySphere;
 }

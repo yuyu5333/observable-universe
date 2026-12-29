@@ -46,18 +46,19 @@ class ParticleRenderer {
       attribute float size;
       uniform vec3 right,up,back,eye;
       uniform vec2 frame,center;
-      uniform float focal,pixel,strength;
+      uniform float focal,pixel,strength,ratio,innerFade;
       varying vec4 light;
       void main(){
-        vec3 v=pos-eye;
+        vec3 v=pos*ratio-eye;
         float z=-dot(back,v);
         float scale=focal/max(0.01,z);
         vec2 p=center+vec2(dot(v,right),-dot(v,up))*scale;
         gl_Position=vec4((p*2.0/frame-1.0)*vec2(1.,-1.),z<0.035?2.:0.,1.);
-        float a=clamp(3.1/max(0.01,z),0.25,4.);
+        float a=clamp(3.1/max(0.01,z),0.14,4.);
+        float gain=(1.-smoothstep(5.,15.,z))*mix(1.,smoothstep(.008,.13,length(pos)*ratio),innerFade);
         float s=size*pixel*clamp(sqrt(a),0.68,2.0);
         gl_PointSize=clamp(s,1.0,pixel*120.);
-        light=vec4(tint.rgb,tint.a*strength*smoothstep(0.035,0.21,z)*min(1.,s*s)*clamp(a,0.32,1.8));
+        light=vec4(tint.rgb,tint.a*strength*gain*smoothstep(0.035,0.21,z)*min(1.,s*s)*clamp(a,0.32,1.8));
       }`;
     const fs=`
       precision mediump float;
@@ -76,10 +77,10 @@ class ParticleRenderer {
     }
     gl.linkProgram(program);
     if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
+    this.program=program;this.volume=null;gl.useProgram(program);
     this.attrib=['pos','tint','size'].map(n=>gl.getAttribLocation(program,n));
     this.uniform={};
-    for(const name of ['right','up','back','eye','frame','center','focal','pixel','strength'])this.uniform[name]=gl.getUniformLocation(program,name);
+    for(const name of ['right','up','back','eye','frame','center','focal','pixel','strength','ratio','innerFade'])this.uniform[name]=gl.getUniformLocation(program,name);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     gl.clearColor(0,0,0,0);
     this.cache=new WeakMap();
@@ -88,7 +89,7 @@ class ParticleRenderer {
     this.w=w;this.h=h;this.dpr=dpr;
     const gl=this.gl;
     if(gl){
-      gl.viewport(0,0,this.canvas.width,this.canvas.height);
+      gl.useProgram(this.program);gl.viewport(0,0,this.canvas.width,this.canvas.height);
       gl.clear(gl.COLOR_BUFFER_BIT); gl.uniform2f(this.uniform.frame,w,h); gl.uniform1f(this.uniform.pixel,dpr);
     }else{
       this.ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -99,6 +100,7 @@ class ParticleRenderer {
     if(!data?.length||opacity<.002)return;
     const gl=this.gl;
     if(!gl){ this.software(data,c,opacity);return }
+    gl.useProgram(this.program);
     if(!this.cache.has(data)){
       const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
       gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);this.cache.set(data,buf);
@@ -108,6 +110,8 @@ class ParticleRenderer {
       gl.vertexAttribPointer(attr,[3,4,1][i],gl.FLOAT,false,32,[0,12,28][i]);
     });
     const u=this.uniform;
+    gl.uniform1f(u.ratio,c.ratio||1);
+    gl.uniform1f(u.innerFade,c.innerFade||0);
     for(const n of ['right','up','back','eye'])gl.uniform3fv(u[n],c[n]);
     gl.uniform2f(u.center,c.cx,c.cy);gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.strength,opacity);
     gl.drawArrays(gl.POINTS,0,data.length/8);
@@ -118,10 +122,11 @@ class ParticleRenderer {
     const stride=8*max(1,Math.ceil(data.length/600000));
     for(let i=0;i<data.length;i+=stride){
       const p=c.project([data[i],data[i+1],data[i+2]]);
-      if(p.z<.035||p.x<0||p.y<0||p.x>this.w||p.y>this.h)continue;
+      if(p.z<.035||p.z>=15||p.x<0||p.y<0||p.x>this.w||p.y>this.h)continue;
       const s=clamp(data[i+7]*.37*sqrt(3/p.z),.7,6);
       ctx.fillStyle='rgb('+[3,4,5].map(j=>round(data[i+j]*255)).join(',')+')';
-      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8);
+      const inner=c.innerFade?smooth((hypot(data[i],data[i+1],data[i+2])*c.ratio-.008)/.122):1;
+      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8*inner*smooth((15-p.z)/10)*clamp(3/p.z,.14,1.7));
       ctx.fillRect(p.x-s/2,p.y-s/2,s,s);
     }
     ctx.restore();

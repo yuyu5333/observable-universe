@@ -1,6 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  inward:'<path d="m5 15 7-7 7 7M5 9l7-7 7 7"/>',
+  outward:'<path d="m5 9 7 7 7-7M5 15l7 7 7-7"/>',
+  eye:'<path d="M2 12S5.5 5 12 5s10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   search:'<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
   layers:'<path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
   help:'<circle cx="12" cy="12" r="9.4"/><path d="M9.2 9a2.9 2.9 0 0 1 5.7.5c0 2.4-2.9 2.5-2.9 4.4m0 3v.1"/>',
@@ -27,14 +30,14 @@ const stages=[
   ['Cosmic Web','LARGE-SCALE STRUCTURE','Radius 720 million ly','2MRS survey','Rotate the view to see galaxies clustering along filaments. The Milky Way obscures part of the sky, leaving a gap in the 2MRS survey. More distant galaxies are also harder to detect.'],
   ['Observable Universe','COSMIC HORIZON','Radius ≈ 46.1 billion ly','Illustration','The outer shell marks the farthest distance from which signals could have reached us. The inner shell shows where the cosmic microwave background last scattered. The web is illustrative. Named objects use sky coordinates and distances.']
 ].map(([name,en,metric,source,desc],stage)=>({id:'scale-'+stage,name,en,metric,source,desc,stage,kind:'Scale'}));
-const horizon=46.1e9, scales=[1,160,50000,1800000,95e6,720e6,horizon];
+const AU=1/63241.077, horizon=46.1e9, scales=[30.05*AU/1.08,160,50000,1800000,95e6,720e6,horizon];
 const orbitR=au=>sqrt(au/30.05)*1.08;
 const bodies=[
   ['sun','Sun','Sol',0,0,19,'The Sun is the only star in our solar system. Its light takes about 8 minutes and 20 seconds to reach Earth.'],
-  ['mercury','Mercury','Planet I',.39,3.1,4.2,'Mercury orbits the Sun in just 88 Earth days. It has almost no atmosphere to trap heat.'],
+  ['mercury','Mercury','Planet I',.39,2.24,4.2,'Mercury orbits the Sun in just 88 Earth days. It has almost no atmosphere to trap heat.'],
   ['venus','Venus','Planet II',.72,5.2,6,'Venus is about the size of Earth. Its thick carbon dioxide atmosphere makes its surface the hottest of any planet in our solar system.'],
-  ['earth','Earth','Planet III',1,1.38,7,'Earth is our vantage point on the universe. Oceans cover about 70% of its surface, and the Moon is its only natural satellite.'],
-  ['mars','Mars','Planet IV',1.52,3.9,5.5,'Iron oxide in the dust gives Mars its red color. Traces of ancient rivers remain on its dry surface.'],
+  ['earth','Earth','Planet III',1,1.07,7,'Earth is our vantage point on the universe. Oceans cover about 70% of its surface, and the Moon is its only natural satellite.'],
+  ['mars','Mars','Planet IV',1.52,4.01,5.5,'Iron oxide in the dust gives Mars its red color. Traces of ancient rivers remain on its dry surface.'],
   ['jupiter','Jupiter','Planet V',5.2,.32,16,'Jupiter is the largest planet in our solar system. The Great Red Spot is a giant storm that has raged for generations.'],
   ['saturn','Saturn','Planet VI',9.58,2.6,13,'Countless pieces of ice and rock orbit Saturn. In sunlight, they appear to form continuous rings.'],
   ['uranus','Uranus','Planet VII',19.2,4.3,10,'Uranus spins almost on its side. This extreme tilt gives the planet long, dramatic seasons.'],
@@ -49,7 +52,45 @@ const catalog=[...stages,...bodies,...objects,...shells];
 const byId=id=>catalog.find(o=>o.id===id);
 const position=(o,i)=>o.p||(!o.ra&&!o.dec?O:sky(o.ra,o.dec,o.ly/scales[i]));
 const centers=[O,O,position(byId('galactic-center'),2),mul(position(byId('andromeda'),3),.46),O,O,O];
-const angles=[[.24,.60,-.12],[-.1,.39,-.12],[2.50,.43,-.18],[.2,.1,-.2],[.42,.4,-.17],[.16,.28,-.24],[.28,.27,-.18]];
+// The seven stops are bookmarks on a single, logarithmic camera path.
+// All world positions, including the camera target, are in light-years.
+const galacticCenter=mul(centers[2],scales[2]),groupCenter=mul(centers[3],scales[3]);
+function scaleAt(t){
+  const i=clamp(floor(t),0,5);
+  return scales[i]*pow(scales[i+1]/scales[i],t-i);
+}
+function levelAt(s){
+  let i=0;
+  while(i<5&&s>scales[i+1])i++;
+  return i+Math.log(s/scales[i])/Math.log(scales[i+1]/scales[i]);
+}
+const fadeLog=(s,lo,hi)=>smooth(Math.log(s/lo)/Math.log(hi/lo));
+function targetAt(s){
+  const disk=fadeLog(s,7300,50000);
+  const group=fadeLog(s,290000,1800000);
+  const wide=fadeLog(s,1800000,11000000);
+  return add(mul(galacticCenter,disk*(1-group)),groupCenter,group*(1-wide));
+}
+function worldPosition(o){
+  if(o.p)return mul(o.p,scales[0]);
+  if(shells.includes(o))return O; // Center of the surface. Labels use its visible limb.
+  if(stages.includes(o))return targetAt(scales[o.stage]);
+  return sky(o.ra,o.dec,o.ly);
+}
+const fieldRadius=()=>scaleAt(level)/state.zoom;
+function getCam(){
+  const s=scaleAt(level),span=s/state.zoom;
+  const target=add(mul(targetAt(s),1/span),state.shift,state.zoom);
+  const c=camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,target,-.12);
+  c.span=span;
+  c.projectWorld=p=>c.project(mul(p,1/span));
+  return c;
+}
+// Convert buffer coordinates to camera units before projection. No change of pose.
+function inUnits(c,unit){
+  const ratio=unit/c.span;
+  return {...c,ratio,project:p=>c.project(mul(p,ratio))};
+}
 const namesByScene=[
   bodies.map(o=>o.id),
   ['sun','proxima','vega','sirius','altair','trappist-1','fomalhaut','51-pegasi','barnard','tau-ceti','alpha-centauri','wolf-359','epsilon-eridani'],
@@ -65,14 +106,10 @@ const pretty=ly=>{
 };
 const distance=o=>o.metric||('au' in o?o.au+' AU':pretty(o.ly));
 let W,H,DPR,R,CX,CY,dirty=true,level=6,goal=6,focus=null,selected=null,hover=null,hot=[],anim=null;
-let state={yaw:0,pitch:0,shift:[0,0,0],zoom:1}, spinning=false,touring=false;
+let state={yaw:0,pitch:0,shift:[0,0,0],zoom:1}, spinning=false,touring=false,immersive=false;
 const flags={model:true,names:true,grid:true,stars:true};
 const mobile=()=>W<=570;
 const active=()=>clamp(round(level),0,6);
 const compact=()=>W<=760;
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const canvas=$('#scene'), pen=canvas.getContext('2d'), gpu=new ParticleRenderer($('#points'));
-const getCam=i=>{
-  const [ya,pi,ro]=angles[i],distance=3.2*pow(3.45,level-i)/state.zoom;
-  return camera(CX,CY,R,ya+state.yaw,pi+state.pitch,distance,add(centers[i],state.shift),ro);
-};
