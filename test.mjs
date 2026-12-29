@@ -21,7 +21,7 @@ function element() {
   };
 }
 const context = createContext({
-  assert, console, URLSearchParams, listeners,
+  assert, atob, console, URLSearchParams, listeners,
   addEventListener(name, callback) {listeners[name] = callback},
   document: {
     querySelectorAll: () => [],
@@ -204,7 +204,7 @@ function checkAtlas() {
   const key = (action, key, shiftKey = false) =>
     listeners[action]({key, shiftKey, target: canvas, preventDefault() {}});
   function resetFlight(t = 6) {
-    haltFlight();
+    haltFlight(); if(m31.active)m31Frame(false);
     state = baseState();
     level = goal = t;
     focus = selected = anim = null;
@@ -305,8 +305,14 @@ function checkAtlas() {
     const o = byId(id);
     approach(o, near);
     tick(50);
-    close(state.zoom, near ? closeZoom(o) : 1.15, id + ' framing');
-    vector(mul(getCam().target, radiusNow()), worldPosition(o), id + ' search position');
+    if(near&&o===M31){
+      assert(m31.active);
+      close(radiusNow(),M31_DISK,'disk framing');
+      vector(m31Camera().aim,O,'disk center');
+    }else{
+      close(state.zoom, near ? closeZoom(o) : 1.15, id + ' framing');
+      vector(mul(getCam().target, radiusNow()), worldPosition(o), id + ' search position');
+    }
     const startRadius = radiusNow();
     zoom(1.4);
     close(radiusNow() / startRadius, exp(1.4), id + ' wheel crossing');
@@ -317,10 +323,87 @@ function checkAtlas() {
   for (const near of [false, true]) {
     resetFlight();
     approach(byId('andromeda'), near); tick(50);
-    flyLeg('w', scales[0]);
-    assert.equal(focus, null);
-    assert(hypot(...state.shift) < 1e-8, 'M31 prevented inward transit');
+    flyLeg('w', 460);
+    assert(m31.active,'M31 must retain the selected galaxy during inward transit');
+    assert.equal(m31.source,M31_ANCHOR);
+    const sys=m31Sys();
+    flyLeg('w',sys.span);
+    vector(m31Camera().aim,m31Point(M31_ANCHOR),'host stayed in M31');
+    assert(hypot(...state.shift)<1e-8,'host did not reach center');
+    flyLeg('s',scales[3]);
+    assert(!m31.active,'outbound flight returns to Local Group');
   }
+
+  // Survey selection, identifiers and the actual observed sightlines.
+  assert.equal(M31_W,120708);
+  assert.equal(M31_COUNT-M31_W,76600);
+  assert.equal(m31Name(M31_ANCHOR),'LGGS J004633.50+421109.4');
+  assert.equal(window.m31WideInfo(M31_ANCHOR).membership,1);
+  close(M31_WIDE[M31_ANCHOR*4+2],19.332,'LGGS V');
+  close(M31_WIDE[M31_ANCHOR*4+3],2.074,'LGGS B-V');
+  assert.equal(m31Search('phat#22')[0].source,M31_W+21);
+  close(M31_HST[21*4+2],18.802,'PHAT F475W');
+  close(M31_HST[21*4+3],18.855,'PHAT F814W');
+  assert(m31RowUrl(M31_ANCHOR).includes('J004633.50%2B421109.4'));
+  assert(m31RowUrl(M31_W+21).includes('11.6448128193%20%2B42.1951209731'));
+  assert.equal(M31_FLUX.data.length,1024*1024);
+  assert.equal(M31_FLUX.unit,'MJy/sr');
+  assert(M31_FLUX.data.every(Number.isFinite));
+  assert(M31_FLUX.data[512*1024+512]>80);
+  for(let i=0;i<M31_COUNT;i+=83){
+    const a=catalogOf(i),j=rowOf(i),ray=sky(a[j],a[j+1]);
+    for(const thick of [false,true]){
+      const point=m31Point(i,thick);
+      vector(norm(add(M31_CENTER,point)),ray,'observed direction');
+      if(!thick)close(dot(point,M31_NORMAL),0,'inferred plane',1e-8);
+    }
+  }
+  resetFlight();
+  location.hash='#m31=7401';restore();
+  assert(m31.active);
+  close(fieldRadius(),M31_DISK,'start on disk');
+  $('#inward').onclick();
+  for(let frame=0;cruise&&frame<2000;frame++)tick(last+16.667);
+  assert.equal(cruise,0);
+  close(fieldRadius(),64*AU,'automatic arrival');
+  assert.equal(m31Sys().worlds.length,6);
+  for(const w of m31Sys().worlds)close(hypot(...w.pos),w.a,'model orbit',1e-8);
+  const ringed=m31Sys().worlds.find(w=>w.type==='ringed');
+  m31Go(m31Sys().span*.012,m31.source,ringed.k);tick(last+10);
+  const planetCam=m31Camera();
+  const planet=planetCam.project(add(planetCam.star,ringed.pos,1/planetCam.span));
+  close(planet.x,CX,'planet lock x');close(planet.y,CY,'planet lock y');
+  const planetHash=m31Hash();
+  location.hash='#'+planetHash;restore();
+  assert.equal(m31World().k,ringed.k);assert.equal(m31Hash(),planetHash);
+  $('#model').onchange({target:{checked:false}});
+  assert.equal(m31World(),null);
+  assert.equal(m31.planet,-1);
+  $('#model').onchange({target:{checked:true}});
+  m31Go(460);tick(last+10);
+  const before=m31Camera(),nextSource=M31_W+21;
+  const picked=m31CatalogObject(nextSource);
+  const skyBefore=before.fromDisk(m31Point(nextSource));
+  selectObject(picked);
+  assert.equal(m31.source,nextSource);
+  projection(m31Camera().fromDisk(m31Point(nextSource)),skyBefore,'selection keeps the eye still',1e-8);
+  $('#inward').onclick();
+  for(let frame=0;cruise&&frame<2000;frame++)tick(last+16.667);
+  assert.equal(m31.source,nextSource);
+  close(fieldRadius(),m31Sys().span,'new system arrival');
+  close(m31Camera().project(m31Camera().star).x,CX,'new target centered');
+  m31Go(460,M31_ANCHOR);
+  assert.equal(m31.source,nextSource,'depart from the current source');
+  tick(last+10);tick(last+10);
+  assert.equal(m31.source,M31_ANCHOR,'switch sources outside the field');
+  close(fieldRadius(),460,'return to the other field');
+  $('#route-group').onclick();tick(last+10);tick(last+10);
+  assert(!m31.active);close(fieldRadius(),scales[3],'back to Local Group');
+  resetFlight();
+  location.hash='#m31=9999999,-20,7,Infinity';restore();
+  assert.equal(m31.source,M31_ANCHOR);assert.equal(m31.planet,-1);
+  close(fieldRadius(),M31_DISK,'malformed view');
+  console.log('Andromeda catalog, travel, selection, simulation and URL checks passed.');
 
   // A straight translation must be collinear with the actual viewing ray,
   // even after rotating, panning and switching out of a zoomed-in view.

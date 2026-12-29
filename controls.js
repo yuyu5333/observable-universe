@@ -11,7 +11,7 @@ function displayFlight(direction){
     button.setAttribute('aria-pressed',on);
     button.querySelector('span').textContent=on?'Pause':name;
     button.querySelector('i').innerHTML=icon(on?'pause':svg);
-    button.title=on?'Pause flight':d<0?'Fly toward the Sun · Hold W':'Fly toward the horizon · Hold S';
+    button.title=on?'Pause flight':m31.active?(d<0?'Fly into M31 · Hold W':'Fly back toward the Local Group · Hold S'):d<0?'Fly toward the Sun · Hold W':'Fly toward the horizon · Hold S';
   }
 }
 function haltFlight(){
@@ -21,15 +21,16 @@ function haltFlight(){
 }
 function beginFlight(){
   stopTour();setSpin(false);stopMove();
+  if(!m31.active&&selected===M31&&fieldRadius()<scales[3]*1.65)focus=M31;
   // A search may have framed a target without requesting its illustration.
-  if(!focus&&selected&&!shells.includes(selected)&&!stages.includes(selected)&&state.zoom>1){
+  if(!m31.active&&!focus&&selected&&!shells.includes(selected)&&!stages.includes(selected)&&state.zoom>1){
     const c=getCam();
     if(hypot(...add(mul(c.target,c.span),worldPosition(selected),-1))<c.span*.1)focus=selected;
   }
   if(selected)dismiss();
 }
 function flyDistance(delta,free=false){
-  const moved=free?advanceStraight(delta):advanceFlight(delta);
+  const moved=m31.active?m31Step(delta,free):free?advanceStraight(delta):advanceFlight(delta);
   if(!moved&&cruise){displayFlight(0);save()}
   if(moved)save();
   return moved;
@@ -38,7 +39,7 @@ for(const [button,d] of flightControls)button.onclick=()=>{
   const pause=cruise===d;
   haltFlight();beginFlight();
   if(!pause){
-    if((d<0&&fieldRadius()<=INNER_LIMIT*1.000001)||(d>0&&fieldRadius()>=horizon*.999999)){
+    if((d<0&&fieldRadius()<=(m31.active?m31Limit():INNER_LIMIT)*1.000001)||(d>0&&fieldRadius()>=horizon*.999999)){
       statusMsg(d<0?'At the inner limit · Fly out to return':'At the outer limit · Fly in to return');
     }else displayFlight(d);
   }
@@ -86,12 +87,18 @@ const baseState=()=>({yaw:0,pitch:0,zoom:1,shift:[0,0,0]});
 function save(){
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift].map(x=>+x.toFixed(5));
-    const hash='v='+nums.join(',')+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'');
+    const hash=m31.active?m31Hash():'v='+nums.join(',')+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'');
     try{history.replaceState(null,'','#'+hash)}catch{}
   },200);
 }
 function restore(){
   const h=new URLSearchParams(location.hash.slice(1)),n=(h.get('v')||'').split(',').map(Number);
+  if(m31.active)m31Frame(false);
+  if(h.has('m31')){
+    const l=h.get('layers')||'';
+    if(/^[01]{4}$/.test(l))Object.keys(flags).forEach((k,i)=>$('#'+k).checked=flags[k]=l[i]==='1');
+    restoreM31(h);return;
+  }
   if(n.length!==7||!n.every(Number.isFinite)){
     level=goal=6;state=baseState();focus=null;return;
   }
@@ -129,7 +136,7 @@ function dismiss(){
 }
 function showHover(o){
   if(hover!==o){hover=o;dirty=true;canvas.classList.toggle('over',!!o)}
-  const t=$('#tooltip'),pt=hot.find(h=>h.o===o)?.p;
+  const t=$('#tooltip'),pt=hot.find(h=>h.o===o)?.p||(m31.active&&o&&m31.point?.o===o?m31.point.p:null);
   t.hidden=!pt||o===selected;
   if(t.hidden)return;
   t.innerHTML=o.name+'<span>'+o.kind+' · '+distance(o)+'</span>';
@@ -145,9 +152,10 @@ function showDetail(o){
   $('.close').onclick=dismiss;
   const fly=$('.fly');
   const inView=abs(goal-o.stage)<.01;
-  fly.innerHTML=icon('locate')+(scale&&inView||shell?'About the data':scale?'Explore '+o.name:focus===o?'Return to overview':'Fly closer');
+  fly.innerHTML=icon('locate')+(o===M31?'Enter Andromeda':scale&&inView||shell?'About the data':scale?'Explore '+o.name:focus===o?'Return to overview':'Fly closer');
   fly.onclick=()=>{
     if(shell||scale&&inView){openManual(true);return}
+    if(o===M31){approach(o,true);return}
     if(scale||focus===o){go(o.stage);return}
     approach(o,true);
   };
@@ -159,15 +167,28 @@ function travel(s,i,ms=720){
   anim={s,from:state,i,level,start,ms:still?0:ms};goal=i;dirty=true;
 }
 function approach(o,near){
+  if(m31.active)leaveM31();
   const i=o.stage;
   const dest={...state};
   dest.shift=mul(add(worldPosition(o),targetAt(scales[i]),-1),1/scales[i]);
+  if(o===M31&&near)Object.assign(dest,M31_POSE);
   dest.zoom=near?closeZoom(o):1.15;
   focus=near?o:null;
-  travel(dest,i,1120+abs(level-i)*185);if(near)dismiss();else showDetail(o);
+  travel(dest,i,1120+abs(level-i)*185);
+  if(o===M31&&near)anim.dock=true;
+  if(near)dismiss();else showDetail(o);
 }
 function selectObject(o,fromSearch=false){
   haltFlight();stopMove();stopTour();setSpin(false);closeSearch();closeOptions();showHover(null);
+  if(typeof o.source==='number'||o.planet!==undefined){
+    if(!m31.active){m31Frame(true);state={...baseState(),...M31_POSE};focus=null;m31SetRadius(M31_DISK)}
+    if(fromSearch){m31Go(o.source===M31_ANCHOR||o.source>=M31_W?460:2100,o.source);return}
+    m31Details(o);return;
+  }
+  if(m31.active){
+    if(o===M31){m31Go(M31_DISK,M31_ANCHOR,-1,M31_POSE);return}
+    m31Go(M31_OUT,m31.source,-1,null,()=>selectObject(o,fromSearch));return;
+  }
   if(stages.includes(o)||shells.includes(o)){
     if(fromSearch){go(o.stage);focus=null}
     showDetail(o);
@@ -175,6 +196,10 @@ function selectObject(o,fromSearch=false){
   else showDetail(o);
 }
 function go(i,automatic=false,reset=false){
+  if(m31.active){
+    if(reset){m31Go(M31_DISK,M31_ANCHOR,-1,M31_POSE);return}
+    m31Go(M31_OUT,m31.source,-1,null,()=>go(i,automatic));return;
+  }
   if(!automatic){stopTour();setSpin(false)}
   const retreat=focus&&i===focus.stage&&detailPower()>1;
   if(!retreat)focus=null;
@@ -185,7 +210,7 @@ function go(i,automatic=false,reset=false){
   const ms=automatic?(i===0?2850:i===1?8900:4650):680+steps*372;
   travel(dest,i,ms);anim.retreat=retreat;
 }
-function stopMove(){anim=null;goal=level;showHover(null);dirty=true}
+function stopMove(){m31.motion=null;anim=null;goal=level;showHover(null);dirty=true}
 function stopTour(){
   clearTimeout(tourTimer);touring=false;
   $('#tour').setAttribute('aria-pressed','false');$('#tour span').textContent='Start tour';$('#tour i').innerHTML=icon('play');
@@ -209,6 +234,7 @@ $('#back').onclick=()=>go(focus?.stage??active());
 $('#reset').onclick=()=>go(focus?.stage??active(),false,true);
 $('.brand').onclick=()=>go(6);
 $('#info').onclick=()=>{
+  if(m31.active){m31ShowInfo();return}
   if(focus){selectObject(focus);return}
   const stage=stages.find(s=>s.name===$('#current').textContent);
   if(stage)selectObject(stage);else openManual(true);
@@ -216,7 +242,7 @@ $('#info').onclick=()=>{
 function zoom(n){
   if(!n)return;
   if(cruise||pressedFlight||held.has('w')||held.has('s'))haltFlight();
-  if(anim||touring||spinning||selected)beginFlight();
+  if(anim||m31.motion||touring||spinning||selected)beginFlight();
   showHover(null);
   if(n*pendingZoom<0)pendingZoom=0;
   pendingZoom+=n;
@@ -259,6 +285,7 @@ function listMatches(){
     const str=simplify(v);return str===q?0:str.startsWith(q)?1:str.includes(q)?2:3;
   }));
   results=q?catalog.filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):['earth','sirius','scale-2','andromeda','virgo','gn-z11','cmb'].map(byId);
+  if(q)results=m31Search(q).concat(results);
   cursor=0;matches.hidden=false;search.setAttribute('aria-expanded','true');
   $('#caption').textContent=q?results.length+' result'+(results.length===1?'':'s'):'Popular destinations';
   $('#clear').hidden=!q;$('kbd').hidden=!!q;
@@ -292,6 +319,10 @@ search.onkeydown=e=>{
 $('#clear').onclick=()=>{search.value='';search.focus();listMatches()};
 $('#layers').onclick=()=>{options.hidden=!options.hidden;$('#layers').setAttribute('aria-expanded',!options.hidden)};
 Object.keys(flags).forEach(k=>$('#'+k).onchange=e=>{
+  if(k==='model'&&m31.active){
+    haltFlight();stopMove();dismiss();m31.planet=-1;
+    if(!e.target.checked&&fieldRadius()<m31Sys().span)m31SetRadius(m31Sys().span);
+  }
   flags[k]=e.target.checked;if(k==='stars')background();lastHud=-1;dirty=true;save();
 });
 function openManual(src){
@@ -361,7 +392,7 @@ function pick(x,y){
     const d=hypot(p.x-x,p.y-y);
     if(d<near&&d<max(mobile()?19:11,(p.size||0)+4)){hit=o;near=d}
   }
-  return hit;
+  return hit||(m31.active?m31Pick(x,y):null);
 }
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
@@ -410,7 +441,7 @@ window.addEventListener('keydown',e=>{
   if(k==='i'&&!e.repeat){setImmersive(!immersive);return}
   if(immersive&&k==='escape'){haltFlight();setImmersive(false);return}
   if(immersive&&k==='/')setImmersive(false);
-  if(k==='escape'){haltFlight();closeSearch();closeOptions();if(touring)stopMove();dismiss();stopTour();setSpin(false);return}
+  if(k==='escape'){haltFlight();closeSearch();closeOptions();if(touring||m31.motion||anim)stopMove();dismiss();stopTour();setSpin(false);return}
   if(k==='/'&&!e.repeat){e.preventDefault();search.focus();return}
   if(k==='?'||k==='h')openManual(false);
   if(k==='r')go(focus?.stage??active(),false,true);
@@ -446,7 +477,7 @@ function flyKeys(dt){
 let last=0,lastSave=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
-  if(anim){
+  if(m31.motion){m31Animate(now)}else if(anim){
     const f=anim.ms?smooth((now-anim.start)/anim.ms):1;
     const {from,s}=anim;
     const flight=focus&&s.zoom>1.2;
@@ -454,7 +485,7 @@ function tick(now){
     const lens=flight?f*f:anim.retreat?1-(1-f)**2:f;
     state={yaw:lerp(from.yaw,s.yaw,f),pitch:lerp(from.pitch,s.pitch,f),zoom:exp(lerp(Math.log(from.zoom),Math.log(s.zoom),lens)),shift:from.shift.map((v,i)=>lerp(v,s.shift[i],pan))};
     level=levelAt(exp(lerp(Math.log(scaleAt(anim.level)),Math.log(scaleAt(anim.i)),f)));
-    if(f>=1){if(anim.retreat)focus=null;state=s;level=goal;anim=null;save()}
+    if(f>=1){if(anim.retreat)focus=null;state=s;level=goal;if(anim.dock)dockM31();anim=null;save()}
     dirty=true;
   }else if(pendingZoom){
     const amount=abs(pendingZoom)<.001?pendingZoom:guidedStep(clamp(pendingZoom*(1-exp(-17*dt)),-.28,.28));

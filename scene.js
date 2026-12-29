@@ -206,7 +206,7 @@ function placeTags(i,c,ends,visible){
     const emphasis=rec.selected||o===hover;
     if(o.au===undefined){
       if(o===focus&&closeModel(o)&&detailPower()>2&&flags.model&&(gpu.volume||!['Galaxy','Early galaxy'].includes(o.kind)))continue;
-      const radius=({'galactic-center':52000,'scale-2':52000,andromeda:217800,triangulum:99000})[o.id];
+      const radius=({'galactic-center':52000,'scale-2':52000,andromeda:81500,triangulum:99000})[o.id];
       if(radius)p.size=clamp(p.k*radius/span*.26,5,55);
       if(o===focus&&detailPower()>1.7&&o.kind==='Star'){
         p.size=min(115,R*.43)*(fadeLog(detailPower(),1,7));
@@ -309,7 +309,7 @@ function paintGalaxies(c){
       if(mw>0)gpu.volume.paint(c,galacticCenter,52000,norm(galacticCenter),sky(192.86,27.13),
         mw*(.145+.855*fadeLog(span,2100,21000)),true);
       if(group>0||near){
-        gpu.volume.paint(c,worldPosition(byId('andromeda')),217800,[.3,1,.1],[.261,.878,-.397],max(group,near?1:0),false);
+        m31Disk(c,M31_CENTER,max(group,near?1:0));
         gpu.volume.paint(c,worldPosition(byId('triangulum')),99000,[.3,1,.1],[-.978,.107,.162],max(group,near?1:0),false);
       }
     }catch(err){console.warn('Volume lighting unavailable',err);gpu.volume=false}
@@ -326,6 +326,7 @@ function paintGalaxies(c){
 }
 function render(){
   dirty=false;gpu.begin(W,H,DPR);pen.clearRect(0,0,W,H);
+  if(m31.active){renderM31();return}
   const current=active(),visible=new Set(),c=getCam(),s=c.span,au=s/AU;
   const closeUp=focus&&detailPower()>1.3&&closeModel(focus)?fadeLog(detailPower(),1.3,closeZoom(focus)*.75):0;
   const exposure=clamp((R/310)**1.32,.39,2.4)*(1-.87*closeUp);
@@ -337,6 +338,11 @@ function render(){
   if(flags.stars&&gpu.gl){
     const skyCam={...c,eye:O};
     gpu.draw(starBackdrop(),skyCam,(.88-.54*fadeLog(s,120e6,5e9))*(.82+.2*fadeLog(s,15000,70000)));
+  }
+  if(focus===M31&&s<300000){
+    const diskCam={...c,aim:O,eye:add(c.eye,M31_CENTER,-1/s),
+      fromDisk:p=>c.projectWorld(add(M31_CENTER,p))};
+    for(const {layer,buf,gain} of m31Layers(diskCam))gpu.draw(buf,layer,gain);
   }
   if(flags.model){
     paintGalaxies(c);

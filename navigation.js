@@ -6,7 +6,7 @@ const cruiseSpeed=1.58; // natural log of radius per second
 const radiusNow=()=>fieldRadius();
 const rulerPosition=()=>levelAt(radiusNow());
 function closeZoom(o){
-  const zooms={andromeda:9.4,triangulum:19.2,lmc:26,smc:35,'galactic-center':3.6};
+  const zooms={andromeda:scales[3]/M31_DISK,triangulum:19.2,lmc:26,smc:35,'galactic-center':3.6};
   return zooms[o.id]||(o.stage===0?18:o.kind==='Star'?8:closeModel(o)?12:3.8);
 }
 // Close-up detail is a function of distance, never a second lens or a zoom stop.
@@ -14,7 +14,7 @@ const detailPower=()=>focus?scales[focus.stage]/radiusNow():1;
 function guideWeight(o,r){
   if(!o)return 0;
   const base=scales[o.stage],near=base/closeZoom(o);
-  const leaving=o.stage===0?1:fadeLog(r,near*.35,near*.97);
+  const leaving=o.stage===0||o===M31?1:fadeLog(r,near*.35,near*.97);
   return leaving*(1-fadeLog(r,base/1.15,base*1.65));
 }
 function guidePoint(r,o){
@@ -35,6 +35,9 @@ function advanceFlight(delta){
   const moved=Math.log(radius/c.span);
   if(abs(moved)<1e-12)return false;
   const aim=focus;
+  if(aim===M31&&delta<0&&radius<=M31_OUT){
+    dockM31();return m31Step(delta,false);
+  }
   // Express any existing pan in the current physical frame before changing
   // radius. An off-axis approach steers back toward the solar route gradually.
   const offset=add(mul(c.target,c.span),guidePoint(c.span,aim),-1);

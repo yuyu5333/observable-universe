@@ -79,6 +79,7 @@ function worldPosition(o){
 }
 const fieldRadius=()=>scaleAt(level)/state.zoom;
 function getCam(){
+  if(m31.active)return m31Camera();
   const s=scaleAt(level),span=s/state.zoom;
   const target=add(mul(targetAt(s),1/span),state.shift,state.zoom);
   const c=camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,target,-.12);

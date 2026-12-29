@@ -69,10 +69,10 @@ class DiskVolume {
         float trans=1.;
         for(int i=0;i<14;i++){
           float h=abs(pos.z);
-          vec4 g=texture2D(density,.5+pos.xy/2.24);
+          vec4 g=texture2D(density,.5+pos.xy/2.24,bar<0.?2.1:0.);
           float layer=exp(-h*29.);
           float dust=exp(-h*52.)*g.g*stepSize*62.;
-          vec3 p=pos*vec3(mix(1.,.65,bar),1.05,1.38);
+          vec3 p=pos*vec3(mix(1.,.65,max(bar,0.)),1.05,1.38);
           float r=length(p);
           float bulge=exp(-14.*r)*1.15+4.1*exp(-64.*length(pos));
           vec3 gas=g.r*vec3(.33,.64,1.1)+g.b*vec3(1.1,.23,.48);
@@ -126,7 +126,7 @@ class DiskVolume {
     if(this.textures.has(barred))return this.textures.get(barred);
     const tex=gl.createTexture(),size=1024;
     gl.bindTexture(gl.TEXTURE_2D,tex);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,preparedMaps.get(barred)||diskMap(size,barred?345:712,barred));
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,barred==='m31'?m31Surface():preparedMaps.get(barred)||diskMap(size,barred?345:712,barred));
     preparedMaps.delete(barred);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -153,7 +153,7 @@ class DiskVolume {
     gl.uniform3fv(u.origin,local(mul(add(mul(c.eye,c.span),world,-1),1/radius)));
     for(const n of ['right','up','back'])gl.uniform3fv(u[n],local(c[n]));
     gl.uniform2f(u.frame,W,H);gl.uniform2f(u.center,CX,CY);
-    gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.alpha,opacity*smooth((r-3)/8));gl.uniform1f(u.bar,barred?1:0);
+    gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.alpha,opacity*smooth((r-3)/8));gl.uniform1f(u.bar,barred==='m31'?-1:barred?1:0);
     gl.enable(gl.SCISSOR_TEST);gl.scissor(l*DPR,b*DPR,Math.ceil(w*DPR),Math.ceil(h*DPR));
     gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);
   }

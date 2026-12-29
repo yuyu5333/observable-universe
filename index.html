@@ -8,6 +8,7 @@
 <meta name="description" content="Explore the observable universe in 3D, from planetary orbits and nearby stars to the cosmic web.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="atlas.css">
+<link rel="stylesheet" href="m31.css">
 </head>
 <body>
 <main aria-label="Universe Atlas">
@@ -47,6 +48,12 @@
       <button id="about"><i data-icon="info"></i>About data and scale</button>
     </section>
   </header>
+  <button id="m31-open" class="glass"><i data-icon="orbit"></i>Explore Andromeda</button>
+  <button id="provenance" hidden title="Read the observation and model notes">
+    <b class="ev-obs">Observed</b><span id="obs-note"></span>
+    <b class="ev-inf">Inferred</b><span>Depth in the disk</span>
+    <b class="ev-sim">Simulated</b><span id="sim-note"></span>
+  </button>
   <aside id="detail" class="panel" hidden aria-live="polite"></aside>
   <div class="tools">
     <div class="glass column">
@@ -66,6 +73,7 @@
       <button id="inward" title="Fly toward the Sun · Hold W" aria-pressed="false"><i data-icon="inward"></i><span>Fly in</span></button>
       <button id="outward" title="Fly toward the horizon · Hold S" aria-pressed="false"><i data-icon="outward"></i><span>Fly out</span></button>
     </div>
+    <button id="m31-next" class="glass">Enter star field</button>
     <button id="back" class="glass" hidden>Back to overview</button>
     <button id="tour" class="glass" aria-pressed="false"><i data-icon="play"></i><span>Start tour</span></button>
   </div>
@@ -76,6 +84,16 @@
       <div id="stops"></div>
     </div>
   </nav>
+  <div id="route" role="navigation" aria-label="Andromeda flight" hidden>
+    <div id="route-track">
+      <button id="route-group">Local Group</button>
+      <button id="route-disk" data-step="0">Andromeda</button>
+      <button id="route-field" data-step="1">Star field</button>
+      <button id="route-star" data-step="2">Star</button>
+      <button id="route-system" data-step="3">Planetary system</button>
+      <div id="route-cursor"></div>
+    </div>
+  </div>
   <button id="reveal" class="glass" hidden aria-label="Show interface" title="Show interface (I)"><i data-icon="eye"></i></button>
   <div id="status" role="status" hidden></div>
 </main>
@@ -83,6 +101,7 @@
   <div class="modal-head"><h2>Explore the Universe Atlas</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
   <article id="controlsPane">
+    <p>Choose <b>Explore Andromeda</b>, then <b>Fly in</b> to travel through a Hubble field to a simulated planetary system. Pick a different source to redirect the flight. Select a planet to inspect it. Fly out to return to the Local Group.</p>
     <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
     <dl class="keys">
       <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
@@ -96,6 +115,13 @@
     <p>The URL saves your view. Copy it to reopen the same view on any device that can access the atlas.</p>
   </article>
   <article id="sourcesPane" hidden>
+    <h3>Andromeda · M31</h3>
+    <p><b class="ev-obs">Observed</b> · 120,708 selected <a href="https://doi.org/10.26093/cds/vizier.51520062">LGGS sources</a> provide sky positions, V magnitudes and B−V colors. Only 641 have confirmed M31 membership in this subset. The initial target, LGGS J004633.50+421109.4, is classified as M1.5 I. Reported magnitudes are survey measurements, which can differ between epochs.</p>
+    <p>The deep field covers a 120″ radius around AP 1184. It contains 76,600 <a href="https://archive.stsci.edu/hlsp/phat">Hubble PHAT</a> detections with reliable F475W and F814W photometry from <a href="https://doi.org/10.26093/cds/vizier.22150009">Williams et al. (2014)</a>. PHAT numbers are local to this extract. The two catalogs overlap. Some entries may be foreground stars or blends. Their location in this field does not prove membership in the cluster or galaxy.</p>
+    <p>The 3.4 μm infrared brightness map uses WISE W1 data from <a href="https://doi.org/10.3847/1538-4365/ab3925">Leroy et al. (2019)</a> and <a href="https://doi.org/10.26131/IRSA6">z0MGS DR1</a> at NASA/IPAC IRSA. The display compresses brightness and assigns colors. Foreground sources and saturation may remain.</p>
+    <p><b class="ev-inf">Inferred</b> · Sightlines intersect a disk centered about 2.5 million light-years away. We assume <a href="https://www.aanda.org/articles/aa/pdf/2018/03/aa30597-17.pdf#page=7">a 77° inclination and 38° position angle</a>, with the northwest side nearer. Stellar distances, separations and colors in this view are estimates.</p>
+    <p><b class="ev-sim">Simulated</b> · The thickness along each sightline, diffuse lighting, stellar surfaces, planets, rings and orbits are illustrative. All displayed M31 planets are fictional. The surveys provide no evidence for these systems. Body sizes are enlarged. Turn off Simulated structures to flatten the disk and hide the hypothetical systems. Turn off Background stars to remove decorative stars.</p>
+    <h3>The wider atlas</h3>
     <p>The map places the observer near the Solar System. The sphere in the overview marks the extent of today’s observable universe. Points outside it are decorative. Turn off “Simulated structures” to hide the modeled cosmic web, galactic disks and simulated belts and clouds.</p>
     <h3>Observable extent</h3>
     <p>In a spatially flat model, the particle horizon has a present-day comoving radius of about 46.1 billion light-years. The surface of last scattering lies about 45.2 billion light-years away in the same coordinates. The universe is about 13.8 billion years old. These distances are so large because space expanded as the light traveled to us. The sphere marks a limit on what we can observe. The universe may extend beyond it. <a href="https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15">MIT distance calculations</a> · <a href="https://www.nasa.gov/science-research/astrophysics/how-big-is-space-we-asked-a-nasa-expert-episode-61/">NASA on cosmic scales</a></p>
@@ -109,6 +135,9 @@
 </dialog>
 <script src="catalog/stars/star-data.js"></script>
 <script src="catalog/galaxy-data.js"></script>
+<script src="catalog/m31-wide/m31-wide.js"></script>
+<script src="catalog/m31-hst/phat.js"></script>
+<script src="catalog/m31-surface/m31-flux.js"></script>
 <script src="landmarks.js"></script>
 <script src="engine.js"></script>
 <script src="web-field.js"></script>
@@ -120,6 +149,10 @@
 <script src="atlas.js"></script>
 <script src="navigation.js"></script>
 <script src="scene.js"></script>
+<script src="exoworlds.js"></script>
+<script src="m31.js"></script>
+<script src="m31-view.js"></script>
+<script src="m31-ui.js"></script>
 <script src="controls.js"></script>
 </body>
 </html>

@@ -75,6 +75,7 @@ function getBuffer(i){
 
     for(const o of objects.filter(x=>x.ly>100000&&x.ly<4.6e6&&x.kind==='Galaxy')){
       const major=['andromeda','triangulum','lmc','smc'].indexOf(o.id);
+      if(major===0)continue; // M31 has its own photometric map.
       b.disc(position(o,3),[.121,.055,.027,.019][major]||.012,[.3,1,.1],major===0?[.261,.878,-.397]:[-.978,.107,.162],major===0?32500:major===1?9000:major>1?1450:170,major===0||major===1);
     }
   }

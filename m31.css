@@ -1,0 +1,54 @@
+#m31-open,#provenance{position:absolute;top:calc(clamp(19px,3.4vh,42px) + 65px);left:var(--pad);z-index:3}
+#m31-open{padding:6px 11px;font-size:13px;color:var(--a);gap:8px}
+#m31-open i svg{width:16px}
+main:has(#detail:not([hidden])) :is(#provenance,#m31-open),main.immersive :is(#provenance,#m31-open,#route),main.in-m31 :is(#m31-open,#tour,#back,#guide),main:not(.in-m31) #m31-next{display:none}
+#provenance{display:grid;grid-template-columns:auto auto;gap:4px 11px;text-align:left;justify-items:start;font-size:12px;color:#c1d0e4;text-shadow:0 1px 5px #000,0 0 10px #04070f}
+#provenance b{font-weight:500}
+#provenance b:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor;margin:0 8px 2px 0}
+.ev-obs{color:var(--a)}.ev-inf{color:#b2c9ff}.ev-sim{color:#ffc688}
+#provenance:hover span{color:#fff}
+#m31-next{font-size:14px;padding:0 15px;height:44px;color:var(--a)}
+#route{position:absolute;z-index:3;bottom:env(safe-area-inset-bottom);height:var(--foot);left:var(--pad);right:var(--pad);border-top:1px solid #9bb8e129;display:flex;align-items:center;padding:0 clamp(53px,6vw,120px)}
+#route-track{position:relative;display:flex;width:100%;height:54px;justify-content:space-between}
+#route-track:before{position:absolute;left:0;right:0;content:"";top:13px;height:1px;background:#465970}
+#route-track button{width:24%;position:absolute;transform:translateX(-50%);height:100%;white-space:nowrap;color:#acbdd4;font-size:14px;padding-top:23px}
+#route-group{left:0}#route-disk{left:25%}#route-field{left:50%}#route-star{left:75%}#route-system{left:100%}
+#route-track button:before,#route-cursor{position:absolute;content:"";width:9px;height:9px;top:9px;border-radius:50%;background:#8191ab;box-shadow:0 0 0 5px #060b14}
+#route-track button[aria-current=true],#route-track button:hover{color:var(--a)}
+#route-cursor{transform:translateX(-50%);pointer-events:none;background:var(--a);box-shadow:0 0 12px #58f4de88;outline:1px solid #84ebdcad;outline-offset:5px}
+.in-m31 #detail h2{font-size:19px;overflow-wrap:anywhere}
+.in-m31 #detail .measure{margin-top:10px;padding-top:10px}
+.in-m31 #detail p{font-size:14px}
+.in-m31 #detail .measure b{overflow-wrap:anywhere}
+.in-m31 #metric span{font-size:13px}
+@media(max-width:920px){
+ #route-track button{font-size:13px}
+ #route{padding:0 55px}
+ .in-m31 #metric span{display:none}
+}
+@media(max-width:680px){
+ #m31-next{font-size:12px;padding:0 10px;height:34px}
+ #route{padding:0 34px}
+ #route-track button{white-space:normal;text-align:center;font-size:12px;line-height:1.15}
+ #route-track button{width:24%}
+ #provenance{font-size:11px;gap:1px 7px}
+}
+@media(max-width:570px){
+ #m31-open,#provenance{top:119px}
+ .in-m31 #detail{max-height:56dvh}
+ #route{padding:0 26px}
+ #route-track button{font-size:11px}
+ #route-track button:before{width:7px;height:7px;top:10px}
+}
+@media(max-height:540px){
+ #m31-open,#provenance{top:64px}
+ #provenance{font-size:10px}
+ #m31-next{height:32px;font-size:12px}
+}
+
+.survey-link{display:inline-block;margin-top:10px;font-size:13px}
+.in-m31:has(#detail:not([hidden])) .readout{visibility:hidden}
+@media(min-width:661px) and (max-width:860px){
+ .in-m31 .readout h1{font-size:24px}
+ .in-m31 #m31-next{font-size:13px;padding:0 10px}
+}
