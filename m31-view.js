@@ -2,6 +2,7 @@
 // Use a larger coordinate unit for distant stars as we approach the host.
 // This keeps parallax while allowing parts of the field to stay in view.
 function m31Layers(c){
+  if(!M31_COUNT)return [];
   const {wide,hst,far}=m31Stars(),s=c.span,unit=max(68,s),eye=mul(add(c.aim,c.eye,s),1/unit);
   const layer={...c,eye,ratio:1/unit,project:p=>{
     const q=c.fromDisk(p);q.z*=s/unit;return q;
@@ -13,21 +14,23 @@ function m31Layers(c){
   const h=clamp(.28*(680/s)**1.38,.0001,1.22)*exposure*brightness;
   return [{layer,buf:far,first:0,gain:w*distant*(flags.model?1:5)},{layer,buf:wide,first:0,gain:w*(1-distant)},{layer,buf:hst,first:M31_W,gain:h}];
 }
-function m31Disk(c,center,alpha=1,band=0){
+function m31Disk(c,center,alpha=1,band=0,scale=1){
+  if(!M31_COUNT)return;
   const gain=alpha*fadeLog(c.span,440,9600);
   if((!flags.model&&!band)||gain<.002)return;
-  if(gpu.gl&&gpu.volume!==false){
+  if(m31.infrared&&gpu.volume!==false){
     try{
-      gpu.volume??=new DiskVolume(gpu.gl);
+      gpu.volume??=createDiskRenderer();
       const sole=band?fadeLog(c.span,5900,8800):0;
-      if(sole>0)gpu.volume.paint(c,center,81500,M31_MAJOR,M31_NORMAL,gain*sole,'infrared',band);
-      if(flags.model&&sole<1)gpu.volume.paint(c,center,81500,M31_MAJOR,M31_NORMAL,gain*(1-sole),'m31');
+      const radius=localRadii.andromeda*scale;
+      if(sole>0)gpu.volume.paint(c,center,radius,M31_MAJOR,M31_NORMAL,gain*sole,'infrared',band);
+      if(flags.model&&sole<1)gpu.volume.paint(c,center,radius,M31_MAJOR,M31_NORMAL,gain*(1-sole),'m31');
       return;
     }catch(err){gpu.volume=false;console.warn('Disk lighting unavailable',err)}
   }
   const p=c.projectWorld(center);
   if(p.z>.1){
-    const size=min(W,p.k*65000/c.span);
+    const size=min(W,p.k*65000*scale/c.span);
     glow(pen,p.x,p.y,size,'110,158,240',.36*gain);
     glow(pen,p.x,p.y,size*.38,'255,185,115',.63*gain);
   }
@@ -79,8 +82,11 @@ function m31Labels(records){
     for(const off of [0,23,-23,38,-38]){
       for(const side of (p.x<CX-5?[-1,1]:[1,-1])){
         const x=p.x+side*(gap+abs(off)*.55)-(side<0?w:0),y=p.y+off;
-        if(x<11||x+w>W-14||y<(mobile()?146:84)||y>H-(mobile()?224:150))continue;
-        if(x<260&&y<(mobile()?194:166)||x+w>W-90&&abs(y-H*.46)<119)continue;
+        const portrait=mobile()&&H>540;
+        const bottom=H<=540?(journey.active?154:118):portrait?250:journey.active?190:150;
+        if(x<11||x+w>W-14||y<(portrait?132:72)||y>H-bottom)continue;
+        if(!journey.active&&x<(portrait?248:276)&&y<(H<=540?165:portrait&&H<790?176:218))continue;
+        if(!journey.active&&!portrait&&x+w>W-90&&abs(y-H*.46)<119)continue;
         if(used.some(r=>abs(y-r.y)<25&&x<r.x+r.w+9&&x+w>r.x-9))continue;
         if(records.some(r=>r.o!==o&&abs(r.p.y-y)<(r.p.size||4)+8&&r.p.x>x-10&&r.p.x<x+w+10))continue;
         spot={x,y,w,side};break;
@@ -130,7 +136,7 @@ function m31FieldStars(c,records){
     records.push({o:host,p,main:true,label:s>7000&&chosen===M31_ANCHOR?'Hubble field':m31Short(chosen)});
   }
   // Guideposts are real survey entries and stay attached to their sky rays.
-  if(m31.band||s>14000||s<3||immersive||!flags.names)return;
+  if(m31.band||s>14000||s<3||immersive||!flags.names||journey.active&&!journey.paused)return;
   const guides=[];
   const consider=(i,pos)=>{
     if(i===chosen)return;
@@ -203,7 +209,7 @@ function m31Planets(c,records){
 }
 function renderM31(){
   const c=m31Camera(),s=c.span;
-  if(!gpu.gl||gpu.volume===false)m31.band=0;
+  if(!m31.infrared||gpu.volume===false)m31.band=0;
   const overlay=m31.band?1-fadeLog(s,5900,8800):1;
   if(flags.stars&&gpu.gl)gpu.draw(starBackdrop(),{...c,eye:O},.65*overlay);
   const disk={...c,eye:add(c.eye,c.aim,1/s),projectWorld:c.fromDisk};
@@ -215,7 +221,7 @@ function renderM31(){
   m31FieldStars(c,records);m31Planets(c,records);
   m31Labels(records);pen.restore();
   if(hover)showHover(hot.some(h=>h.o===hover)||m31.point?.o===hover?hover:null);
-  m31Hud(c);
+  if(!journey.active)m31Hud(c);
 }
 
 // Reproject the aligned WISE W1 and W3 TAN grids onto the tilted plane. The existing volume
@@ -225,7 +231,7 @@ function renderM31(){
 let m31Texture,m31Infrared;
 function m31Surface(){
   if(m31Texture)return m31Texture;
-  const f=window.M31_FLUX,n=1024,side=81500*2.24,step=side/n;
+  const f=window.M31_FLUX,n=1024,side=localRadii.andromeda*2.24,step=side/n;
   const bytes=new Uint8Array(n*n*4),blue=new Float32Array(n*n);
   // Temper isolated foreground peaks before stretching the sky projection
   // into a disk. The original flux arrays are never modified.

@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  step:'<path d="M5 5v14l10-7Z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.3"/>',
   inward:'<path d="m5 15 7-7 7 7M5 9l7-7 7 7"/>',
   outward:'<path d="m5 9 7 7 7-7M5 15l7 7 7-7"/>',
   eye:'<path d="M2 12S5.5 5 12 5s10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
@@ -82,7 +83,7 @@ function getCam(){
   if(m31.active)return m31Camera();
   const s=scaleAt(level),span=s/state.zoom;
   const target=add(mul(targetAt(s),1/span),state.shift,state.zoom);
-  const c=camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,target,-.12);
+  const c=atlasCamera(target);
   c.span=span;
   c.projectWorld=p=>c.project(mul(p,1/span));
   return c;
@@ -106,11 +107,12 @@ const pretty=ly=>{
   return (ly/m).toLocaleString('en-US',{maximumSignificantDigits:4})+u+' ly';
 };
 const distance=o=>o.metric||('au' in o?o.au+' AU':pretty(o.ly));
-let W,H,DPR,R,CX,CY,dirty=true,level=6,goal=6,focus=null,selected=null,hover=null,hot=[],anim=null;
-let state={yaw:0,pitch:0,shift:[0,0,0],zoom:1}, spinning=false,touring=false,immersive=false;
+let W,H,DPR,R,CX,CY,dirty=true,level=2,goal=2,focus=null,selected=null,hover=null,hot=[],anim=null;
+let state={yaw:0,pitch:0,orbit:0,shift:[0,0,0],zoom:1}, spinning=false,homeMotion=false,touring=false,immersive=false;
 const flags={model:true,names:true,grid:true,stars:true};
 const mobile=()=>W<=570;
 const active=()=>clamp(round(level),0,6);
 const compact=()=>W<=760;
-const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
+let still=motionQuery.matches;
 const canvas=$('#scene'), pen=canvas.getContext('2d'), gpu=new ParticleRenderer($('#points'));

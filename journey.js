@@ -1,0 +1,242 @@
+'use strict';
+// Display a small false-color crop of the two WISE images in their observed
+// sky projection. This preview uses the same arrays as the full disk.
+function flightPreview(){
+  const el=$('#m31-preview'),ctx=el.getContext('2d');
+  if(!ctx)return;
+  const w=el.width,h=el.height,f=window.M31_FLUX,d=window.M31_DUST;
+  const frame=ctx.createImageData(w,h),out=frame.data;
+  const angle=-(90-38+27)*RAD,co=cos(angle),si=sin(angle);
+  for(let y=0,k=0;y<h;y++)for(let x=0;x<w;x++,k+=4){
+    const u=(x+.5-w/2)*3.7,v=(y+.5-h/2)*3.7;
+    const col=round(f.x0+u*co-v*si),row=round(f.y0+u*si+v*co);
+    if(col<1||row<1||col>=f.width-1||row>=f.height-1)continue;
+    const j=row*f.width+col;
+    const flux=map=>max(0,(4*map[j]+map[j-1]+map[j+1]+map[j-f.width]+map[j+f.width])/8);
+    const a=Math.asinh(max(0,flux(f.data)-.025)*6)*.245;
+    const b=Math.asinh(max(0,flux(d.data)-.06)*3.7)*.39;
+    const edge=1-smooth((hypot(2*x/w-1,2*y/h-1)-.61)/.38);
+    out[k]=255*(.56*a+.68*b+.54*a*a);
+    out[k+1]=255*(.86*a+.33*b+.12*a*a);
+    out[k+2]=255*(1.17*a+.56*b);
+    out[k+3]=255*edge*clamp(2.9*(a+b));
+  }
+  ctx.putImageData(frame,0,0);
+}
+
+const journey={active:false,paused:false};
+const clockText=t=>floor(t/60)+':'+String(floor(t%60)).padStart(2,'0');
+const flightTime=r=>r>1.6e9?9.1:r<5000?7:r>8e6?5:4;
+function journeyLength(r){
+  if(journey.active)return;
+  const text=round(flightTime(r)+(flags.model?30.9:16.1))+'s';
+  if($('#journey-length').textContent!==text)$('#journey-length').textContent=text;
+}
+function journeyPath(r){
+  const stops=[],sys=m31System(M31_ANCHOR);
+  const addStop=(key,t,radius,hold,kind,title,kicker,note)=>{
+    stops.push({key,t,r:radius,hold,kind,title,kicker,note});
+  };
+  const t=flightTime(r);
+  if(r>1.6e9){
+    addStop('start',0,r,0,'sim','The distant universe',flags.model?'Illustrated structure':'Distant landmarks',
+      'We are heading for Andromeda, a neighbor of the Milky Way.');
+    addStop('web',4.6,530e6,0,'inf','The cosmic web','2MRS · Inferred distances',
+      'Galaxy redshifts help reveal the filaments and voids of the nearby universe.');
+  }else{
+    const fromGalaxy=r>12400&&r<220000&&!focus;
+    addStop('start',0,r,0,fromGalaxy&&flags.model?'sim':'obs',
+      fromGalaxy?'Milky Way':$('#current').textContent||'Our neighborhood',
+      fromGalaxy&&flags.model?'Our galaxy · Illustration':'Flight to Andromeda',
+      'Follow a red supergiant in Andromeda, about 2.5 million light-years from Earth.');
+  }
+  addStop('group',t,scales[3],1.1,'inf','Local Group','Estimated distances',
+    'About 2.5 million light-years separate the Milky Way and Andromeda.'+(flags.model?' Galaxy sizes are enlarged.':''));
+  addStop('disk',t+4.1,M31_DISK,1.7,'inf','Andromeda','M31 · Inferred depth',
+    flags.model&&m31.infrared&&gpu.volume!==false?
+    'Two WISE infrared bands reveal the disk. Its tilt helps us estimate stellar depths.':
+    'The stars follow measured sky positions. Their depths come from a tilted disk model.');
+  addStop('field',t+10.4,460,1.6,'obs','Hubble star field','PHAT · Observed positions',
+    'Hubble measured 76,600 sources in this patch of sky. Their depths are estimated.');
+  addStop('source',t+15.2,7,.9,'obs','Red supergiant','LGGS · Observed',
+    'LGGS J004633.50+421109.4 is a confirmed member of Andromeda.');
+  if(flags.model){
+    addStop('star',t+21.5,sys.span*.037,1,'sim','Stellar surface','Simulation',
+      'The survey measured the star’s position and brightness. Its glowing surface is imagined.');
+    addStop('system',t+25,sys.span,1.6,'sim','Planetary system','Simulated orbits',
+      'Six fictional worlds orbit the supergiant. Their sizes are exaggerated for visibility.');
+    addStop('ring',t+30,sys.span*.012,.9,'sim','Ringed giant','Simulated planet',
+      'This planet and its rings are fictional. Drag to look around or return to the system.');
+  }
+  return stops;
+}
+
+// Interpolate log radius with a continuous velocity. A chapter with a hold
+// comes to rest. At fly-through points use a monotone harmonic mean.
+function journeyRadius(stops,time){
+  let i=0;
+  while(i+1<stops.length&&time>=stops[i+1].t)i++;
+  const a=stops[i],b=stops[i+1];
+  if(!b||time<=a.t+a.hold)return a.r;
+  const rate=j=>Math.log(stops[j+1].r/stops[j].r)/(stops[j+1].t-stops[j].t-stops[j].hold);
+  const tangent=j=>{
+    if(j===0||j===stops.length-1||stops[j].hold)return 0;
+    const p=rate(j-1),q=rate(j);
+    return p*q>0?2*p*q/(p+q):0;
+  };
+  const dt=b.t-a.t-a.hold,x=(time-a.t-a.hold)/dt;
+  const slope=dt*x*(1-x)*((1-x)*tangent(i)-x*tangent(i+1));
+  return a.r*exp(smooth(x)*Math.log(b.r/a.r)+slope);
+}
+function journeyOrigin(c){
+  return {r:c.span,yaw:state.yaw,pitch:state.pitch,orbit:state.orbit,offset:add(c.target,targetAt(c.span),-1/c.span)};
+}
+function m31ApproachPoint(r){
+  const weight=1-fadeLog(r,510000,scales[3]);
+  return add(mul(targetAt(r),1-weight),M31_CENTER,weight);
+}
+function journeyPose(time,path=journey){
+  const {stops,from,group,disk,system,ring,express}=path;
+  const r=journeyRadius(stops,time);
+  const approach=express||time>=group.t;
+  const first=express?0:approach?group.t+group.hold:0;
+  const last=express?disk.t:approach?disk.t+1:group.t;
+  const turn=smooth((time-first)/(last-first));
+  const fromPose=express||!approach?from:groupPose;
+  const toPose=approach?M31_POSE:groupPose;
+  const wind=express?0:smooth((time-group.t)/12),arrival=express?0:smooth((time-disk.t-6)/12);
+  const pass=system?smooth((time-system.t-1.1)/5):0;
+  for(const key of ['yaw','pitch','orbit']){
+    const yaw=key==='yaw';
+    const steer=key!=='orbit'&&!express&&approach;
+    const angle=toPose[key]-fromPose[key]-(steer?(yaw?.24:.08):0);
+    const drift=steer?(yaw?.42:.17)*wind-(yaw?.18:.09)*arrival+(yaw?.24:.15)*pass:0;
+    state[key]=shortAngle(fromPose[key]+shortAngle(angle)*turn+drift);
+  }
+  // The reference frame changes only after the focus is exactly on M31.
+  // This makes forward motion and arbitrary backward seeks identical.
+  const inbound=time>group.t;
+  const inDisk=inbound&&r<=M31_OUT;
+  if(m31.active!==inDisk)m31Frame(inDisk);
+  if(inDisk){
+    focus=null;m31.source=M31_ANCHOR;
+    m31.planet=system&&time>=system.t+system.hold?ring:-1;
+    state.shift=[0,0,0];m31SetRadius(r);
+  }else{
+    focus=inbound&&r<1.75e6?M31:null;
+    const aim=inbound?m31ApproachPoint(r):targetAt(r);
+    const drift=1-smooth(time/group.t);
+    setWorldTarget(r,add(aim,from.offset,drift*min(r,from.r)));
+  }
+  return r;
+}
+// The shortcut traverses the same arc without the chapter holds. Widen
+// the view to include both galaxies before steering toward the M31 disk.
+function quickAndromeda(){
+  if(waitForM31(quickAndromeda))return;
+  const from=journeyOrigin(getCam());
+  const away=abs(Math.log(scales[3]/from.r));
+  const approach=Math.log(scales[3]/M31_DISK);
+  const group={r:scales[3],t:clamp(away/(away+approach),.18,.72),hold:0};
+  const disk={r:M31_DISK,t:1,hold:0};
+  const stops=[{r:from.r,t:0,hold:0},group,disk];
+  const ms=still?0:clamp(1400+285*min(away,8),1680,3650);
+  haltFlight();stopTour();setSpin(false);dismiss();
+  anim={express:true,from,stops,group,disk,start:performance.now(),ms};
+  focus=null;dirty=true;
+}
+function quickAndromedaFrame(now){
+  const t=anim.ms?clamp((now-anim.start)/anim.ms):1;
+  journeyPose(t,anim);
+  if(t===1){anim=null;goal=level;save()}
+}
+function paintJourney(time){
+  const {stops,duration,marks}=journey;
+  const r=journeyPose(time);
+  let step=0;
+  for(let i=1;i<stops.length;i++){
+    const a=stops[i-1],b=stops[i];
+    const fraction=b.key==='star'?.23:b.key==='disk'?.62:.54;
+    if(time<lerp(a.t+a.hold,b.t,fraction))break;
+    step=i;
+  }
+  const chapter=stops[step];
+  if(journey.chapter!==chapter){
+    journey.chapter=chapter;
+    $('#journey-title').textContent=chapter.title;
+    $('#journey-kicker').textContent=chapter.kicker;
+    $('#journey-kicker').setAttribute('data-kind',chapter.kind);
+    $('#journey-note').textContent=chapter.note;
+  }
+  journey.time=time;
+  const radius='View radius ≈ '+formatRadius(r),clock=clockText(time)+' / '+clockText(duration);
+  if($('#journey-radius').textContent!==radius)$('#journey-radius').textContent=radius;
+  $('#journey-seek').value=time;
+  $('#journey-track').style.setProperty('--progress',100*time/duration+'%');
+  if($('#journey-time').textContent!==clock){
+    $('#journey-time').textContent=clock;
+    $('#journey-seek').setAttribute('aria-valuetext',chapter.title+' · '+clock);
+  }
+  $('#journey-prev').disabled=time<.1;
+  $('#journey-next').disabled=time>=stops.at(-1).t-.01;
+  marks.forEach((mark,i)=>mark.classList.toggle('passed',time>=stops[i].t));
+  if(abs(time-journey.savedAt)>1||journey.paused){journey.savedAt=time;save()}
+}
+function startJourney(){
+  if(m31.active||journey.active)return;
+  if(waitForM31(startJourney))return;
+  const c=getCam(),r=c.span;
+  const from=journeyOrigin(c);
+  const stops=journeyPath(r),byKey=key=>stops.find(stop=>stop.key===key);
+  haltFlight();stopTour();stopMove();setSpin(false);dismiss();closeSearch();closeOptions();
+  const duration=round(stops.at(-1).t+stops.at(-1).hold);
+  const marks=stops.map(({t})=>{
+    const span=document.createElement('span');span.style.left=100*t/duration+'%';return span;
+  });
+  Object.assign(journey,{active:true,from,stops,duration,marks,chapter:null,savedAt:0,
+    group:byKey('group'),disk:byKey('disk'),system:byKey('system'),
+    ring:m31System(M31_ANCHOR).worlds.find(w=>w.type==='ringed').k});
+  $('#journey-marks').replaceChildren(...marks);
+  $('#journey-seek').max=duration;
+  $('#journey').hidden=false;$('main').classList.add('guided');
+  pauseJourney(still);paintJourney(0);
+  if(still)statusMsg('Reduced motion · Use Next chapter to advance');
+  $('#journey-toggle').focus({preventScroll:true});
+}
+function pauseJourney(paused){
+  journey.paused=paused;dirty=true;
+  const btn=$('#journey-toggle');
+  btn.title=paused?'Resume flight':'Pause flight';
+  btn.setAttribute('aria-label',btn.title);
+  btn.querySelector('i').innerHTML=icon(paused?'play':'pause');
+  if(paused)save();
+}
+function toggleJourney(){
+  if(journey.paused&&journey.time>=journey.duration)paintJourney(0);
+  pauseJourney(!journey.paused);
+}
+function endJourney(){
+  if(!journey.active)return;
+  journey.active=false;
+  $('#journey').hidden=true;$('main').classList.remove('guided');
+  lastHud=-1;dirty=true;
+  if(m31.active)m31Hud(m31Camera());else updateHud(active());
+  save();
+}
+function advanceJourney(dt){
+  if(journey.paused||document.hidden)return;
+  const next=min(journey.duration,journey.time+dt);
+  paintJourney(next);
+  if(next===journey.duration)endJourney();
+}
+function seekChapter(direction){
+  const {stops,time}=journey;
+  const stop=direction>0?stops.find(s=>s.t>time+.04):stops.slice().reverse().find(s=>s.t<time-.04);
+  if(stop){pauseJourney(true);paintJourney(stop.t)}
+}
+$('#journey-start').onclick=startJourney;
+$('#journey-toggle').onclick=toggleJourney;
+$('#journey-exit').onclick=()=>{endJourney();canvas.focus({preventScroll:true})};
+$('#journey-prev').onclick=()=>seekChapter(-1);
+$('#journey-next').onclick=()=>seekChapter(1);
+$('#journey-seek').oninput=e=>{pauseJourney(true);paintJourney(clamp(Number(e.target.value),0,journey.duration))};

@@ -16,11 +16,13 @@ function rng(seed) {
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
 }
 
-function camera(cx,cy,radius,yaw,pitch,dist,target,roll=0) {
+function camera(cx,cy,radius,yaw,pitch,dist,target,roll=0,orient=null) {
   const focal = radius*sqrt(3.2*3.2-1);
-  const back=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
+  let back=[sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)];
   const side=[cos(yaw),0,-sin(yaw)],up0=cross(back,side);
-  const right=add(mul(side,cos(roll)),up0,sin(roll)), up=cross(back,right);
+  let right=add(mul(side,cos(roll)),up0,sin(roll));
+  if(orient){back=orient(back);right=orient(right)}
+  const up=cross(back,right);
   const eye=add(target,back,dist);
   const project = p=>{
     const diff=add(p,eye,-1), z=-dot(diff,back), k=focal/max(.001,z);
@@ -119,15 +121,30 @@ class ParticleRenderer {
   software(data,c,opacity){
     const ctx=this.ctx;
     ctx.save();ctx.globalCompositeOperation='lighter';
-    const stride=8*max(1,Math.ceil(data.length/600000));
+    // Reuse the shader's linear camera transform. Avoid making an array,
+    // a projected point and a CSS color string per star on every frame.
+    const {eye,right,up,back,focal}=c,unit=c.ratio||1;
+    const palette=this.palette??=new Map();
+    const stride=8*max(1,Math.ceil(data.length/(8*81920)));
     for(let i=0;i<data.length;i+=stride){
-      const p=c.project([data[i],data[i+1],data[i+2]]);
-      if(p.z<.035||p.z>=15||p.x<0||p.y<0||p.x>this.w||p.y>this.h)continue;
-      const s=clamp(data[i+7]*.37*sqrt(3/p.z),.7,6);
-      ctx.fillStyle='rgb('+[3,4,5].map(j=>round(data[i+j]*255)).join(',')+')';
-      const inner=c.innerFade?smooth((hypot(data[i],data[i+1],data[i+2])*c.ratio-.008)/.122):1;
-      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8*inner*smooth((15-p.z)/10)*clamp(3/p.z,.14,1.7));
-      ctx.fillRect(p.x-s/2,p.y-s/2,s,s);
+      const a=data[i]*unit-eye[0],b=data[i+1]*unit-eye[1],d=data[i+2]*unit-eye[2];
+      const z=-(a*back[0]+b*back[1]+d*back[2]);
+      if(z<.035||z>=15)continue;
+      const x=c.cx+(a*right[0]+b*right[1]+d*right[2])*focal/z;
+      const y=c.cy-(a*up[0]+b*up[1]+d*up[2])*focal/z;
+      if(x<0||y<0||x>this.w||y>this.h)continue;
+      const s=clamp(data[i+7]*.37*sqrt(3/z),.7,6);
+      const r=round(clamp(data[i+3])*255),g=round(clamp(data[i+4])*255),blue=round(clamp(data[i+5])*255);
+      const color=(r<<16)|(g<<8)|blue;
+      let css=palette.get(color);
+      if(!css){
+        css='rgb('+r+','+g+','+blue+')';
+        if(palette.size<8192)palette.set(color,css);
+      }
+      ctx.fillStyle=css;
+      const inner=c.innerFade?smooth((hypot(data[i],data[i+1],data[i+2])*unit-.008)/.122):1;
+      ctx.globalAlpha=clamp(data[i+6]*opacity*stride/8*inner*smooth((15-z)/10)*clamp(3/z,.14,1.7));
+      ctx.fillRect(x-s/2,y-s/2,s,s);
     }
     ctx.restore();
   }

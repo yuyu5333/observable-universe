@@ -3,10 +3,31 @@
 // a bookmark index. Never discard motion at a bookmark or close-up boundary.
 const INNER_LIMIT=scaleAt(-.37), OUTER_LIMIT=scaleAt(6.15);
 const cruiseSpeed=1.58; // natural log of radius per second
+const galacticPole=sky(192.86,27.13);
+const shortAngle=a=>Math.atan2(sin(a),cos(a));
+const openingPose={yaw:.15,pitch:-.12};
+const atOpeningPose=()=>abs(level-2)<.00001&&abs(state.zoom-1)<.00001&&
+  abs(state.yaw-openingPose.yaw)<.00001&&abs(state.pitch-openingPose.pitch)<.00001&&
+  hypot(...state.shift)<.00001;
+// Rotate the whole camera frame around the galactic pole. Keeping the
+// equatorial up vector fixed would roll the disk as we crossed the poles.
+// The same transform drives projection, picking and the M31 handoff.
+function atlasCamera(target){
+  let orient=null;
+  if(state.orbit){
+    const n=galacticPole,c=cos(state.orbit),s=sin(state.orbit);
+    orient=v=>add(add(mul(v,c),cross(n,v),s),n,dot(n,v)*(1-c));
+  }
+  return camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,target,-.12,orient);
+}
+function orbitMilkyWay(dt){
+  state.orbit=shortAngle(state.orbit+.058*dt);
+}
 const radiusNow=()=>fieldRadius();
 const rulerPosition=()=>levelAt(radiusNow());
 function closeZoom(o){
-  const zooms={andromeda:scales[3]/M31_DISK,triangulum:19.2,lmc:26,smc:35,'galactic-center':3.6};
+  if(o.stage===3&&o!==M31&&localRadii[o.id])return scales[3]/(1.18*localRadii[o.id]);
+  const zooms={andromeda:scales[3]/M31_DISK,'galactic-center':3.6};
   return zooms[o.id]||(o.stage===0?18:o.kind==='Star'?8:closeModel(o)?12:3.8);
 }
 // Close-up detail is a function of distance, never a second lens or a zoom stop.
@@ -36,6 +57,7 @@ function advanceFlight(delta){
   if(abs(moved)<1e-12)return false;
   const aim=focus;
   if(aim===M31&&delta<0&&radius<=M31_OUT){
+    if(!M31_COUNT){waitForM31(quickAndromeda);return false}
     dockM31();return m31Step(delta,false);
   }
   // Express any existing pan in the current physical frame before changing

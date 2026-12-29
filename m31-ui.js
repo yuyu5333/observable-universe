@@ -64,7 +64,7 @@ function m31Hud(c){
     inner&&flags.model?'M31  ·  Simulated surface':phase===3&&flags.model?'M31  ·  Simulated orbits':'M31  ·  Catalog source';
   const note=band?'Projected infrared brightness':!phase?'2.5 million ly from Earth':phase===1?'Select a star to redirect':close?'Model orbit '+(world.a/AU).toFixed(1)+' AU':host;
   const metric='View radius ≈ '+formatRadius(r);
-  const showBands=!!gpu.volume&&r>=8800&&r<M31_OUT;
+  const showBands=!!gpu.volume&&m31.infrared&&r>=8800&&r<M31_OUT;
   const hash=[title,eyebrow,metric,note,flags.model,phase,host,showBands,mobile()].join('|');
   if(lastHud!==hash){
     lastHud=hash;
@@ -75,7 +75,7 @@ function m31Hud(c){
     $('#current').textContent=title;
     $('#metric').innerHTML=metric+'<span>'+note+'</span>';
     $('#inf-note').textContent=band?'Disk projection':'Depth in the disk';
-    $('#obs-note').textContent=band?'WISE W'+band+' brightness':!phase?(flags.model&&gpu.volume?'Stars · WISE W1 + W3':'Sky positions · photometry'):phase===1?'Positions · photometry':'Host position · photometry';
+    $('#obs-note').textContent=band?'WISE W'+band+' brightness':!phase?(flags.model&&m31.infrared&&gpu.volume?'Stars · WISE W1 + W3':'Sky positions · photometry'):phase===1?'Positions · photometry':'Host position · photometry';
     $('#sim-note').textContent=band?'Display color only':!flags.model?'Off':system?'Star · planets · orbits':r<30?'Star surface · planets':'Thickness · color · shadows';
     $('#route-system').textContent=flags.model?'Planetary system':'Source';
     $('#m31-next').textContent=!flags.model?'Show simulation':close||inner?'System view':phase===3?'Visit planet':phase===0?'Enter star field':'Fly to system';
@@ -96,6 +96,7 @@ function m31Next(){
   else m31Go(sys.span*.012,m31.source,(m31World()||sys.worlds.find(w=>w.type==='ringed')).k);
 }
 function m31Search(q){
+  if(!M31_COUNT)return [];
   const phat=/^(?:phat|phatfield)#?(\d+)$/.exec(q);
   if(phat){
     const n=Number(phat[1])-1;
@@ -110,7 +111,7 @@ function m31Search(q){
   }
   return hits;
 }
-$('#m31-open').onclick=()=>{haltFlight();stopTour();setSpin(false);closeSearch();closeOptions();approach(M31,true)};
+$('#m31-open').onclick=()=>{closeSearch();closeOptions();approach(M31,true)};
 $('#provenance').onclick=()=>openManual(true);
 $('#route-group').onclick=()=>m31Go(M31_OUT,m31.source,-1,null,true);
 $('#route-disk').onclick=()=>m31Go(M31_DISK,m31.source,-1,M31_POSE);
@@ -120,7 +121,7 @@ $('#route-system').onclick=()=>m31Go(flags.model?m31Sys().span:3,m31.source,-1,M
 $('#m31-next').onclick=m31Next;
 
 function setM31Band(band){
-  if(!m31.active||fieldRadius()<8800)return;
+  if(!m31.active||!m31.infrared||fieldRadius()<8800)return;
   haltFlight();stopMove();setSpin(false);dismiss();closeSearch();closeOptions();
   m31.band=band;m31.point=null;dirty=true;save();
 }

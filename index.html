@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>COSMOS · Universe Atlas</title>
 <meta name="theme-color" content="#050811">
-<meta name="description" content="Explore the observable universe in 3D, from planetary orbits and nearby stars to the cosmic web.">
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="atlas.css">
-<link rel="stylesheet" href="m31.css">
+<meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="atlas.css?v=1a1357f4c356">
+<link rel="stylesheet" href="m31.css?v=c112bce318d4">
+<link rel="stylesheet" href="journey.css?v=ac3ece5a6e25">
+<link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
 </head>
 <body>
-<main aria-label="Universe Atlas">
+<main aria-label="Universe Atlas" aria-busy="true" inert>
+  <div id="starting" role="status">Opening the atlas</div>
   <canvas id="sky" aria-hidden="true"></canvas>
   <canvas id="points" aria-hidden="true"></canvas>
   <canvas id="scene" tabindex="0" role="application" aria-label="3D universe map. Drag or use the arrow keys to rotate. Scroll to zoom and use WASD to fly. Press slash to search or question mark for controls."></canvas>
@@ -19,7 +22,7 @@
   <div id="tooltip" hidden></div>
   <div class="shade"></div>
   <header>
-    <button class="brand" aria-label="Return to the observable universe overview" title="Back to overview">
+    <button class="brand" aria-label="COSMOS · Return to the Milky Way" title="Return to the Milky Way">
       <svg fill="none" viewBox="0 0 46 46" aria-hidden="true"><circle cx="23" cy="23" r="15.5" stroke="currentColor" stroke-width="1.7"/><ellipse cx="23" cy="23" rx="23" ry="6.5" transform="rotate(-38 23 23)" stroke="#72e7e1" stroke-width="1.7"/><circle cx="36.1" cy="12.4" r="2.8" fill="white"/><path d="M22.6 13.6Q23.8 21.8 32 23Q23.8 24.1 22.6 32.4Q21.4 24.1 13.2 23Q21.5 21.8 22.6 13.6" fill="white"/></svg>
       <b>COSMOS</b><span>Universe Atlas</span>
     </button>
@@ -48,7 +51,26 @@
       <button id="about"><i data-icon="info"></i>About data and scale</button>
     </section>
   </header>
-  <button id="m31-open" class="glass"><i data-icon="orbit"></i>Explore Andromeda</button>
+  <div id="m31-entry" class="glass" role="group" aria-label="Andromeda">
+    <button id="m31-open" title="Go directly to the Andromeda disk">
+      <i id="preview-pending" data-icon="orbit" aria-hidden="true"></i>
+      <canvas id="m31-preview" aria-hidden="true" width="256" height="164"></canvas>
+      <span>Explore Andromeda</span>
+    </button>
+    <button id="journey-start" aria-label="Play flight" aria-describedby="journey-length" title="Fly to a red supergiant in Andromeda">
+      <i data-icon="play"></i><span>Play flight</span><small id="journey-length"></small>
+    </button>
+  </div>
+  <section id="variables" aria-label="OGLE variable stars" hidden>
+    <button id="variable-notes" title="About the OGLE stars and assumed distances">
+      <span id="variable-count"></span><i data-icon="info"></i>
+    </button>
+    <div class="glass" role="group" aria-label="Variable star type">
+      <button id="type-all" aria-pressed="true">All</button>
+      <button id="type-cep" aria-pressed="false">Cepheids</button>
+      <button id="type-rr" aria-pressed="false">RR Lyrae</button>
+    </div>
+  </section>
   <button id="provenance" hidden title="Read the observation and model notes">
     <b class="ev-obs">Observed</b><span id="obs-note"></span>
     <b class="ev-inf">Inferred</b><span id="inf-note">Depth in the disk</span>
@@ -99,14 +121,40 @@
       <div id="route-cursor"></div>
     </div>
   </div>
+  <section id="journey" aria-label="Guided Andromeda flight" hidden>
+    <div id="journey-text" aria-live="polite" aria-atomic="true">
+      <div>
+        <div id="journey-kicker"></div>
+        <h2 id="journey-title"></h2>
+      </div>
+      <p id="journey-note"></p>
+    </div>
+    <div id="journey-radius"></div>
+    <div id="journey-bar">
+      <button id="journey-prev" title="Previous chapter" aria-label="Previous chapter"><i data-icon="step"></i></button>
+      <button id="journey-toggle" title="Pause flight" aria-label="Pause flight"><i data-icon="pause"></i></button>
+      <button id="journey-next" title="Next chapter" aria-label="Next chapter"><i data-icon="step"></i></button>
+      <div id="journey-track">
+        <div id="journey-fill"></div>
+        <div id="journey-marks"></div>
+        <input type="range" id="journey-seek" min="0" max="40" value="0" step="0.1" aria-label="Flight position">
+      </div>
+      <output id="journey-time" aria-live="off"></output>
+      <button id="journey-exit" title="Take control here · Esc" aria-label="Exit flight"><i data-icon="close"></i><span>Exit flight</span></button>
+    </div>
+  </section>
   <button id="reveal" class="glass" hidden aria-label="Show interface" title="Show interface (I)"><i data-icon="eye"></i></button>
   <div id="status" role="status" hidden></div>
+  <div id="survey-state" role="status" hidden>Loading survey data…</div>
 </main>
 <dialog id="manual" class="panel">
   <div class="modal-head"><h2>Explore the Universe Atlas</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
   <article id="controlsPane">
+    <p>The atlas opens in orbit around the Milky Way. Press Space or tap Auto-rotate to pause. Choose COSMOS to fly home. Press 7 or choose Observable Universe to see the horizon. Shared views open at rest.</p>
+    <p><b>Play flight</b> follows a red supergiant in Andromeda. Pause with Space, drag the timeline or step between chapters. Drag the sky, scroll or press Esc to take control where you are. With reduced motion, use Next chapter to advance at your own pace.</p>
     <p>Choose <b>Explore Andromeda</b>, then <b>Fly in</b> to travel through a Hubble field to a simulated planetary system. Pick a different source to redirect the flight. Select a planet to inspect it. Fly out to return to the Local Group.</p>
+    <p>Search for <b>LMC</b> or <b>SMC</b> and choose <b>Fly closer</b> to compare two populations of variable stars observed by OGLE. Select the star count for the data notes.</p>
     <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
     <dl class="keys">
       <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
@@ -120,6 +168,8 @@
     <p>The URL saves your view. Copy it to reopen the same view on any device that can access the atlas.</p>
   </article>
   <article id="sourcesPane" hidden>
+    <h3>Milky Way</h3>
+    <p><b class="ev-sim">Illustration</b> · Our model draws on <a href="https://science.nasa.gov/resource/the-milky-way-galaxy/">NASA’s Spitzer-based view</a> of a central bar, two prominent spiral arms, fainter branches and a short spur near the Sun. The camera moves around the disk. The arms, dust, glow and dense star clouds are simulated. Named landmarks use sky directions and estimated distances.</p>
     <h3>Andromeda · M31</h3>
     <p><b class="ev-obs">Observed</b> · 120,708 selected <a href="https://doi.org/10.26093/cds/vizier.51520062">LGGS sources</a> provide sky positions, V magnitudes and B−V colors. Only 641 have confirmed M31 membership in this subset. The initial target, LGGS J004633.50+421109.4, is classified as M1.5 I. Reported magnitudes are survey measurements, which can differ between epochs.</p>
     <p>The deep field covers a 120″ radius around AP 1184. It contains 76,600 <a href="https://archive.stsci.edu/hlsp/phat">Hubble PHAT</a> detections with reliable F475W and F814W photometry from <a href="https://doi.org/10.26093/cds/vizier.22150009">Williams et al. (2014)</a>. PHAT numbers are local to this extract. The two catalogs overlap. Some entries may be foreground stars or blends. Their location in this field does not prove membership in the cluster or galaxy.</p>
@@ -128,6 +178,9 @@
     <p><b class="ev-inf">Inferred</b> · Sightlines intersect a disk centered about 2.5 million light-years away. We assume <a href="https://www.aanda.org/articles/aa/pdf/2018/03/aa30597-17.pdf#page=7">a 77° inclination and 38° position angle</a>, with the northwest side nearer. Stellar distances, separations and colors in this view are estimates.</p>
     <p><b class="ev-sim">Simulated</b> · The thickness along each sightline, diffuse lighting, stellar surfaces, planets, rings and orbits are illustrative. All displayed M31 planets are fictional. The surveys provide no evidence for these systems. Body sizes are enlarged. Turn off Simulated structures to flatten the disk and hide the hypothetical systems. Turn off Background stars to remove decorative stars.</p>
     <h3>The wider atlas</h3>
+    <p id="variable-info"><b>Magellanic Clouds</b> · Search for LMC or SMC, then choose <b>Fly closer</b>. Compare the sky distributions of <a href="https://arxiv.org/abs/1601.01318">classical Cepheids</a> and <a href="https://arxiv.org/abs/1606.02727">RR Lyrae stars</a> from the <a href="https://ogle.astrouw.edu.pl/main/collections.html">OGLE Collection of Variable Stars</a> (Soszyński et al. 2015, 2016, 2017, 2019).</p>
+    <p><b class="ev-obs">Observed</b> · OGLE provides classifications and directions for 39,527 selected sources toward the Large Magellanic Cloud and 8,142 toward the Small Magellanic Cloud. These are circular sky samples. Foreground stars may be present. Blue marks Cepheids and gold marks RR Lyrae stars. Neither color nor brightness represents photometry.</p>
+    <p><b class="ev-inf">Inferred</b> · We place the two fields at about 160,000 and 200,000 light-years. <b class="ev-sim">Simulated</b> · The depth spread and halos are illustrative. Turn off Simulated structures to see each group on one plane. The three-dimensional separation on the Local Group ruler is approximate. Disk sizes are exaggerated in the overview.</p>
     <p>The map places the observer near the Solar System. The sphere in the overview marks the extent of today’s observable universe. Points outside it are decorative. Turn off “Simulated structures” to hide the modeled cosmic web, galactic disks and simulated belts and clouds.</p>
     <h3>Observable extent</h3>
     <p>In a spatially flat model, the particle horizon has a present-day comoving radius of about 46.1 billion light-years. The surface of last scattering lies about 45.2 billion light-years away in the same coordinates. The universe is about 13.8 billion years old. These distances are so large because space expanded as the light traveled to us. The sphere marks a limit on what we can observe. The universe may extend beyond it. <a href="https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15">MIT distance calculations</a> · <a href="https://www.nasa.gov/science-research/astrophysics/how-big-is-space-we-asked-a-nasa-expert-episode-61/">NASA on cosmic scales</a></p>
@@ -136,30 +189,33 @@
     <p><a href="https://heasarc.gsfc.nasa.gov/W3Browse/all/twomassrsc.html">2MRS · Huchra et al. (2012)</a>, via HEASARC at NASA’s Goddard Space Flight Center, provides 43,390 galaxies. The atlas estimates their distances from redshifts using H₀ = 70 km/s/Mpc. Individual galaxy motions can skew nearby estimates. The Milky Way obscures parts of the survey near the Galactic plane. The sample thins with distance as fainter galaxies fall below the survey’s detection limit.</p>
     <p>2MASS was a joint project of the University of Massachusetts and IPAC at Caltech, funded by NASA and the U.S. National Science Foundation. Featured objects use approximate right ascensions, declinations and published distances that may differ slightly from catalog values.</p>
     <h3>Reading the map</h3>
-    <p>One camera moves continuously between seven bookmarks. The ruler interpolates distances logarithmically between stops. The radius readout gives the approximate viewing scale, including during a flight. The <a href="https://science.nasa.gov/solar-system/kuiper-belt/facts/">Kuiper Belt</a> and the hypothetical <a href="https://science.nasa.gov/solar-system/oort-cloud/facts/">Oort Cloud</a> are simulated. Apparent sizes, brightness and colors are illustrative. Close-ups of galaxies, nebulae, star clusters and quasars are procedural interpretations, enlarged for visibility. Their shapes and orientation are illustrative. The sky includes decorative stars. The 3D cosmic web models the shapes of <a href="https://science.nasa.gov/universe/galaxies/large-scale-structures/">filaments and voids</a> without plotting individual distant galaxies. In the <a href="https://science.nasa.gov/solar-system/cosmic-distances/">Solar System</a>, orbital radii scale with the square root of distance. The planets’ positions along their orbits are illustrative.</p>
+    <p>One camera moves continuously between seven bookmarks. The ruler interpolates distances logarithmically between stops. The radius readout gives the approximate viewing scale, including during a flight. The <a href="https://science.nasa.gov/solar-system/kuiper-belt/facts/">Kuiper Belt</a> and the hypothetical <a href="https://science.nasa.gov/solar-system/oort-cloud/facts/">Oort Cloud</a> are simulated. Apparent sizes, brightness and colors are illustrative. The Andromeda and Magellanic fields use the surveys listed above. Other galaxy close-ups, nebulae, star clusters and quasars use procedural illustrations. The sky includes decorative stars. The 3D cosmic web models the shapes of <a href="https://science.nasa.gov/universe/galaxies/large-scale-structures/">filaments and voids</a> without plotting individual distant galaxies. In the <a href="https://science.nasa.gov/solar-system/cosmic-distances/">Solar System</a>, orbital radii scale with the square root of distance. The planets’ positions along their orbits are illustrative.</p>
   </article>
 </dialog>
-<script src="catalog/stars/star-data.js"></script>
-<script src="catalog/galaxy-data.js"></script>
-<script src="catalog/m31-wide/m31-wide.js"></script>
-<script src="catalog/m31-hst/phat.js"></script>
-<script src="catalog/m31-surface/m31-flux.js"></script>
-<script src="catalog/m31-surface/m31-dust.js"></script>
-<script src="landmarks.js"></script>
-<script src="engine.js"></script>
-<script src="web-field.js"></script>
-<script src="interstellar.js"></script>
-<script src="disks.js"></script>
-<script src="nebulae.js"></script>
-<script src="clouds.js"></script>
-<script src="planets.js"></script>
-<script src="atlas.js"></script>
-<script src="navigation.js"></script>
-<script src="scene.js"></script>
-<script src="exoworlds.js"></script>
-<script src="m31.js"></script>
-<script src="m31-view.js"></script>
-<script src="m31-ui.js"></script>
-<script src="controls.js"></script>
+<script src="landmarks.js?v=dc39917a6cde"></script>
+<script src="engine.js?v=874c37decc75"></script>
+<script src="web-field.js?v=e7e6323b905f"></script>
+<script src="interstellar.js?v=ad1a26274c91"></script>
+<script src="disks.js?v=e0246c30c0f1"></script>
+<script src="nebulae.js?v=554acb02c411"></script>
+<script src="clouds.js?v=74a8286123c0"></script>
+<script src="planets.js?v=f1e49041c71c"></script>
+<script src="atlas.js?v=5a2cd7ec03b7"></script>
+<script src="navigation.js?v=fbf726c1e30e"></script>
+<script src="scene.js?v=05ce84eb49df"></script>
+<script src="exoworlds.js?v=37849876da5e"></script>
+<script src="m31.js?v=f8ce65aa0c85"></script>
+<script src="group.js?v=ad67f69f0b9d"></script>
+<script src="m31-view.js?v=7fcdf0b3acf5"></script>
+<script src="m31-ui.js?v=5d0db6a777e1"></script>
+<script src="journey.js?v=310934aba170"></script>
+<script src="controls.js?v=03bdc1421ec1"></script>
+<script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
+<script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
+<script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>
+<script data-survey="catalog/m31-surface/m31-dust.js?v=f2b31a7c2a26"></script>
+<script data-survey="catalog/stars/star-data.js?v=4e27dfae15ec"></script>
+<script data-survey="catalog/galaxy-data.js?v=92389495e713"></script>
+<script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
 </body>
 </html>

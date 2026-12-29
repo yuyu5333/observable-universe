@@ -28,14 +28,17 @@ function background(){
 }
 function resize(){
   W=innerWidth;H=innerHeight;DPR=min(2,devicePixelRatio||1);
-  for(const c of $$('canvas')){c.width=round(W*DPR);c.height=round(H*DPR)}
+  for(const c of $$('main>canvas')){c.width=round(W*DPR);c.height=round(H*DPR)}
   pen.setTransform(DPR,0,0,DPR,0,0);
-  const top=mobile()?119:H<=540?58:clamp(.099*H,66,100);
-  const bottom=mobile()?H-245:H<=540?H-61:H-clamp(.188*H,108,195);
-  CX=W/2;CY=(top+bottom)/2;
-  R=max(68,min(W*(mobile()?.404:.382),.49*(bottom-top)));
-  if(immersive){CY=H/2;R=.45*min(W,H)}
+  frameAtlas();
   background();dirty=true;
+}
+function frameAtlas(){
+  const top=H<=540?59:mobile()?172:clamp(.099*H,66,100);
+  const bottom=H<=540?H-83:mobile()?H-241:H-clamp(.188*H,108,195);
+  CX=W/2;CY=(top+bottom)/2;
+  R=max(48,min(W*(mobile()?.404:.382),.49*(bottom-top)));
+  if(immersive){CY=H/2;R=.45*min(W,H)}
 }
 function path3(c,fn,color,width=1,dash=[],segments=160){
   pen.beginPath();let live=false;
@@ -145,6 +148,51 @@ function marker(o,p,emphasis,home){
     circle(pen,x,y,emphasis?11.5:7.5,null,'rgba('+col+',.84)',1);
   }
 }
+// On the opening orbit the two primary labels have predictable motion.
+// Follow the Sun around a soft rectangle outside its projected orbit, so
+// the label never has to flip sides while passing the galactic center.
+function openingLabelLayout(p,a,b){
+  const dx=p.x-CX,dy=p.y-CY,len=(dx**4+dy**4)**.25;
+  if(len<.1)return;
+  const low=H<=540;
+  const sides=low||(!mobile()&&CX<550&&CY-.60*R<(CX<470?183:166));
+  const rightMargin=low?65:mobile()?(W<=350?6:12):compact()?68:94;
+  const rx=min(CX-a/2-rightMargin,max((a+b)/2+20,.57*R+a/2+14));
+  const ry=min(H-(mobile()?255:compact()?196:164)-CY,max(66,.55*R+29));
+  const u=dx/len,v=dy/len;
+  // In a shallow viewport the free space is beside the disk, between
+  // the launch card, the vertical tools and the row of flight buttons.
+  const x=sides?min(W-rightMargin-a/2,CX+.83*R+a/2+8):CX+rx*u;
+  const y=sides?clamp(CY+1.13*dy,low?75:146,H-(low?129:196)):CY+ry*v;
+  const coreX=sides?max(b/2+12,CX-.73*R-b/2):CX-(b/2+clamp(R*.13,22,56))*u;
+  const coreY=sides?max(low?144:173,CY-.12*R):CY-clamp(R*.245,27,62)*v;
+  return {x,y,coreX,coreY};
+}
+function placeOpeningLabels(records,visible,rects){
+  if(!flags.names||focus||selected||journey.active||anim||touring||!atOpeningPose())return;
+  const sun=records.find(r=>r.o.id==='scale-0'),core=records.find(r=>r.o.id==='galactic-center');
+  if(!sun||!core)return;
+  const width=o=>pen.measureText(o.name).width+o.name.length*.14;
+  const a=width(sun.o),b=width(core.o),layout=openingLabelLayout(sun.p,a,b);
+  if(!layout)return;
+  const {x,y,coreX,coreY}=layout;
+  const place=({o,p,origin},x,y,w,inset)=>{
+    const label=tagNode(o);
+    const dx=x-p.x,dy=y-p.y,d=hypot(dx,dy);
+    const stop=1-min((w/2+6)/max(.001,abs(dx)),15/max(.001,abs(dy)));
+    if(stop*d>inset){
+      pen.beginPath();pen.moveTo(p.x+dx*inset/d,p.y+dy*inset/d);
+      pen.lineTo(p.x+dx*stop,p.y+dy*stop);
+      pen.lineWidth=.9;pen.strokeStyle=origin?'#83eddbbe':'#d3dffe9e';pen.stroke();
+    }
+    const left=x-w/2;
+    label.style.left=left.toFixed(2)+'px';label.style.top=y.toFixed(2)+'px';
+    label.classList.toggle('origin',origin);label.classList.remove('focus');label.hidden=false;
+    rects.push({x:left,y,width:w});visible.add(o.id);
+  };
+  place(core,coreX,coreY,b,min(19,R*.1));
+  place(sun,x,y,a,8);
+}
 function placeTags(i,c,ends,visible){
   const span=c.span,au=span/AU;
   // Choose recognizable landmarks by their visibility, independently of the ruler.
@@ -159,7 +207,9 @@ function placeTags(i,c,ends,visible){
   if(span>2e6&&span<=450e6)ids.push(...namesByScene[4].slice(1));
   if(span>60e6&&span<=3.5e9)ids.push(...namesByScene[5].slice(1));
   if(span>450e6)ids.push(...namesByScene[6].slice(1));
-  const home=ids[0],pinned=focus||selected;
+  const following=(journey.active||anim?.express)&&span>=M31_OUT&&span<3.2e6;
+  const home=following?'andromeda':ids[0],pinned=focus||selected;
+  if(following)ids.unshift('andromeda');
   if(pinned&&!shells.includes(pinned)&&!stages.includes(pinned))ids.unshift(pinned.id);
   const priorities=[...new Set(ids)].map(byId);
   if(ends)priorities.unshift(...shells);
@@ -206,24 +256,29 @@ function placeTags(i,c,ends,visible){
     const emphasis=rec.selected||o===hover;
     if(o.au===undefined){
       if(o===focus&&closeModel(o)&&detailPower()>2&&flags.model&&(gpu.volume||!['Galaxy','Early galaxy'].includes(o.kind)))continue;
-      const radius=({'galactic-center':52000,'scale-2':52000,andromeda:81500,triangulum:99000})[o.id];
-      if(radius)p.size=clamp(p.k*radius/span*.26,5,55);
+      const radius=localRadii[o.id];
+      if(radius)p.size=clamp(p.k*radius*groupScale(span)/span*.26,5,55);
       if(o===focus&&detailPower()>1.7&&o.kind==='Star'){
         p.size=min(115,R*.43)*(fadeLog(detailPower(),1,7));
         drawBody(pen,'sun',p.x,p.y,p.size);
-      }else if(!(focus===o&&detailPower()>1.7&&radius&&flags.model)){
-        if(flags.model&&o.id==='scale-2'&&span<8e6&&p.size<=5){
-          glow(pen,p.x,p.y,24,'243,186,116',.38);
+      }else{
+        // Keep a plain locator if the selected survey did not load.
+        const resolved=radius&&(isCloud(o)?window.MAGELLANIC:flags.model);
+        if(!(focus===o&&detailPower()>1.7&&resolved)){
+          const locator=o===focus&&isCloud(o)&&!resolved;
+          marker(o,p,emphasis||locator,origin);
         }
-        marker(o,p,emphasis,origin);
       }
     }else if(emphasis&&o!==focus)circle(pen,p.x,p.y,p.size+6,null,'#87f5e5',1.1);
   }
   hot=records.filter(({o})=>!focus||detailPower()<=1.7||o===focus).map(({p,o})=>({p,o}));
-  const rects=[],limit=mobile()?4:compact()?5:i===0?9:i===6?5:6;
+  const ruler=groupRuler(c,records);
+  const rects=ruler?[ruler]:[],limit=(ruler?1:0)+(homeMotion?2:journey.active?(mobile()?2:3):mobile()?4:compact()?5:i===0?9:i===6?5:6);
   const fontSize=mobile()||W<=760?12:W<=1050?13:14;
   pen.font='500 '+fontSize+'px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+  placeOpeningLabels(records,visible,rects);
   for(const {p,o,isShell,origin,selected:chosen} of records){
+    if(visible.has(o.id))continue;
     if(focus&&detailPower()>1.7&&guideWeight(focus,span)>.5)continue;
     if(!flags.names&&!(chosen||o===hover))continue;
     if(o.au&&au>90)continue;
@@ -233,10 +288,10 @@ function placeTags(i,c,ends,visible){
     if(label.textContent!==labelText)label.textContent=labelText;
     label.setAttribute('aria-label',o.name);
     const width=pen.measureText(labelText).width+labelText.length*.6+2;
-    const right=p.x>CX+3||origin;
+    const right=ruler?p.x>ruler.x+ruler.width/2:p.x>CX+3||origin;
     const size=p.size||5;
-    const clearance=o.kind==='Galaxy'?min(size*4.2,72):o.id==='saturn'?size*2.15:size;
-    const first=isShell&&!compact()?clamp(.26*R,50,100):origin&&i?max(27,size+8):max(13,clearance+8);
+    const clearance=o.kind==='Galaxy'||o.id==='scale-2'?min(size*4.2,72):o.id==='saturn'?size*2.15:size;
+    const first=isShell&&!compact()?clamp(.26*R,50,100):origin&&i?max(27,clearance+8):max(13,clearance+8);
     const directions=right?[1,-1]:[-1,1];
     let spot=null;
     const heights=isShell?[p.y<CY?-first*.53:first*.53,0,26,-26]:origin&&i?[22,-22,0,37]:[0,-18,20,-36,36];
@@ -244,9 +299,11 @@ function placeTags(i,c,ends,visible){
       for(const d of directions){
         const offset=first+(abs(dy)>28&&!isShell?15:0);
         const x=p.x+d*offset-(d<0?width:0),y=p.y+dy;
-        if(x<10||x+width>W-10||y<(mobile()?126:73)||y>H-(mobile()?242:129))continue;
-        if(!mobile()&&y>H-max(169,H*.22))continue;
-        if(!mobile()&&y>H-max(238,H*.265)&&x<min(W*.46,465))continue;
+        if(x<10||x+width>W-10||y<(H<=540?68:mobile()?126:73)||y>H-(H<=540?114:mobile()?250:129))continue;
+        if(!journey.active&&x<(mobile()?W:W<=840?342:303)&&y<(H<=540?134:mobile()?171:177))continue;
+        if(journey.active&&y>H-(H<=540?154:193))continue;
+        if(!mobile()&&H>540&&y>H-max(169,H*.22))continue;
+        if(!mobile()&&H>540&&y>H-max(238,H*.265)&&x<min(W*.46,465))continue;
         if(!mobile()&&x+width>W-105&&abs(y-H*.46)<115)continue;
         if(rects.some(r=>abs(y-r.y)<29&&x<r.x+r.width+17&&x+width>r.x-17))continue;
         if(records.some(other=>other.o!==o&&abs(other.p.y-y)<(other.p.size||6)+8&&other.p.x>x-7&&other.p.x<x+width+7))continue;
@@ -274,7 +331,7 @@ function placeTags(i,c,ends,visible){
 // Objects too small to resolve in the catalogs get a local, illustrative
 // model. It shares the world-space center of the selected landmark.
 function closeModel(o){
-  return !!o && (o.kind==='Early galaxy'||o.kind==='Galaxy'&&!['andromeda','triangulum'].includes(o.id)||
+  return !!o && (o.kind==='Early galaxy'||o.kind==='Galaxy'&&o.stage!==3||
     ['Nebula','Supernova remnant','Open cluster','Globular cluster','Supercluster','Galaxy cluster','Quasar'].includes(o.kind));
 }
 function paintCloseModel(c){
@@ -299,18 +356,22 @@ function paintCloseModel(c){
 function paintGalaxies(c){
   const span=c.span;
   const group=fadeLog(span,3e4,2e5)*(1-fadeLog(span,3.8e6,21e6));
-  const mw=1-fadeLog(span,7e5,3.5e6);
+  // Keep an intervening illustrated spiral arm from hiding the selected
+  // OGLE field as the camera crosses the Milky Way on the approach.
+  const isolated=isCloud(focus)?
+    fadeLog(max(span,hypot(...add(mul(c.target,span),worldPosition(focus),-1))),localRadii[focus.id]*5,160000):1;
+  const mw=isolated*(1-fadeLog(span,2e6,6e6)),scale=groupScale(span);
   const field=fadeLog(span,110,1900);
   const near=focus&&['andromeda','triangulum'].includes(focus.id)&&detailPower()>1;
   const exposure=clamp((R/310)**1.3,.38,2.3)*(focus&&closeModel(focus)?1-.89*fadeLog(detailPower(),1.25,6):1);
-  if(gpu.gl&&gpu.volume!==false&&(mw>0||group>0||closeModel(focus))){
+  if(gpu.volume!==false&&(mw>0||group>0||closeModel(focus))){
     try{
-      gpu.volume??=new DiskVolume(gpu.gl);
-      if(mw>0)gpu.volume.paint(c,galacticCenter,52000,norm(galacticCenter),sky(192.86,27.13),
-        mw*(.145+.855*fadeLog(span,2100,21000)),true);
+      gpu.volume??=createDiskRenderer();
+      if(mw>0)gpu.volume.paint(c,galacticCenter,localRadii['scale-2']*scale,norm(galacticCenter),galacticPole,
+        mw*(.145+.855*fadeLog(span,2100,21000)),'milky');
       if(group>0||near){
-        m31Disk(c,M31_CENTER,max(group,near?1:0));
-        gpu.volume.paint(c,worldPosition(byId('triangulum')),99000,[.3,1,.1],[-.978,.107,.162],max(group,near?1:0),false);
+        m31Disk(c,M31_CENTER,max(group,near?1:0),0,scale);
+        gpu.volume.paint(c,worldPosition(byId('triangulum')),localRadii.triangulum*scale,[.3,1,.1],[-.978,.107,.162],max(group,near?1:0),false);
       }
     }catch(err){console.warn('Volume lighting unavailable',err);gpu.volume=false}
   }
@@ -337,7 +398,8 @@ function render(){
   };
   if(flags.stars&&gpu.gl){
     const skyCam={...c,eye:O};
-    gpu.draw(starBackdrop(),skyCam,(.88-.54*fadeLog(s,120e6,5e9))*(.82+.2*fadeLog(s,15000,70000)));
+    const contrast=isCloud(focus)?1-.69*fadeLog(detailPower(),2,12):1;
+    gpu.draw(starBackdrop(),skyCam,contrast*(.88-.54*fadeLog(s,120e6,5e9))*(.82+.2*fadeLog(s,15000,70000)));
   }
   if(focus===M31&&s<300000){
     const diskCam={...c,aim:O,eye:add(c.eye,M31_CENTER,-1/s),
@@ -354,6 +416,7 @@ function render(){
     if(fine>.001)gpu.draw(detailedWeb(),inUnits(c,10.6e9),1.82*exposure*fine*clamp((5.2e9/s)**1.6,.01,2));
     field(6,1.24*exposure*fadeLog(s,450e6,2.37e9)*clamp((horizon/s)**1.03,.04,6.4));
   }
+  paintVariables(c);
   field(1,exposure*fadeLog(s,.48,4.2)*(1-fadeLog(s,1700,4400))*clamp((175/s)**1.5,.015,1.25));
   field(5,exposure*fadeLog(s,2.7e6,11e6)*(1-fadeLog(s,2.3e9,14e9))*clamp((437e6/s)**1.75,.013,1.75));
   pen.save();
@@ -379,5 +442,5 @@ function render(){
   pen.restore();
   labelNodes.forEach((el,id)=>{if(!visible.has(id))el.hidden=true});
   if(hover)showHover(hot.some(h=>h.o===hover)?hover:null);
-  updateHud(current);
+  if(!journey.active)updateHud(current);
 }

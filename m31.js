@@ -7,10 +7,25 @@ const M31_MAJOR = add(mul(M31_N,cos(38*RAD)),M31_E,sin(38*RAD));
 const M31_NW = add(mul(M31_N,sin(38*RAD)),M31_E,-cos(38*RAD));
 const M31_MINOR = add(mul(M31_NW,cos(77*RAD)),M31_LOS,-sin(77*RAD));
 const M31_NORMAL = cross(M31_MAJOR,M31_MINOR);
-const M31_W = window.M31_WIDE.length/4, M31_COUNT = M31_W + window.M31_HST.length/4;
+// The atlas can already orbit the Milky Way while the larger catalogs
+// download. Enable M31 source IDs only once the two indexes are complete.
+let M31_W=0,M31_COUNT=0;
+const surveys={loaded:false,andromeda:false,pending:null};
+function queueAfterSurvey(action=null){
+  if(!action&&!surveys.pending)return;
+  surveys.pending=action;
+  if(!surveys.loaded)$('#survey-state').textContent=action?
+    'Loading Andromeda · Flight queued':'Loading survey data…';
+}
+function waitForM31(action){
+  if(M31_COUNT)return false;
+  if(!surveys.andromeda)queueAfterSurvey(action);
+  else statusMsg('Andromeda data unavailable. Reload to retry.');
+  return true;
+}
 const M31_ANCHOR = 7401, M31_DISK = 63800, M31_OUT = 320000;
-const M31_POSE = {yaw:2.65-1.38,pitch:.35-.43};
-const m31 = {active:false, band:0, source:M31_ANCHOR, planet:-1, motion:null, data:null, system:null};
+const M31_POSE = {yaw:2.65-1.38,pitch:.35-.43,orbit:0};
+const m31 = {active:false, infrared:false, band:0, source:M31_ANCHOR, planet:-1, motion:null, data:null, system:null};
 const catalogOf = i => i<M31_W ? window.M31_WIDE : window.M31_HST;
 const rowOf = i => 4*(i<M31_W ? i : i-M31_W);
 const validSource = i => Number.isInteger(i)&&i>=0&&i<M31_COUNT;
@@ -99,7 +114,7 @@ function m31Offsets(r){
 }
 function m31Camera(){
   const r=fieldRadius(),{star,aim,local,zoom}=m31Offsets(r);
-  const c=camera(CX,CY,R,1.38+state.yaw,.43+state.pitch,3.2,mul(local,1/r),-.12);
+  const c=atlasCamera(mul(local,1/r));
   c.span=r;c.aim=aim;c.zoom=zoom;
   c.star=mul(star,(1-m31Weight(r))/r);
   c.fromDisk=p=>c.project(mul(add(p,aim,-1),1/r));
@@ -107,6 +122,7 @@ function m31Camera(){
   return c;
 }
 function m31Frame(active){
+  if(active)variablesHud(null);
   m31.active=active;m31.motion=null;lastHud=-1;
   if(!active){m31.band=0;$('#m31-bands').hidden=true;$('main').classList.remove('band-view')}
   $('main').classList.toggle('in-m31',active);
@@ -178,7 +194,7 @@ function m31Go(to,source=m31.source,planet=-1,pose=null,exit=false){
   if(planet<0&&to>=m31Sys().span&&r<m31Sys().span&&m31World())planet=m31.planet;
   m31Target(source,planet);
   const travel=abs(Math.log(to/r));
-  m31.motion={r,to,follow,pan:state.shift,yaw:state.yaw,pitch:state.pitch,pose,exit,
+  m31.motion={r,to,follow,pan:state.shift,yaw:state.yaw,pitch:state.pitch,orbit:state.orbit,pose,exit,
     start:performance.now(),ms:still?0:clamp(820+travel*325,850,6750)};
   dirty=true;
 }
@@ -188,7 +204,7 @@ function m31Animate(now){
   // Dampen the residual in screen units so a newly picked off-axis source
   // travels smoothly to the optical axis even on long approaches.
   state.shift=mul(f.pan,(1-t)**4*min(1,f.r/r));
-  if(f.pose)for(const key of ['yaw','pitch']){
+  if(f.pose)for(const key of ['yaw','pitch','orbit']){
     const d=f.pose[key]-f[key];
     state[key]=f[key]+Math.atan2(sin(d),cos(d))*t;
   }
@@ -214,13 +230,13 @@ function restoreM31(h){
   m31.source=validSource(id)&&h.get('m31')!==''?id:M31_ANCHOR;
   m31.planet=Number.isInteger(planet)&&flags.model&&m31Sys().worlds[planet]?planet:-1;
   const angle=(a,b)=>Number.isFinite(a)?a%TAU:b;
-  state={...baseState(),yaw:angle(yaw,M31_POSE.yaw),pitch:angle(pitch,M31_POSE.pitch)};
+  state={...baseState(),yaw:angle(yaw,M31_POSE.yaw),pitch:angle(pitch,M31_POSE.pitch),orbit:readOrbit(h)};
   if(pan.length===3&&pan.every(n=>abs(n)<1e9))state.shift=pan;
-  m31.band=h.get('band')==='w1'?1:h.get('band')==='w3'?3:0;
+  m31.band=!m31.infrared?0:h.get('band')==='w1'?1:h.get('band')==='w3'?3:0;
   m31SetRadius(Number.isFinite(r)&&r>0?clamp(r,m31Limit(),M31_OUT):M31_DISK);
   focus=selected=null;detail.hidden=true;m31Frame(true);
 }
 function m31Hash(){
   const a=[m31.source,+fieldRadius().toPrecision(10),m31.planet,...[state.yaw%TAU,state.pitch%TAU,...state.shift].map(x=>+x.toFixed(6))];
-  return 'm31='+a.join(',')+(m31.band?'&band=w'+m31.band:'')+'&layers='+Object.values(flags).map(Number).join('');
+  return 'm31='+a.join(',')+orbitHash()+(m31.band?'&band=w'+m31.band:'')+'&layers='+Object.values(flags).map(Number).join('');
 }

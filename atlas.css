@@ -97,6 +97,17 @@ nav{bottom:env(safe-area-inset-bottom);left:var(--pad);right:var(--pad);height:v
 #tooltip,#status{position:absolute;pointer-events:none;z-index:4;border:1px solid var(--stroke);background:#091421ed;border-radius:9px;padding:9px 13px;font-size:14px}
 #tooltip span{display:block;font-size:12px;color:var(--a);margin-top:3px}
 #status{left:50%;top:14%;transform:translateX(-50%);white-space:nowrap}
+#starting,#survey-state{position:absolute;color:var(--a);font-size:13px;z-index:4;pointer-events:none}
+#starting{left:50%;top:50%;transform:translate(-50%,-50%);letter-spacing:.09em}
+main[aria-busy=true]>:not(#starting),main[aria-busy=false] #starting{display:none}
+#survey-state{right:var(--pad);top:clamp(78px,11vh,106px);padding:4px 10px;border-radius:9px;background:#060e1dee}
+#survey-state:not(.unavailable){animation:show-survey-state .2s .55s both}
+@keyframes show-survey-state{from{opacity:0}to{opacity:1}}
+#survey-state.unavailable{color:#ffcf9f}
+@media(max-width:660px){
+ #survey-state{font-size:11px;top:auto;right:auto;left:var(--pad);bottom:calc(var(--foot) + 167px);max-width:85vw}
+ #status{top:32%;white-space:normal;text-align:center;min-width:min(290px,90vw)}
+}
 #detail{position:absolute;z-index:5;top:calc(6vh + 60px);left:var(--pad);width:min(315px,30vw);padding:21px;max-height:calc(100dvh - 135px);overflow:auto;user-select:text}
 #detail .category{color:var(--a);font-size:13px;letter-spacing:.1em}
 #detail .close{position:absolute;top:12px;right:12px;width:36px;height:36px;color:#abbacf}
@@ -109,6 +120,14 @@ nav{bottom:env(safe-area-inset-bottom);left:var(--pad);right:var(--pad);height:v
 #detail .fly:hover{background:#5adddc30}
 #manual{width:min(510px,94vw);max-height:85dvh;padding:20px 24px 24px;color:#eaf3ff;scrollbar-width:thin}
 #manual::backdrop{background:#010511a8;backdrop-filter:blur(5px)}
+#manual[open]{display:flex;flex-direction:column;overflow:hidden}
+#manual :is(.modal-head,.tabs){flex:none}
+#manual article{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media(max-height:440px){
+ #manual[open]{max-height:94dvh;padding-block:8px 12px}
+ #manual .tabs{margin:0 0 9px}
+ #manual .tabs button{line-height:31px}
+}
 .modal-head,.tabs{display:flex;align-items:center;justify-content:space-between}
 .modal-head h2{font-size:21px;font-weight:530}
 .tabs{justify-content:flex-start;border-bottom:1px solid var(--stroke);gap:22px;margin:9px 0 18px}

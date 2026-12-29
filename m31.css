@@ -1,7 +1,5 @@
-#m31-open,#provenance{position:absolute;top:calc(clamp(19px,3.4vh,42px) + 65px);left:var(--pad);z-index:3}
-#m31-open{padding:6px 11px;font-size:13px;color:var(--a);gap:8px}
-#m31-open i svg{width:16px}
-main:has(#detail:not([hidden])) :is(#provenance,#m31-open),main.immersive :is(#provenance,#m31-open,#route),main.in-m31 :is(#m31-open,#tour,#back,#guide),main:not(.in-m31) #m31-next{display:none}
+#m31-entry,#provenance{position:absolute;top:calc(clamp(19px,3.4vh,42px) + 65px);left:var(--pad);z-index:3}
+main:has(#detail:not([hidden])) :is(#provenance,#m31-entry),main.immersive :is(#provenance,#m31-entry,#route),main.in-m31 :is(#m31-entry,#tour,#back,#guide),main:not(.in-m31) #m31-next{display:none}
 #provenance{display:grid;grid-template-columns:auto auto;gap:4px 11px;text-align:left;justify-items:start;font-size:12px;color:#c1d0e4;text-shadow:0 1px 5px #000,0 0 10px #04070f}
 #provenance b{font-weight:500}
 #provenance b:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:currentColor;margin:0 8px 2px 0}
@@ -34,14 +32,14 @@ main:has(#detail:not([hidden])) :is(#provenance,#m31-open),main.immersive :is(#p
  #provenance{font-size:11px;gap:1px 7px}
 }
 @media(max-width:570px){
- #m31-open,#provenance{top:119px}
+ #m31-entry,#provenance{top:119px}
  .in-m31 #detail{max-height:56dvh}
  #route{padding:0 26px}
  #route-track button{font-size:11px}
  #route-track button:before{width:7px;height:7px;top:10px}
 }
 @media(max-height:540px){
- #m31-open,#provenance{top:64px}
+ #m31-entry,#provenance{top:64px}
  #provenance{font-size:10px}
  #m31-next{height:32px;font-size:12px}
 }
@@ -62,8 +60,8 @@ main.band-view #sky{opacity:0}
 #m31-bands #band-w1[aria-pressed=true]{color:#ade1ff;background:#5aace52b}
 #m31-bands #band-w3[aria-pressed=true]{color:#ffd1a4;background:#e0965e2e}
 main.immersive #m31-bands,main:has(#detail:not([hidden])) #m31-bands{display:none}
-#m31-next,#m31-open{background:linear-gradient(112deg,#195655a3,#0c2a36bb);border-color:#83f8e54a;color:#bbfff6}
-#m31-open:hover,#m31-next:hover{background:#23555ad4;border-color:#83f8e582}
+#m31-next{background:linear-gradient(112deg,#195655a3,#0c2a36bb);border-color:#83f8e54a;color:#bbfff6}
+#m31-next:hover{background:#23555ad4;border-color:#83f8e582}
 #m31-next:after{content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin:0 1px 0 9px}
 @media(max-width:680px){
  #m31-bands{top:calc(clamp(19px,3.4vh,42px) + 127px)}
@@ -72,4 +70,13 @@ main.immersive #m31-bands,main:has(#detail:not([hidden])) #m31-bands{display:non
 }
 @media(max-width:570px){#m31-bands{top:181px}}
 @media(max-height:540px){#m31-bands{top:125px}}
+@media(max-width:570px) and (min-height:541px) and (max-height:789px){
+ #m31-bands{top:auto;bottom:calc(var(--foot) + 116px);padding:2px}
+ #m31-bands button{padding:0 5px;line-height:28px}
+ .in-m31 .tools{gap:5px}
+ .in-m31 .column button,.in-m31 .tools>button{width:clamp(30px,10vw,41px)}
+}
+@media(max-width:350px) and (min-height:541px) and (max-height:789px){
+ #m31-bands button{font-size:10px;padding:0 4px}
+}
 @media(prefers-reduced-motion:reduce){#sky{transition:none}}
