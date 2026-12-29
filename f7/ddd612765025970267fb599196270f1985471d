@@ -1,0 +1,65 @@
+README.md
+  s_47f679b77beba2::t_dcfd926ea4da70 7-19,37,45,53
+atlas.js
+  s_47f679b77beba2::t_18c330c50051bd 82
+catalog/m31-hst/build.py
+  s_47f679b77beba2::t_e1046b0321129b 1-101
+catalog/m31-hst/phat.js
+  s_47f679b77beba2::t_04f138cb6e7962 1-16
+catalog/m31-hst/source.md
+  s_47f679b77beba2::t_c4c2b35918a2af 1-41
+catalog/m31-surface/README.md
+  s_47f679b77beba2::t_373cbd1930e2b5 1-19
+catalog/m31-surface/build-surface.py
+  s_47f679b77beba2::t_ad83392c902bc6 1-91
+catalog/m31-surface/m31-flux.js
+  s_47f679b77beba2::t_7e7ceff162dc31 1-697
+catalog/m31-wide/README.md
+  s_47f679b77beba2::t_b6eac4726dfeb2 1-34
+catalog/m31-wide/build-wide.py
+  s_47f679b77beba2::t_5fa0073c67933f 1-127
+catalog/m31-wide/m31-wide.js
+  s_47f679b77beba2::t_b87030d7c82dc8 1-822
+clouds.js
+  s_47f679b77beba2::t_ab12fd89cedf26 78
+controls.js
+  s_47f679b77beba2::t_8949bb1c7d9ede 14,24,26,33,42,90,96-101,139,155,158,170,174,177-179,183-191,199-202,213,237,245,288,322-325,395,444,480,488
+disks.js
+  s_47f679b77beba2::t_6849744b28d96d 72,75,129,156
+exoworlds.js
+  s_47f679b77beba2::t_919919e9157698 1-314
+index.html
+  s_47f679b77beba2::t_53356f4d514cf7 11,51-56,76,87-96,104,118-124,138-140,152-155
+landmarks.js
+  s_47f679b77beba2::t_6134b9a4b4d0f3 27
+m31-ui.js
+  s_47f679b77beba2::t_9785c5b03d40a1 1-114
+m31-view.js
+  s_47f679b77beba2::t_7c1d1422c97b2e 1-259
+m31.css
+  s_47f679b77beba2::t_5d0dab84fa90b0 1-54
+m31.js
+  s_47f679b77beba2::t_4342554a3d93e5 1-223
+navigation.js
+  s_47f679b77beba2::t_670cc6e36a9005 9,17,38-40
+scene.js
+  s_47f679b77beba2::t_3e7e6c99151bf4 209,312,329,342-346
+test.mjs
+  s_47f679b77beba2::t_64ee4e066257ef 24,207,308-315,326-334,337-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f7ddd612765025970267fb599196270f1985471d",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  }
+}
