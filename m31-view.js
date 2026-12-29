@@ -13,13 +13,15 @@ function m31Layers(c){
   const h=clamp(.28*(680/s)**1.38,.0001,1.22)*exposure*brightness;
   return [{layer,buf:far,first:0,gain:w*distant*(flags.model?1:5)},{layer,buf:wide,first:0,gain:w*(1-distant)},{layer,buf:hst,first:M31_W,gain:h}];
 }
-function m31Disk(c,center,alpha=1){
+function m31Disk(c,center,alpha=1,band=0){
   const gain=alpha*fadeLog(c.span,440,9600);
-  if(!flags.model||gain<.002)return;
+  if((!flags.model&&!band)||gain<.002)return;
   if(gpu.gl&&gpu.volume!==false){
     try{
       gpu.volume??=new DiskVolume(gpu.gl);
-      gpu.volume.paint(c,center,81500,M31_MAJOR,M31_NORMAL,gain,'m31');
+      const sole=band?fadeLog(c.span,5900,8800):0;
+      if(sole>0)gpu.volume.paint(c,center,81500,M31_MAJOR,M31_NORMAL,gain*sole,'infrared',band);
+      if(flags.model&&sole<1)gpu.volume.paint(c,center,81500,M31_MAJOR,M31_NORMAL,gain*(1-sole),'m31');
       return;
     }catch(err){gpu.volume=false;console.warn('Disk lighting unavailable',err)}
   }
@@ -121,12 +123,14 @@ function m31FieldStars(c,records){
   if(s>=1&&p.z>.04){
     const color=m31Index(chosen)>.95?'255,173,103':'142,208,255';
     const size=1.9+(1-fadeLog(s,1,250))*3.8;
-    glow(pen,p.x,p.y,size*9,color,.77);circle(pen,p.x,p.y,size,'#fffaf2');
+    if(!m31.band){
+      glow(pen,p.x,p.y,size*9,color,.77);circle(pen,p.x,p.y,size,'#fffaf2');
+    }
     p.size=max(9,size+3);m31Reticle(p,p.size+2);
     records.push({o:host,p,main:true,label:s>7000&&chosen===M31_ANCHOR?'Hubble field':m31Short(chosen)});
   }
   // Guideposts are real survey entries and stay attached to their sky rays.
-  if(s>14000||s<3||immersive||!flags.names)return;
+  if(m31.band||s>14000||s<3||immersive||!flags.names)return;
   const guides=[];
   const consider=(i,pos)=>{
     if(i===chosen)return;
@@ -199,12 +203,14 @@ function m31Planets(c,records){
 }
 function renderM31(){
   const c=m31Camera(),s=c.span;
-  if(flags.stars&&gpu.gl)gpu.draw(starBackdrop(),{...c,eye:O},.65);
+  if(!gpu.gl||gpu.volume===false)m31.band=0;
+  const overlay=m31.band?1-fadeLog(s,5900,8800):1;
+  if(flags.stars&&gpu.gl)gpu.draw(starBackdrop(),{...c,eye:O},.65*overlay);
   const disk={...c,eye:add(c.eye,c.aim,1/s),projectWorld:c.fromDisk};
-  m31Disk(disk,O);
+  m31Disk(disk,O,1,m31.band);
   const records=[];
-  m31.layers=m31Layers(c);
-  for(const {layer,buf,gain} of m31.layers)gpu.draw(buf,layer,gain);
+  m31.layers=overlay?m31Layers(c):[];
+  for(const {layer,buf,gain} of m31.layers)gpu.draw(buf,layer,gain*overlay);
   pen.save();
   m31FieldStars(c,records);m31Planets(c,records);
   m31Labels(records);pen.restore();
@@ -212,15 +218,31 @@ function renderM31(){
   m31Hud(c);
 }
 
-// Reproject the WISE W1 TAN grid onto the tilted plane. The existing volume
+// Reproject the aligned WISE W1 and W3 TAN grids onto the tilted plane. The existing volume
 // shader looks along -major for texture x and +minor for texture y. Smooth
 // blue LGGS sources into a separate false-color channel. Brightness, opacity
 // and diffuse shading are display choices, not measurements of extinction.
-let m31Texture;
+let m31Texture,m31Infrared;
 function m31Surface(){
   if(m31Texture)return m31Texture;
   const f=window.M31_FLUX,n=1024,side=81500*2.24,step=side/n;
   const bytes=new Uint8Array(n*n*4),blue=new Float32Array(n*n);
+  // Temper isolated foreground peaks before stretching the sky projection
+  // into a disk. The original flux arrays are never modified.
+  const diffuse=grid=>{
+    const a=grid.data,out=a.slice();
+    for(let j=n+1;j<a.length-n-1;j++){
+      const h=.5*(a[j-1]+a[j+1]),v=.5*(a[j-n]+a[j+n]);
+      const base=.5*(h+v);
+      out[j]=.36*base+.64*min(a[j],max(0,1.6*base+.022));
+    }
+    return out;
+  };
+  const w1=diffuse(f),w3=diffuse(window.M31_DUST);
+  // Single-band projections use the original signed grids, independent of
+  // the composite's foreground suppression and artificial lighting.
+  m31Infrared=new Uint8Array(n*n*4);
+  const sample=(a,j,u,v)=>lerp(lerp(a[j],a[j+1],u),lerp(a[j+n],a[j+n+1],u),v);
   const forward=sky(f.ra,f.dec),east=sky(f.ra+90,0),north=cross(forward,east);
   const basis=v=>[dot(v,east),dot(v,north),dot(v,forward)];
   const base=basis(M31_CENTER),u=basis(mul(M31_MAJOR,-step)),v=basis(mul(M31_MINOR,step));
@@ -244,16 +266,25 @@ function m31Surface(){
       const col=floor(px),line=floor(py);
       if(col<0||col>=1023||line<0||line>=1023)continue;
       const start=col+line*n,t=px-col;
-      const flux=lerp(lerp(f.data[start],f.data[start+1],t),
-        lerp(f.data[start+n],f.data[start+n+1],t),py-line);
-      const a=clamp(Math.asinh(max(0,flux-.008)*8)*.15);
-      const edge=smooth((1.13-r2)/.7);
-      const young=1-exp(-blue[j]*.13);
-      bytes[4*j]=255*edge*clamp(young*.94+a*.06);
-      bytes[4*j+1]=255*edge*clamp(.16*a+young*.19);
-      bytes[4*j+2]=255*edge*(young**4)*.67;
-      bytes[4*j+3]=255*edge*a*.71;
+      const flux=sample(w1,start,t,py-line);
+      const emission=sample(w3,start,t,py-line);
+      const stretch=1-smooth((r2-.96)/.18);
+      const raw1=sample(f.data,start,t,py-line),raw3=sample(window.M31_DUST.data,start,t,py-line);
+      m31Infrared[4*j]=255*stretch*clamp(Math.asinh(max(0,raw1-.01)*5)/6.5);
+      m31Infrared[4*j+1]=255*stretch*clamp(Math.asinh(max(0,raw3-.055)*5)/4.2);
+      const edge=smooth((1.10-r2)/.66);
+      const a=clamp(Math.asinh(max(0,flux-.019)*4.2)*.205);
+      const young=1-exp(-blue[j]*.155);
+      const filaments=clamp(Math.asinh(max(0,emission-.08)*2.6)*.40);
+      const knots=smooth((filaments-.25)/.61)*smooth(young*1.95);
+      bytes[4*j]=255*edge*young;
+      bytes[4*j+1]=255*edge*filaments;
+      bytes[4*j+2]=255*edge*knots;
+      bytes[4*j+3]=255*edge*a;
     }
   }
   return m31Texture=bytes;
+}
+function m31BandTexture(){
+  m31Surface();return m31Infrared;
 }

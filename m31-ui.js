@@ -56,21 +56,27 @@ function m31Hud(c){
   const inner=r<sys.span*.37&&!world;
   const phase=close?4:system?3:r<30?2:r<7300?1:0;
   const host=m31Short(m31.source),isAnchor=m31.source===M31_ANCHOR;
+  const band=m31.band;
   const title=close?world.name:!phase?'Andromeda':phase===1?(isAnchor||m31.source>=M31_W?'Hubble star field':'LGGS star field'):
     inner||phase===2||!flags.model?(isAnchor?'Red supergiant':'Stellar source'):'Planetary system';
-  const eyebrow=close?'M31  ·  Simulated planet':!phase?'Messier 31  ·  Local Group':
+  const eyebrow=band?'M31  ·  WISE W'+band+'  ·  '+(band===1?'3.4':'12')+' μm':close?'M31  ·  Simulated planet':!phase?'Messier 31  ·  Local Group':
     phase===1?'M31  ·  '+(isAnchor||m31.source>=M31_W?'HST / PHAT':'LGGS'):
     inner&&flags.model?'M31  ·  Simulated surface':phase===3&&flags.model?'M31  ·  Simulated orbits':'M31  ·  Catalog source';
-  const note=!phase?'2.5 million ly from Earth':phase===1?'Select a star to redirect':close?'Model orbit '+(world.a/AU).toFixed(1)+' AU':host;
+  const note=band?'Projected infrared brightness':!phase?'2.5 million ly from Earth':phase===1?'Select a star to redirect':close?'Model orbit '+(world.a/AU).toFixed(1)+' AU':host;
   const metric='View radius ≈ '+formatRadius(r);
-  const hash=[title,eyebrow,metric,note,flags.model,phase,host].join('|');
+  const showBands=!!gpu.volume&&r>=8800&&r<M31_OUT;
+  const hash=[title,eyebrow,metric,note,flags.model,phase,host,showBands,mobile()].join('|');
   if(lastHud!==hash){
     lastHud=hash;
-    $('#english').textContent=eyebrow.toUpperCase();
+    $('#m31-bands').hidden=!showBands;
+    $('main').classList.toggle('band-view',!!band);
+    for(const [id,value] of [['all',0],['w1',1],['w3',3]])$('#band-'+id).setAttribute('aria-pressed',value===band);
+    $('#english').textContent=band?eyebrow:eyebrow.toUpperCase();
     $('#current').textContent=title;
     $('#metric').innerHTML=metric+'<span>'+note+'</span>';
-    $('#obs-note').textContent=!phase?(flags.model&&gpu.volume?'Sky positions · WISE infrared':'Sky positions · photometry'):phase===1?'Positions · photometry':'Host position · photometry';
-    $('#sim-note').textContent=!flags.model?'Off':system?'Star · planets · orbits':r<30?'Star surface · planets':'Disk thickness · lighting';
+    $('#inf-note').textContent=band?'Disk projection':'Depth in the disk';
+    $('#obs-note').textContent=band?'WISE W'+band+' brightness':!phase?(flags.model&&gpu.volume?'Stars · WISE W1 + W3':'Sky positions · photometry'):phase===1?'Positions · photometry':'Host position · photometry';
+    $('#sim-note').textContent=band?'Display color only':!flags.model?'Off':system?'Star · planets · orbits':r<30?'Star surface · planets':'Thickness · color · shadows';
     $('#route-system').textContent=flags.model?'Planetary system':'Source';
     $('#m31-next').textContent=!flags.model?'Show simulation':close||inner?'System view':phase===3?'Visit planet':phase===0?'Enter star field':'Fly to system';
     $('#route button[data-step="0"]').textContent=mobile()?'M31':'Andromeda';
@@ -84,7 +90,7 @@ function m31Hud(c){
 }
 function m31Next(){
   const sys=m31Sys(),r=fieldRadius();
-  if(!flags.model){$('#model').checked=true;$('#model').onchange({target:$('#model')});return}
+  if(!flags.model){m31.band=0;$('#model').checked=true;$('#model').onchange({target:$('#model')});return}
   if(r>7300)m31Go(m31Field());
   else if(r>=sys.span*6||r<sys.span*.37||m31Offsets(r).zoom>.42)m31Go(sys.span,m31.source,-1,M31_POSE);
   else m31Go(sys.span*.012,m31.source,(m31World()||sys.worlds.find(w=>w.type==='ringed')).k);
@@ -112,3 +118,12 @@ $('#route-field').onclick=()=>m31Go(m31Field());
 $('#route-star').onclick=()=>m31Go(13);
 $('#route-system').onclick=()=>m31Go(flags.model?m31Sys().span:3,m31.source,-1,M31_POSE);
 $('#m31-next').onclick=m31Next;
+
+function setM31Band(band){
+  if(!m31.active||fieldRadius()<8800)return;
+  haltFlight();stopMove();setSpin(false);dismiss();closeSearch();closeOptions();
+  m31.band=band;m31.point=null;dirty=true;save();
+}
+$('#band-all').onclick=()=>setM31Band(0);
+$('#band-w1').onclick=()=>setM31Band(1);
+$('#band-w3').onclick=()=>setM31Band(3);

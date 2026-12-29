@@ -350,6 +350,14 @@ function checkAtlas() {
   assert.equal(M31_FLUX.unit,'MJy/sr');
   assert(M31_FLUX.data.every(Number.isFinite));
   assert(M31_FLUX.data[512*1024+512]>80);
+  for(const key of ['width','height','ra','dec','degPerPixel','x0','y0','projection','frame','unit','fwhmArcsec']){
+    assert.equal(M31_DUST[key],M31_FLUX[key],'WISE alignment '+key);
+  }
+  assert.equal(M31_DUST.microns,12);
+  assert.equal(M31_DUST.data.length,M31_FLUX.data.length);
+  assert(M31_DUST.data.every(Number.isFinite));
+  assert(M31_DUST.data[512*1024+512]>10);
+  assert.notEqual(M31_DUST.data[512*1024+512],M31_FLUX.data[512*1024+512]);
   for(let i=0;i<M31_COUNT;i+=83){
     const a=catalogOf(i),j=rowOf(i),ray=sky(a[j],a[j+1]);
     for(const thick of [false,true]){
@@ -362,10 +370,19 @@ function checkAtlas() {
   location.hash='#m31=7401';restore();
   assert(m31.active);
   close(fieldRadius(),M31_DISK,'start on disk');
+  const initialEye=m31Camera().eye;
+  for(const band of [1,3]){
+    $('#band-w'+band).onclick();
+    vector(m31Camera().eye,initialEye,'band changes preserve the camera');
+    location.hash='#'+m31Hash();restore();
+    assert.equal(m31.band,band);
+    assert.equal(m31.source,M31_ANCHOR);
+  }
   $('#inward').onclick();
   for(let frame=0;cruise&&frame<2000;frame++)tick(last+16.667);
   assert.equal(cruise,0);
   close(fieldRadius(),64*AU,'automatic arrival');
+  assert.equal(m31.band,0,'no infrared overlay in the planetary system');
   assert.equal(m31Sys().worlds.length,6);
   for(const w of m31Sys().worlds)close(hypot(...w.pos),w.a,'model orbit',1e-8);
   const ringed=m31Sys().worlds.find(w=>w.type==='ringed');

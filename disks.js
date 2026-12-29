@@ -63,13 +63,34 @@ class DiskVolume {
         front=max(front,t-halfWidth);
         end=min(end,t+halfWidth);
         if(end<=front)discard;
+        if(bar< -1.5){
+          if(t<=0.)discard;
+          vec2 coords=.5+(origin+ray*t).xy/2.24;
+          vec2 flux=texture2D(density,coords).rg;
+          vec3 cold=vec3(.48,.80,1.12)*flux.r+vec3(.56,.26,.06)*pow(flux.r,2.);
+          vec3 warm=vec3(1.23,.47,.18)*flux.g+vec3(.10,.60,.84)*pow(flux.g,2.4);
+          gl_FragColor=vec4(alpha*(bar< -2.5?warm:cold),0.);
+          return;
+        }
         float stepSize=(end-front)/14.;
         vec3 pos=origin+ray*(front+stepSize*.5);
         vec3 light=vec3(0.);
         float trans=1.;
         for(int i=0;i<14;i++){
           float h=abs(pos.z);
-          vec4 g=texture2D(density,.5+pos.xy/2.24,bar<0.?2.1:0.);
+          vec4 g=texture2D(density,.5+pos.xy/2.24,bar<0.?3.25:0.);
+          if(bar<0.){
+            // Integrate a soft stellar volume. Resolve high-frequency
+            // structures at the disk intersection to avoid layered ghosts.
+            float r=length(pos*vec3(1.,1.,1.7));
+            float core=exp(-13.*r)+3.2*exp(-75.*r);
+            vec3 bulge=vec3(1.2,.77,.42)*core;
+            vec3 disk=g.a*vec3(.75,.56,.48)*exp(-h*26.);
+            vec3 scatter=g.r*vec3(.10,.30,.62)*exp(-h*33.);
+            light+=stepSize*(6.5*disk+9.*bulge+7.5*scatter);
+            pos+=stepSize*ray;
+            continue;
+          }
           float layer=exp(-h*29.);
           float dust=exp(-h*52.)*g.g*stepSize*62.;
           vec3 p=pos*vec3(mix(1.,.65,max(bar,0.)),1.05,1.38);
@@ -94,13 +115,28 @@ class DiskVolume {
           vec2 offset=ray.xy*(.0035/abs(slope));
           vec4 frontLayer=texture2D(density,uv-offset);
           vec4 backLayer=texture2D(density,uv+offset);
-          vec3 cold=vec3(.27,.54,1.)*(.79*young.r+.11*backLayer.r);
-          vec3 knots=vec3(1.1,.16,.36)*young.b;
-          vec3 hot=vec3(.71,.78,1.)*pow(young.r,3.);
-          float depth=.21*backLayer.g+.81*young.g+1.04*frontLayer.g;
-          float shade=1.-.8*aspect*(1.-exp(-depth*1.15));
-          light=light*shade+(cold+knots+hot)*mass*exp(-depth*1.23);
-          light+=mass*vec3(.22,.32,.48)*frontLayer.r*exp(-frontLayer.g*2.);
+          if(bar<0.){
+            vec4 wide=texture2D(density,uv,2.45);
+            float center=1.-smoothstep(.035,.31,length(plane.xy));
+            float contrast=max(0.,young.g-wide.g);
+            float filament=(young.g+1.85*contrast)*(1.-.83*center);
+            float depth=filament+frontLayer.g*(1.-center)*.26;
+            vec3 blue=vec3(.20,.57,1.28)*young.r*(.55+young.r);
+            vec3 rose=vec3(1.23,.26,.29)*young.b;
+            vec3 gas=vec3(.28,.115,.074)*filament;
+            vec3 hot=vec3(.72,.85,1.)*pow(young.r,4.);
+            vec3 grain=vec3(.93,.71,.53)*max(0.,young.a-wide.a);
+            light*=mix(vec3(1.),exp(-depth*vec3(1.42,1.67,1.95)),aspect);
+            light+=mass*((blue+hot)*exp(-.91*depth)+.63*rose+.62*gas+.085*grain);
+          }else{
+            vec3 cold=vec3(.27,.54,1.)*(.79*young.r+.11*backLayer.r);
+            vec3 knots=vec3(1.1,.16,.36)*young.b;
+            vec3 hot=vec3(.71,.78,1.)*pow(young.r,3.);
+            float depth=.21*backLayer.g+.81*young.g+1.04*frontLayer.g;
+            float shade=1.-.8*aspect*(1.-exp(-depth*1.15));
+            light=light*shade+(cold+knots+hot)*mass*exp(-depth*1.23);
+            light+=mass*vec3(.22,.32,.48)*frontLayer.r*exp(-frontLayer.g*2.);
+          }
         }
         float b=length(origin-ray*off);
         if(off<0.)light+=vec3(1.,.82,.63)*(.23*exp(-b*13.)+3.*exp(-b*117.));
@@ -126,14 +162,16 @@ class DiskVolume {
     if(this.textures.has(barred))return this.textures.get(barred);
     const tex=gl.createTexture(),size=1024;
     gl.bindTexture(gl.TEXTURE_2D,tex);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,barred==='m31'?m31Surface():preparedMaps.get(barred)||diskMap(size,barred?345:712,barred));
+    const pixels=barred==='infrared'?m31BandTexture():barred==='m31'?m31Surface():
+      preparedMaps.get(barred)||diskMap(size,barred?345:712,barred);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
     preparedMaps.delete(barred);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     this.textures.set(barred,tex);return tex;
   }
-  paint(c,world,radius,axis,normal,opacity,barred){
+  paint(c,world,radius,axis,normal,opacity,barred,band=0){
     const gl=this.gl,u=this.u;
     const z=norm(normal),y=norm(cross(z,axis)),x=cross(z,y);
     const local=p=>[dot(x,p),dot(y,p),dot(z,p)];
@@ -153,7 +191,7 @@ class DiskVolume {
     gl.uniform3fv(u.origin,local(mul(add(mul(c.eye,c.span),world,-1),1/radius)));
     for(const n of ['right','up','back'])gl.uniform3fv(u[n],local(c[n]));
     gl.uniform2f(u.frame,W,H);gl.uniform2f(u.center,CX,CY);
-    gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.alpha,opacity*smooth((r-3)/8));gl.uniform1f(u.bar,barred==='m31'?-1:barred?1:0);
+    gl.uniform1f(u.focal,c.focal);gl.uniform1f(u.alpha,opacity*smooth((r-3)/8));gl.uniform1f(u.bar,band===1?-2:band===3?-3:barred==='m31'?-1:barred?1:0);
     gl.enable(gl.SCISSOR_TEST);gl.scissor(l*DPR,b*DPR,Math.ceil(w*DPR),Math.ceil(h*DPR));
     gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);
   }

@@ -10,7 +10,7 @@ const M31_NORMAL = cross(M31_MAJOR,M31_MINOR);
 const M31_W = window.M31_WIDE.length/4, M31_COUNT = M31_W + window.M31_HST.length/4;
 const M31_ANCHOR = 7401, M31_DISK = 63800, M31_OUT = 320000;
 const M31_POSE = {yaw:2.65-1.38,pitch:.35-.43};
-const m31 = {active:false, source:M31_ANCHOR, planet:-1, motion:null, data:null, system:null};
+const m31 = {active:false, band:0, source:M31_ANCHOR, planet:-1, motion:null, data:null, system:null};
 const catalogOf = i => i<M31_W ? window.M31_WIDE : window.M31_HST;
 const rowOf = i => 4*(i<M31_W ? i : i-M31_W);
 const validSource = i => Number.isInteger(i)&&i>=0&&i<M31_COUNT;
@@ -108,6 +108,7 @@ function m31Camera(){
 }
 function m31Frame(active){
   m31.active=active;m31.motion=null;lastHud=-1;
+  if(!active){m31.band=0;$('#m31-bands').hidden=true;$('main').classList.remove('band-view')}
   $('main').classList.toggle('in-m31',active);
   $('#inward').title=active?'Fly into M31 · Hold W':'Fly toward the Sun · Hold W';
   $('#outward').title=active?'Fly back toward the Local Group · Hold S':'Fly toward the horizon · Hold S';
@@ -117,6 +118,7 @@ function m31Frame(active){
   hot=[];dirty=true;
 }
 function m31SetRadius(r){
+  if(r<5900||r>=M31_OUT)m31.band=0;
   level=goal=levelAt(r);state.zoom=1;dirty=true;
 }
 function dockM31(){
@@ -214,10 +216,11 @@ function restoreM31(h){
   const angle=(a,b)=>Number.isFinite(a)?a%TAU:b;
   state={...baseState(),yaw:angle(yaw,M31_POSE.yaw),pitch:angle(pitch,M31_POSE.pitch)};
   if(pan.length===3&&pan.every(n=>abs(n)<1e9))state.shift=pan;
+  m31.band=h.get('band')==='w1'?1:h.get('band')==='w3'?3:0;
   m31SetRadius(Number.isFinite(r)&&r>0?clamp(r,m31Limit(),M31_OUT):M31_DISK);
   focus=selected=null;detail.hidden=true;m31Frame(true);
 }
 function m31Hash(){
   const a=[m31.source,+fieldRadius().toPrecision(10),m31.planet,...[state.yaw%TAU,state.pitch%TAU,...state.shift].map(x=>+x.toFixed(6))];
-  return 'm31='+a.join(',')+'&layers='+Object.values(flags).map(Number).join('');
+  return 'm31='+a.join(',')+(m31.band?'&band=w'+m31.band:'')+'&layers='+Object.values(flags).map(Number).join('');
 }
