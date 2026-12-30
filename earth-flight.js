@@ -95,9 +95,9 @@ function earthFlightPose(time,path){
   visit.leg=across+descent;
   const portrait=path.direct?0:smooth((1.63-W/H)/.68);
   visit.mag=path.direct?lerp(1,path.mag,inward):1+(.37-.25*portrait)*day*(1-across)+(.18-.12*portrait)*descent;
-  visit.body=targetBody!==earth?path.body:descent>0?landing.key:across>.5?'moon':'earth';
+  visit.body=targetBody!==earth||isEarthOrbit(path.body)?path.body:descent>0?landing.key:across>.5?'moon':'earth';
   const step=(a,b,t)=>a+shortAngle(b-a)*t;
-  const spinning=visitPose(targetBody===earth?'earth':path.body);
+  const spinning=visitPose(targetBody===earth&&!isEarthOrbit(path.body)?'earth':path.body);
   const lunar=lunarPose(visit.time),site=lunarPose(visit.time,siteById(landing?.key));
   for(const key of ['yaw','pitch','orbit']){
     let v=step(from[key],solarView[key],depart);
@@ -149,7 +149,13 @@ function quickSolarVisitFrame(now){
   const time=clamp(now-anim.start,0,anim.ms);
   earthFlightPose(time,anim.solarRoute);
   dirty=true;
-  if(time===anim.ms){anim=null;goal=level;save()}
+  if(time===anim.ms){
+    const {nextVisit,playOrbit}=anim;
+    anim=null;goal=level;
+    if(visit.leo&&!still&&playOrbit!==false)setVisitPlaying(true);
+    if(nextVisit)openVisit(nextVisit);
+    else save();
+  }
 }
 $('#earth-open').onclick=()=>openVisit('earth');
 // Keep the landing page independent of the three large terrestrial maps.

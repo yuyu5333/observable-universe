@@ -156,9 +156,9 @@ assert(scripts.indexOf('navigation.js') < scripts.indexOf('scene.js'));
 // renderer constructor. Do not replace or truncate any of the camera code.
 const listeners = {}, elements = new Map();
 const labelPen={
-  lines:[],save(){},restore(){},beginPath(){this.path=[]},
+  lines:[],save(){},restore(){},setLineDash(){},beginPath(){this.path=[]},
   moveTo(x,y){this.path.push([x,y])},lineTo(x,y){this.path.push([x,y])},
-  arc(){},fill(){},stroke(){if(this.path.length)this.lines.push(this.path)},
+  arc(){},fill(){},stroke(){if(this.path.length)this.lines.push(this.path);if(this.strokeStyle==='#73f7e07a')this.stationLine=this.path},
   measureText(text){return {width:7.5*text.length}}
 };
 function element() {
@@ -273,6 +273,50 @@ function checkAtlas() {
     }
   }
   assert.equal(new Set(catalog.map(o => o.id)).size, catalog.length);
+  {
+    // Independent Vallado C++ SGP4 reference (python-sgp4 2.25, WGS-72)
+    // and WGS-84 geodetic coordinates at a common instant. This catches a
+    // swapped station, a local-time epoch or a flipped Earth longitude.
+    const when=Date.parse('2026-12-29T18:00:00Z');
+    for(const [id,norad,r,lat,lon,h,v] of [
+      ['iss',25544,[4008.243409,-1619.643147,-5248.841522],-50.700766,-30.206995,434.598409,7.650405],
+      ['tiangong',48274,[-3470.933951,3743.561434,-4449.000527],-41.251126,124.631445,402.767884,7.668618],
+      ['hubble',20580,[700.559456,-5976.556821,3249.877745],28.522489,-91.51886,465.694434,7.639349],
+      ['landsat-9',49260,[-1105.204496,-114.091211,-7001.213641],-81.035773,177.689373,731.552834,7.487935]
+    ]){
+      const o=byId(id);
+      assert(o&&o.host==='earth'&&o.norad===norad,'searchable Earth orbiter · '+id);
+      const p=orbitSample(o,when);
+      assert(hypot(...add(p.teme,r,-1))<.002,'TEME kilometers · '+id);
+      assert(abs(p.lat-lat)<.00003&&abs(p.lon-lon)<.00003,'subpoint degrees · '+id);
+      assert(abs(p.height-h)<.002&&abs(p.speed-v)<.00001,'geodetic altitude and inertial speed · '+id);
+      const later=orbitSample(o,when+60000);
+      assert(hypot(...add(later.teme,p.teme,-1))>440,'one UTC minute moves '+id);
+      const frame=orbitFrame(when);
+      const point=surfaceNormal(frame,p);
+      assert(dot(point,norm(p.xyz))>.99999,'map meridian aligned to the propagated position');
+      const eye=camera(360,270,240,.3,-.1,3.2,O),center={x:360,y:270,size:170};
+      assert.equal(typeof orbitGeometry,'function','project the orbital tracks into the Earth view');
+      const wide=orbitGeometry(eye,center);
+      assert(!wide.project(mul(eye.back,-6800)).visible,'hide a spacecraft behind the planet');
+      assert(wide.project(mul(eye.back,6800)).visible,'keep a spacecraft above the near side');
+      assert(wide.project(mul(eye.right,6800)).visible,'show a spacecraft beyond the limb');
+      for(let i=0;i<=40;i++){
+        const g=orbitGeometry(eye,center,p,i/40);
+        const pos=g.project(p.xyz);
+        assert(Number.isFinite(pos.x+pos.y+g.planet.size)&&g.planet.size>=170);
+        assert(abs(dot(g.up,g.right))<1e-8&&dot(cross(g.right,g.up),g.back)>.99999);
+        if(i===40){
+          assert(pos.visible&&hypot(pos.x-360,pos.y-270)<.01,'track the actual position above the horizon');
+          assert(pos.y<g.planet.y-g.planet.size);
+          const n=orbitSurface(.2,.45,g.inverseDistance);
+          const repro=g.project(mul(add(add(mul(g.right,n[0]),g.up,n[1]),g.back,n[2]),6371));
+          assert(abs((repro.x-g.planet.x)/g.planet.size-.2)<.0001);
+          assert(abs((repro.y-g.planet.y)/g.planet.size+.45)<.0001);
+        }
+      }
+    }
+  }
   assert.equal(stages.length, 7);
   assert.equal(objects.length, 48);
   assert.equal(bodies.length, 9);
@@ -667,7 +711,21 @@ function checkAtlas() {
     assert(pixel()[0]<20,'unlit night surface');
     assert.equal(pixel('globe',1.15,0)[3],0,'transparent space outside the atmosphere');
     assert.equal(pixel('globe',.8,.6).every(Number.isFinite),true,'finite limb');
+    view.inverseDistance=.94;view.sun=[0,0,1];
+    const horizon=pixel('globe',.9999,0);
+    assert(horizon[2]>180&&horizon[2]>horizon[1],'retain the thin blue limb at orbital height in Canvas');
+    sample.day=fill([0,0,120,255]);
+    const n=orbitSurface(.65,0,view.inverseDistance);
+    const observer=norm(add([0,0,1],n,-view.inverseDistance));
+    view.sun=add(mul(n,2*dot(observer,n)),observer,-1);
+    const glare=pixel('globe',.65,0);
+    assert(glare[0]>100&&glare[0]>pixel('globe',.25,0)[0]+85,'the ocean reflects sunlight toward the local eye');
     assert(earthCaption('surface').en.includes('Loading'));
+    assert.equal(typeof orbitCloudTexture,'function','repeatable cloud detail for the simulated near view');
+    const fine=orbitCloudTexture();
+    assert.equal(fine.length,64**3);
+    assert.deepEqual(fine,orbitCloudTexture(),'a saved view has stable cloud texture');
+    assert(abs(fine.reduce((sum,v)=>sum+v,0)/fine.length-127.5)<1,'the modulation is centered');
     earthMaps.day.failed=true;
     assert(/unavailable/.test(earthCaption('surface').en),'never present a fallback drawing as measured terrain');
     earthMaps.day.failed=false;
@@ -2520,7 +2578,11 @@ function checkAtlas() {
   W=320;H=568;frameAtlas();updateHud(active());
   search.value='';listMatches();
   assert(!$('#solar-picker').hidden&&$('#solar-dock').hidden);
-  assert.equal($('#solar-picker').items.length,10,'narrow displays keep all ten destinations');
+  for(const picker of [$('#solar-picker'),$('#solar-dock')]){
+    assert.equal(picker.items.length,12,'Sun, eight planets, Moon and both space stations');
+    for(const o of [...bodies,moon,orbiter('iss'),orbiter('tiangong')])
+      assert(picker.items.some(item=>item.title==='Visit '+o.name),'a direct Solar System shortcut to '+o.name);
+  }
   closeSearch();
   [W,H]=beforeSolarSize;frameAtlas();
   location.hash='#visit=earth&ring=119000';restore();updateHud(0);
@@ -2598,6 +2660,341 @@ function checkAtlas() {
   vector(journeyEye(),manual,'take control in a direct Earth approach');
   listeners.motion({matches:true});
   console.log('Earth flight, day and night maps, lunar approach and reverse seek checks passed.');
+  {
+    for(const [q,id] of [['satellites','satellites'],['Satellite','satellites'],['Low Earth orbit','satellites'],
+      ['Space station','satellites'],['ISS','iss'],['International Space Station','iss'],
+      ['Tianhe','tiangong'],['48274','tiangong'],['HST','hubble'],['Landsat 9','landsat-9'],
+      ['\u56fd\u9645\u7a7a\u95f4\u7ad9','iss'],['\u5929\u5bab\u7a7a\u95f4\u7ad9','tiangong'],
+      ['\u54c8\u52c3\u7a7a\u95f4\u671b\u8fdc\u955c','hubble'],['\u4eba\u9020\u536b\u661f','satellites']]){
+      resetFlight(2);search.value=q;listMatches();
+      assert.equal(results[0]?.id,id,'search for '+q);
+      selectObject(results[0],true);
+      tick(last+1);updateHud(0);
+      assert(visitHost()===earth&&visit.body===id,'reduced motion opens the requested spacecraft directly · '+id);
+      assert(!visit.playing&&!$('#orbit-fleet').hidden&&!$('#orbit-track').hidden);
+    }
+    search.value='\u536b\u661f';listMatches();
+    assert(results[0]===orbitGroup&&orbiters.every(o=>results.includes(o)),'search for all satellites');
+    listeners.motion({matches:false});
+    resetFlight(2);selectObject(byId('tiangong'),true);
+    assert(anim?.solarRoute,'spacecraft flight passes the planetary system');
+    tick(anim.start+anim.ms+1);
+    assert(visitHost()===earth&&anim,'approach continues inward from Earth');
+    tick(anim.start+anim.ms+1);updateHud(0);
+    assert(visit.body==='tiangong'&&visit.playing,'arrive in a moving chase view');
+    search.value='';listMatches();
+    assert.equal($('#solar-picker').choice,orbiter('tiangong'),'highlight the followed station among the solar destinations');
+    assert.deepEqual(results.slice(0,4),orbiters,'suggest spacecraft at the top of Explore in orbit');
+    assert(visit.playing,'browsing destinations keeps the orbit running');
+    closeSearch();
+    $('#model').onchange({target:{checked:false}});updateHud(0);
+    assert(visit.playing&&$('#orbit-dawn').hidden,'keep the derived marker moving when hiding the model');
+    $('#model').onchange({target:{checked:true}});updateHud(0);
+    assert(visit.playing&&!$('#orbit-dawn').hidden);
+    const start=visit.leo.ms;
+    advanceVisit(2);
+    assert.equal(visit.leo.ms,start+2000*visit.leo.rate,'speed scales elapsed seconds');
+    const plus=$('#plus');
+    plus.setPointerCapture=()=>{};
+    plus.onpointerdown({button:0,pointerId:331});
+    plus.onpointerup({type:'pointerup',pointerId:331});
+    assert(visit.playing&&pendingZoom<0,'zoom does not pause a spacecraft while it moves');
+    $('#spin').onclick();
+    assert(visit.playing&&spinning,'turn the hull independently of orbital time');
+    $('#spin').onclick();
+    assert(visit.playing&&!spinning,'stop turning without stopping time');
+    $('#inward').onclick();
+    assert(visit.playing&&cruise===-1,'keep orbital time during a hands-free close-up');
+    $('#inward').onclick();
+    assert(visit.playing&&!cruise);
+    $('#orbit-play').onclick();
+    const paused=visit.leo.ms;
+    $('#spin').onclick();$('#spin').onclick();
+    assert(!visit.playing,'inspecting a frozen orbit leaves the selected instant intact');
+    openVisit('iss');tick(anim.start+anim.ms+1);updateHud(0);
+    assert(!visit.playing&&visit.leo.ms===paused,'a paused clock stays put between spacecraft');
+    $('#orbit-phase').oninput({target:{value:'2500'}});updateHud(0);
+    assert.equal(visit.leo.ms,Date.parse('2026-12-29T18:00:00Z'));
+    assert($('#orbit-clock').textContent.includes('18:00:00'),'UTC scrubber');
+    assert($('#metric').innerHTML.includes('435 km'),'changing altitude on the HUD');
+    $('#orbit-speed').onclick();
+    const rate=visit.leo.rate;
+    assert.notEqual(rate,180,'change speed independently of the local camera');
+    const saved=visitHash();
+    location.hash='#visit=iss'+saved;restore();updateHud(0);
+    assert.equal(visit.leo.rate,rate);
+    assert.equal(visit.leo.ms,Date.parse('2026-12-29T18:00:00Z'));
+    assert(!visit.playing&&visit.body==='iss','restore a dated view at rest');
+    assert(!$('#orbit-fleet').hidden);
+    assert.equal(typeof orbitTrail,'function','map the preceding orbit of each spacecraft');
+    for(const o of orbiters){
+      const ms=visit.leo.ms;
+      for(const t of [ms,ms+2500,ms-5000,ms+43200000]){
+        const trail=orbitTrail(o,t);
+        assert(trail.length>=150,'resolve the limb crossing');
+        assert(hypot(...add(trail.at(-1),orbitSample(o,t).xyz,-1))<.01,'trail meets the marker after a seek');
+        const start=orbitSample(o,t-o.data.period*1000);
+        assert(hypot(...add(trail[0],start.xyz,-1))<.01,'one orbit without an invented closing segment');
+      }
+    }
+    location.hash='#visit=satellites&play=0';restore();updateHud(0);frameAtlas();
+    const overlay=orbitLayout(getCam());
+    assert.equal(overlay.bodies.length,4,'all four are above the apparent limb on arrival');
+    assert.equal(typeof $('#orbit-map-toggle').onclick,'function','optional ground track map');
+    assert($('#orbit-map').hidden,'start with the full view of Earth');
+    $('#orbit-map-toggle').onclick();updateHud(0);
+    assert(!$('#orbit-map').hidden&&visitHash().includes('&track=1'));
+    assert.equal(typeof orbitMapFrame,'function','reserve space for the map when following a spacecraft');
+    const original=[W,H];
+    for(const [w,h] of [[320,568],[375,667],[390,844],[428,926],[568,320],[667,375],[844,390],
+      [608,720],[720,960],[768,1024],[917,1056],[960,575],[1080,720],[1280,720],[1440,900]]){
+      W=w;H=h;frameAtlas();
+      const {box}=orbitMapFrame(w,h);
+      const dx=max(0,box.l-CX,CX-box.r),dy=max(0,box.t-CY,CY-box.b);
+      assert(hypot(dx,dy)>.96*R,'the ground map clears the hull at '+w+' × '+h);
+      assert(R>=41&&box.l>=0&&box.r<w&&box.t>=0&&box.b<h-(h<=540?114:140),'use the visible region at '+w+' × '+h);
+    }
+    [W,H]=original;frameAtlas();
+    const time=visit.leo.ms;
+    for(const o of orbiters){
+      // At these times the shortest camera turn changes sign while the
+      // spacecraft is still moving. Keep following the initially chosen arc.
+      for(const [rate,hm] of [[180,['14:00','16:12','15:30','14:24']],
+        [600,['12:24','14:36','12:18','14:18']]]){
+        const t=Date.parse('2026-12-29T'+hm[orbiters.indexOf(o)]+':00Z');
+        const cam=getCam(),center={x:640,y:330,size:186};
+        const az=orbitPasses(o).az,bearing=az-(az>0?.49:-.49);
+        for(const reverse of [false,true]){
+          const transport={};
+          let previous;
+          for(let step=0;step<=116;step++){
+            const p=orbitSample(o,t+1000*rate*step/60);
+            const fraction=smooth(step/116);
+            const g=orbitGeometry(cam,center,p,reverse?1-fraction:fraction,bearing,transport);
+            if(previous)for(const axis of ['right','up','back'])
+              assert(dot(previous[axis],g[axis])>cos(12*RAD),'smooth moving camera · '+[o.id,rate,reverse,step]);
+            previous=g;
+          }
+        }
+      }
+      const paths=groundTrack(o,time);
+      const end=paths.at(-1).at(-1),p=orbitSample(o,time);
+      close(end.x,.5+p.lon/360,'correct ground longitude');
+      close(end.y,.5-p.lat/180,'north at the top');
+      assert(paths.length>1,'split a revolution at the date line');
+      for(const part of paths){
+        for(let i=1;i<part.length;i++){
+          const {x,y}=part[i];
+          assert(x>=0&&x<=1&&y>=0&&y<=1,'point is inside the world map');
+          assert(abs(x-part[i-1].x)<.1,'no connector across the date line');
+        }
+      }
+      const old=orbitSample(o,time-1000*o.data.period);
+      close(paths[0][0].x,.5+old.lon/360,'the previous ground point uses its own sidereal time');
+    }
+    const sunFrame=orbitFrame(time);
+    for(const u of [0,.17,.51,.99]){
+      const n=surfaceNormal(sunFrame,{lon:u*360-180,lat:terminatorLatitude(sunFrame,u)/RAD});
+      assert(abs(dot(n,sunFrame.sun))<1e-6,'the map terminator agrees with the globe');
+    }
+    location.hash='#visit=tiangong'+visitHash();restore();updateHud(0);
+    assert(!$('#orbit-map').hidden&&visit.body==='tiangong','restore a selected vehicle with the map open');
+    openVisit('satellites');tick(anim.start+anim.ms+1);updateHud(0);
+    assert(!$('#orbit-map').hidden&&visit.leo.ms===time,'keep map and UTC on the return to orbit');
+    $('#orbit-map-toggle').onclick();updateHud(0);
+    assert($('#orbit-map').hidden&&!visitHash().includes('&track='));
+    assert.equal(typeof craftMesh,'function','an inspectable 3D model for every orbital destination');
+    // Look for disconnected hardware in projection, allowing a few
+    // subpixel struts to disappear at this low raster resolution.
+    function detachedPixels(mesh,o,index){
+      const n=384,rgba=new Uint8ClampedArray(n*n*4),z=new Float32Array(n*n);
+      const basis=craftBasis(o,TAU*index/8,sin(2.6*index)*.48);
+      rasterCraft(mesh,basis,norm([-.3,.4,1]),1,n,rgba,z);
+      const queue=new Int32Array(n*n),steps=[1,n,n-1,n+1,-1,-n,-n+1,-n-1];
+      let total=0,largest=0;
+      for(let i=3;i<rgba.length;i+=4)if(rgba[i]){
+        let tail=0;
+        rgba[i]=0;queue[tail++]=i;
+        for(let head=0;head<tail;head++)for(const d of steps){
+          const j=queue[head]+4*d;
+          if(rgba[j]){rgba[j]=0;queue[tail++]=j}
+        }
+        total+=tail;largest=max(largest,tail);
+      }
+      return total-largest;
+    }
+    for(const o of orbiters){
+      const mesh=craftMesh(o);
+      for(const index of [0,1,2,5,6])assert(detachedPixels(mesh,o,index)<60,
+        o.id+' · no visibly detached panels or lids from angle '+index);
+      assert(mesh.vertices.length>0&&mesh.vertices.length%36===0);
+      assert(mesh.pivot?.every(Number.isFinite)&&hypot(...mesh.pivot)<1,'a point inside the spacecraft for close inspection');
+      if(o.id==='iss'){
+        // Count one outward normal per inclined pane and the nadir disk.
+        const normals=new Set();
+        for(let i=0;i<mesh.vertices.length;i+=12)if(mesh.vertices[i+11]===6&&mesh.vertices[i+5]<-.5)
+          normals.add(mesh.vertices.slice(i+3,i+6).join(','));
+        assert.equal(normals.size,7,'the Cupola has a nadir and six side windows');
+      }
+      for(const yaw of [0,.8,PI,4.1]){
+        const angle=craftBasis(o,yaw,.3),p=mesh.pivot;
+        const {x,y}=craftOffset(mesh,angle,3.25);
+        const scale=.97/(1-.19*dot(angle.back,p));
+        close(scale*dot(p,angle.right)+x,0,'keep the payload in frame when zooming');
+        close(-scale*dot(p,angle.up)+y,0,'rotate close to the instrument');
+        const wide=craftOffset(mesh,angle,1);
+        assert(hypot(wide.x,wide.y)<1e-6,'the whole span is centered on arrival');
+      }
+      const spans=[0,0,0],cells=[false,false];
+      for(let j=0;j<mesh.vertices.length;j+=12){
+        const v=mesh.vertices.subarray(j,j+12);
+        assert(v.every(Number.isFinite));
+        assert(hypot(...v.slice(0,3))<=1.00001,'fit every appendage inside the inspection radius');
+        assert(abs(hypot(...v.slice(3,6))-1)<.0001,'unit shading normal on '+o.id);
+        for(let i=0;i<3;i++)spans[i]=max(spans[i],abs(v[i]));
+        if(v[11]===3||v[11]===4)cells[Number(v[0]>0)]=true;
+      }
+      assert(spans.every(x=>x>.05),'model has physical depth on '+o.id);
+      assert(cells[0]||cells[1],'includes solar cells on '+o.id);
+      if(o.id!=='landsat-9')assert(cells.every(Boolean),'paired solar groups');
+      const front=craftBasis(o,0,0),turn=craftBasis(o,PI/2,0);
+      assert(dot(front.back,turn.back)<.7,'drag rotates the hull in 3D');
+      assert(abs(dot(front.up,front.right))<1e-6);
+      assert.equal(typeof rasterCraft,'function','render even when WebGL is disabled');
+      const pixels=new Uint8ClampedArray(200*200*4),depth=new Float32Array(200*200);
+      const light=norm([-.28,.44,1]);
+      rasterCraft(mesh,front,light,1,200,pixels,depth);
+      const count=pixels.filter((v,j)=>j%4===3&&v>0).length;
+      assert(count>1200&&count<30000,'recognizable silhouette on a small screen · '+o.id);
+      const day=pixels.slice(),sum=pixels.reduce((a,x)=>a+x,0);
+      rasterCraft(mesh,front,light,0,200,pixels,depth);
+      assert(pixels.reduce((a,x)=>a+x,0)<sum,'shade the body inside the shadow');
+      rasterCraft(mesh,turn,light,1,200,pixels,depth);
+      assert(pixels.filter((x,i)=>x!==day[i]).length>4000,'inspection changes the image');
+    }
+    assert.equal(craftSunlight([6800,0,0],[1,0,0]),1,'station on the day side');
+    assert.equal(craftSunlight([-6800,0,0],[1,0,0]),0,'Earth blocks the Sun');
+    assert.equal(craftSunlight([-500,6700,0],[1,0,0]),1,'direct sunlight above the limb');
+    assert(overlay.bodies.every(b=>b.p.x>0&&b.p.x<W&&b.p.y>0&&b.p.y<H));
+    const spot=overlay.bodies.find(b=>b.o.id==='tiangong').p;
+    const dims=[W,H];
+    for(const [w,h] of [[600,920],[720,960],[768,1024],[820,1180],[1024,820],[920,730]]){
+      W=w;H=h;frameAtlas();
+      const disk=orbitLayout(getCam()).g.planet;
+      assert(disk.x+disk.size*1.12<w-65,'tracks clear the zoom controls on '+w+' × '+h);
+    }
+    [W,H]=dims;frameAtlas();
+    // 10 s brackets computed in the independent SGP4 run for a cylindrical
+    // Earth shadow, using a low-precision solar vector and a 6,371 km Earth.
+    for(const [id,utc] of [['iss','23:29:50'],['tiangong','00:08:30'],['hubble','23:44:40'],['landsat-9','23:45:10']]){
+      location.hash='#visit='+id+'&play=0';restore();updateHud(0);
+      const end=Date.parse('2026-12-'+(utc.startsWith('00')?'30':'29')+'T'+utc+'Z');
+      assert.equal(typeof $('#orbit-dawn').onclick,'function','seek orbital sunrise');
+      $('#orbit-dawn').onclick();updateHud(0);
+      assert(!visit.playing&&abs(visit.leo.ms-end)<12000,'rise in the correct 10 s interval on '+id);
+      const layout=orbitLayout(getCam());
+      const sun=orbitSunPoint(layout.g,layout.view);
+      const {x,y,size}=layout.g.planet;
+      assert(sun&&abs(hypot(sun.x-x,sun.y-y)/size-1)<.05,'Sun on apparent limb');
+      assert(sun.x>0&&sun.x<W&&sun.y>0&&sun.y<H,'rise within the frame');
+      for(const [w,h] of [[390,844],[414,900],[768,1024],[1280,720]]){
+        W=w;H=h;frameAtlas();
+        const {g,view}=orbitLayout(getCam()),glint=orbitSunPoint(g,view);
+        assert(glint.x>22&&glint.x<w-22,'keep the sunrise clear of the viewport edge on '+w+' · '+id);
+      }
+      const dawn=visit.leo.ms;
+      visit.ground=true;
+      for(const [w,h] of [[1024,768],[1280,720],[844,390],[320,568]]){
+        W=w;H=h;frameAtlas();
+        const box=orbitMapFrame(w,h).box;
+        for(const ms of orbitPasses(byId(id)).rises){
+          visit.leo.ms=ms;
+          const {g,view}=orbitLayout(getCam()),{x,y}=orbitSunPoint(g,view);
+          const pad=min(18,.16*R);
+          assert(x>box.r+pad||x<box.l-pad||y>box.b+pad||y<box.t-pad,
+            'map clears the sunrise on '+w+' × '+h+' · '+id);
+        }
+      }
+      visit.ground=false;visit.leo.ms=dawn;
+      [W,H]=dims;frameAtlas();
+      const light=ms=>craftSunlight(orbitSample(byId(id),ms).xyz,orbitFrame(ms).sun);
+      assert(light(end-60e3)===0&&light(end+60e3)===1,'crossing goes from shade to sunlight');
+    }
+    hot=overlay.bodies;
+    assert.equal(pick(spot.x,spot.y).id,'tiangong','spacecraft targets survive Earth hit testing');
+    location.hash='#visit=satellites&play=0';restore();updateHud(0);
+    showHover(byId('iss'));
+    assert(!$('#tooltip').hidden,'show the target name and period in the wide view');
+    location.hash='#visit=iss'+saved;restore();updateHud(0);
+    showHover(byId('iss'));
+    assert($('#tooltip').hidden,'do not cover a followed model with a duplicate label');
+    showHover(null);
+    $('#outward').onclick();tick(anim.start+anim.ms+1);
+    assert(visit.body==='satellites'&&!cruise,'Fly out returns to the spacecraft constellation');
+    openVisit('iss');tick(anim.start+anim.ms+1);
+    openVisit('satellites');tick(anim.start+anim.ms+1);updateHud(0);
+    assert.equal(visit.leo.ms,Date.parse('2026-12-29T18:00:00Z'),'pull out on the same orbit');
+    $('#orbit-phase').oninput({target:{value:'9999'}});
+    $('#orbit-play').onclick();advanceVisit(15);
+    assert(!visit.playing&&visit.leo.ms===Date.parse('2026-12-30T12:00:00Z'),'stop at the replay boundary');
+    $('#orbit-play').onclick();advanceVisit(1);
+    assert(visit.playing&&visit.leo.ms===Date.parse('2026-12-29T12:00:00Z')+1000*rate);
+    openVisit('earth');tick(anim.start+anim.ms+1);updateHud(0);
+    assert($('#orbit-fleet').hidden&&!$('#earth-layers').hidden&&!visit.playing);
+    assert.equal($('#orbit-phase')['aria-label'],'Solar day','restore the original Earth clock');
+    search.value='';listMatches();
+    assert.deepEqual(results.slice(0,2),[moon,orbitGroup],'suggest both natural and artificial satellites on Earth');
+    closeSearch();
+    const view=earthView(getCam(),earthDays());
+    openVisit('satellites');tick(anim.start);frameAtlas();
+    const depart=orbitLayout(getCam());
+    vector(depart.view.front,view.front,'zero meridian stays put at Earth departure');
+    vector(depart.view.sun,view.sun,'the day boundary does not jump at departure');
+    assert(depart.wide<.001,'fade in the orbits as the Moon leaves');
+    tick(anim.start+anim.ms+1);updateHud(0);
+    const clockBefore=visit.leo.ms;
+    openVisit('iss');last=anim.start;tick(anim.start+anim.ms*.35);
+    assert(visit.leo.ms>clockBefore,'time keeps running during a moving approach');
+    tick(anim.start+anim.ms+1);
+    openVisit('earth');
+    assert(visit.body==='satellites'&&anim.nextVisit==='earth','retreat through the moving tracks before Earth');
+    tick(anim.start+anim.ms+1);
+    tick(anim.start+anim.ms+1);frameAtlas();
+    assert(visit.body==='earth'&&!visit.leo);
+    vector(earthView(getCam(),earthDays()).front,view.front,'return to the same model day');
+    location.hash='#visit=earth';restore();frameAtlas();updateHud(0);
+    const planet={x:CX,y:CY,size:.60*R};
+    assert.equal(typeof earthISS,'function','an ISS marker belongs to the normal Earth globe');
+    const station=earthISS(getCam(),planet);
+    assert(station?.o===orbiter('iss')&&station.ms===orbitStart,'the model solar day previews the start of the replay');
+    assert(station.p.visible&&station.p.x>CX+.94*planet.size&&station.p.y>CY+.24*planet.size,
+      'the initial ISS is just beyond the lower right limb on the default Earth');
+    setEarthTime(1/1440);
+    const nextMinute=earthISS(getCam(),planet);
+    assert.equal(nextMinute.ms,orbitStart+60000);
+    assert(hypot(nextMinute.p.x-station.p.x,nextMinute.p.y-station.p.y)>planet.size*.04,'scrub the ISS with the day');
+    const places=new Set(),[bodyPainter,lunarPainter]=[window.drawBody,window.drawMoon];
+    window.drawBody=window.drawMoon=()=>{};
+    placeTags(0,getCam(),null,places);
+    window.drawBody=bodyPainter;window.drawMoon=lunarPainter;
+    assert(places.has('iss')&&places.has('moon'),'ISS and Moon both visible on Earth');
+    assert.equal(pick(nextMinute.p.x,nextMinute.p.y)?.id,'iss','pick the station itself over Earth');
+    visit.map='surface';assert(!earthISS(getCam(),planet),'leave the measured surface map clear');
+    visit.map='globe';visit.orbitClock=true;assert(!earthISS(getCam(),planet),'do not mix the ISS into the lunar month');
+    visit.orbitClock=false;
+    tagNode(orbiter('iss')).onclick();
+    assert(visit.body==='satellites'&&anim.nextVisit==='iss','approach the ISS from the ordinary globe');
+    assert.equal(visit.leo.ms,nextMinute.ms,'transfer the same instant into the full Earth orbit view');
+    tick(anim.start);frameAtlas();
+    const handoff=orbitLayout(getCam()).bodies.find(b=>b.o.id==='iss');
+    assert(handoff&&hypot(handoff.p.x-nextMinute.p.x,handoff.p.y-nextMinute.p.y)<.01,
+      'the ISS stays attached to its geographic position through the camera handoff');
+    tick(anim.start+anim.ms+1);tick(anim.start+anim.ms+1);updateHud(0);
+    assert(visit.body==='iss'&&visit.playing,'finish the direct station approach in motion');
+    location.hash='#visit=tiangong&utc=2011-01-01&rate=NaN';restore();updateHud(0);
+    assert(visit.leo.ms>Date.parse('2026-12-29T12:00:00Z')&&visit.leo.rate===180);
+    listeners.motion({matches:true});
+  }
   for(const start of [0,2,3,6]){
     resetFlight(start);
     state={yaw:6.41,pitch:-.19,orbit:start===2?-2.85:0,zoom:1.03,shift:[.13,-.12,.06]};
@@ -2821,7 +3218,7 @@ function checkAtlas() {
     const oldSize=[W,H],draw=window.drawBody;
     let disk;
     window.drawBody=(pen,id,x,y,radius)=>{if(id===focus?.id)disk=radius};
-    for(const [w,h] of [[1280,720],[390,844],[320,568],[667,375]]){
+    for(const [w,h] of [[1280,720],[390,844],[360,640],[320,568],[667,375]]){
       W=w;H=h;
       for(const item of bodies.filter(illustratedBody)){
         const radii=[1,1.7,3.25].map(mag=>{
@@ -2838,6 +3235,18 @@ function checkAtlas() {
       pen.lines=[];
       placeTags(0,getCam(),null,visible);
       assert(visible.has('earth')&&visible.has('moon'),'Earth and Moon both get targets at '+w+' × '+h+' · '+[...visible]);
+      assert(visible.has('solar-iss'),'find the ISS next to Earth without opening search at '+w+' × '+h);
+      const issLink=labelNodes.get('solar-iss');
+      const left=parseFloat(issLink.style.left),top=parseFloat(issLink.style.top);
+      assert(left>0&&left+52<w&&top>50&&top<h-90,'ISS fits inside the sky');
+      assert(!underFlightCards(left,top),'ISS clears the flight cards');
+      for(const id of visible){
+        if(id==='solar-iss')continue;
+        const label=labelNodes.get(id),x=parseFloat(label.style.left),y=parseFloat(label.style.top);
+        const width=pen.measureText(label.textContent).width;
+        assert(abs(y-top)>24||x+width+2<=left||x>=left+54,'ISS clears '+id);
+        if(id==='earth')assert(hypot(x-left,y-top)<100,'keep the ISS and its host together');
+      }
       const point=hot.find(o=>o.o===moon)?.p;
       assert(point&&pick(point.x,point.y)===moon,'pick the Moon independently');
       for(const id of ['earth','moon']){
@@ -2852,6 +3261,36 @@ function checkAtlas() {
         }
       }
       if(w===1280)assert(bodies.every(o=>visible.has(o.id)),'preserve Sun and planet labels');
+      const bearing=state.yaw;
+      for(const angle of [80,90,120,180,225,260,320]){
+        state.yaw=angle*RAD;
+        const rotated=new Set();
+        pen.stationLine=null;
+        placeTags(0,getCam(),null,rotated);
+        assert(rotated.has('solar-iss'),'retain the ISS among crowded labels at '+angle+'° · '+w);
+        if(pen.stationLine){
+          const [[ax,ay],[bx,by]]=pen.stationLine;
+          for(let j=0;j<=30;j++){
+            const x=lerp(ax,bx,j/30),y=lerp(ay,by,j/30);
+            for(const {o,p} of hot)if(o!==earth)assert(hypot(x-p.x,y-p.y)>p.size,
+              'ISS leader avoids '+o.name+' at '+angle+'° · '+w);
+            for(const id of rotated)if(id!=='solar-iss'){
+              const label=labelNodes.get(id),left=parseFloat(label.style.left);
+              assert(abs(y-parseFloat(label.style.top))>8||x<left||x>left+pen.measureText(label.textContent).width,
+                'ISS leader clears the '+id+' label');
+            }
+          }
+        }
+      }
+      state.yaw=bearing;
+      flags.names=false;
+      const withoutNames=new Set();
+      placeTags(0,getCam(),null,withoutNames);
+      assert(!withoutNames.has('solar-iss'),'hide the ISS shortcut with the labels');
+      flags.names=true;
+      issLink.onclick();tick(last+30);updateHud(0);
+      assert(visitHost()===earth&&visit.body==='iss','the Solar System ISS tag opens the station');
+      go(0);tick(last+30);
     }
     [W,H]=oldSize;frameAtlas();window.drawBody=draw;
     updateHud(active());
@@ -3081,6 +3520,91 @@ function checkAtlas() {
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});
+// Exercise the optional online path using the source CSV layout. A small
+// change to one record makes cache and replay distinguishable. No net I/O.
+{
+  const now=Date.parse('2026-12-30T08:35:00Z');
+  const reference=JSON.parse(runInContext('JSON.stringify(orbitElements)',context));
+  reference[0].MEAN_MOTION=15.51;
+  const csv=r=>Object.keys(r).join(',')+'\r\n'+Object.values(r).join(',')+'\r\n';
+  const calls=[],saved=new Map();
+  context.localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  context.AbortController=AbortController;
+  context.fetch=async (url,options)=>{
+    const parsed=new URL(url);
+    assert.equal(parsed.origin,'https://celestrak.org');
+    assert.equal(parsed.searchParams.get('FORMAT'),'CSV');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    assert.equal(options.redirect,'error');
+    const id=Number(parsed.searchParams.get('CATNR'));
+    calls.push(id);
+    return {status:200,text:async()=>csv(reference.find(r=>r.NORAD_CAT_ID===id))};
+  };
+  const service=expr=>runInContext(expr,context);
+  assert.equal(service('typeof currentOrbitBatch'),'function','opt in to an estimate for the current time');
+  assert.equal(calls.length,0);
+  const [batch,parallel]=await Promise.all([service('currentOrbitBatch('+now+')'),service('currentOrbitBatch('+now+')')]);
+  assert.equal(batch,parallel,'share a single in-flight batch');
+  assert.equal(batch.tiangong.gp.OBJECT_ID,'2021-035A');
+  assert.deepEqual(calls,[25544,48274,20580,49260]);
+  await service('currentOrbitBatch('+(now+7199000)+')');
+  assert.equal(calls.length,4,'do not request any GP twice in two hours');
+  context.batch=batch;
+  assert.notEqual(service('orbitBatchId(batch)'),service('orbitBatchId(cachedOrbits({rows:orbitElements},'+now+'))'),
+    'corrected elements with the same epoch must not silently replace a saved view');
+  context.badRow={...reference[0],EPOCH:[reference[0].EPOCH]};
+  assert.throws(()=>service('validatedGP(badRow,orbiters[0],'+now+')'),'a cache epoch must be plain text');
+  context.badRow={...reference[0],EPOCH:'2026-12-28T24:00:00.000000'};
+  assert.throws(()=>service('validatedGP(badRow,orbiters[0],'+now+')'),'reject normalized invalid UTC times');
+  for(const input of [csv(reference[1]),csv({...reference[0],EPOCH:'2015-06-01T00:00:00.000000'}),
+    csv({...reference[0],MEAN_MOTION:'NaN'}),csv({...reference[0],ECCENTRICITY:1}),
+    csv({...reference[0],EPHEMERIS_TYPE:4}),csv({...reference[0],MEAN_ANOMALY:'0xA6'}),
+    csv({...reference[0],REV_AT_EPOCH:'12.5'}),'<html>Unavailable</html>']){
+    context.input=input;
+    assert.throws(()=>service('readPublicGP(input,orbiters[0],'+now+')'),'reject a corrupt, stale or mismatched orbit');
+  }
+  context.fetch=async url=>{calls.push(url);return {status:503}};
+  await assert.rejects(service('currentOrbitBatch('+(now+7210000)+')'),/503/);
+  assert.equal(calls.length,5,'a failed response stops the whole batch');
+  await assert.rejects(service('currentOrbitBatch('+(now+7220000)+')'));
+  assert.equal(calls.length,5,'a failed request is also rate limited');
+  service("location.hash='#visit=iss&track=1&play=0';restore();updateHud(0)");
+  const previous=service('visit.leo.ms');
+  service('useOrbitBatch(batch,'+now+');updateHud(0)');
+  const link=service('visitHash()');
+  assert.equal(service('visit.leo.ms'),now);
+  assert(!service("$('#orbit-map').hidden"),'Now keeps the ground track inset open');
+  assert.equal(service("distance(byId('iss'))"),'92.84 min','current period uses the active elements');
+  assert(service("$('#english').textContent.includes('ESTIMATE')"));
+  assert(service("$('#orbit-phase').hidden"),'the fixed replay slider cannot change the current-time estimate');
+  service("$('#orbit-now').onclick();updateHud(0)");
+  assert.equal(service('visit.leo.ms'),previous,'restore the original replay after inspecting Now');
+  assert.equal(service("distance(byId('iss'))"),'92.90 min','restore the published period with the replay');
+  assert(!service("$('#orbit-phase').hidden"));
+  assert(!service("$('#orbit-map').hidden"),'Replay keeps the inset open');
+  context.location.hash='#visit=iss'+link;
+  service("restore();updateHud(0)");
+  assert.equal(service('visit.leo.ms'),now);
+  assert(service('visit.leo.fresh&&!visit.playing'),'reopen the exact estimate at rest from the local cache');
+  saved.clear();service("orbitMemory=null;restore();updateHud(0)");
+  assert(!service("visit.leo.fresh"));
+  assert(service("$('#orbit-note').textContent.includes('unavailable')"),'explain when an estimate cannot be reconstructed');
+  assert.equal(calls.length,5,'opening a saved link never triggers a network request');
+  service("$('#orbit-phase').oninput({target:{value:'2500'}});updateHud(0)");
+  const note=service("$('#orbit-note').textContent");
+  assert(note.includes('°'),'show coordinates again when the user chooses a replay time');
+  service('Date.now=()=>'+(now+14420000));
+  await service("$('#orbit-now').onclick()");
+  service('updateHud(0)');
+  assert.equal(calls.length,6,'a failed update stops on the first HTTP error');
+  assert(service("$('#status').textContent.includes('HTTP 503')"),'report the source failure');
+  assert.equal(service("$('#orbit-note').textContent"),note,'a failed update does not replace replay data');
+  await service("$('#orbit-now').onclick()");
+  assert.equal(calls.length,6,'the control also honors the backoff');
+  assert(service("$('#status').textContent.includes('UTC')"),'explain when another attempt is possible');
+  console.log('Current-time estimates, GP validation, cache and error handling passed.');
+}
 
 // The longitude seam of a rotating map should look like any other
 // neighboring pair of columns. Include both gas giants and ice giants.

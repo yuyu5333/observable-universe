@@ -236,7 +236,7 @@ function paintGlobe(cache,p,view,layer,version){
   const extent=view.extent||cache.extent||globeExtent;
   const scale=p.size*extent/globeExtent;
   const n=globeTextureSize(scale,!!cache.gpu);
-  const key=[layer,version,n,extent,...view.front,...view.north,...view.sun,view.probe||0,!!cache.gpu].join('|');
+  const key=[layer,version,n,extent,...view.front,...view.north,...view.sun,view.probe||0,view.inverseDistance||0,!!cache.gpu].join('|');
   if(cache.key!==key){
     if(cache.gpu){
       try{cache.raster=cache.gpu(view,layer,n)}

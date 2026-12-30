@@ -139,3 +139,65 @@ main:has(#local-zoom:not([hidden])) #guide{display:none}
   #local-zoom{top:calc(100% + 4px);right:0}
   main:has(#mars-maps:not([hidden])) .tools{top:calc(50% + 12px)}
 }
+
+#visit.in-orbit:has(#orbit-note:not([hidden])){width:330px}
+#orbit-fleet{display:flex;gap:2px;align-items:center;padding:4px 0;border-block:1px solid #d7ebff20}
+#visit #orbit-fleet button{font-size:12px;height:32px;padding-inline:4px;flex:1 0 auto;gap:5px}
+#visit #orbit-fleet button:before{content:'';width:6px;height:6px;border-radius:50%;background:var(--tint);box-shadow:0 0 7px color-mix(in srgb,var(--tint) 50%,transparent)}
+#visit #orbit-fleet button[aria-pressed=true]{background:color-mix(in srgb,var(--tint) 12%,transparent);color:var(--tint);border-color:color-mix(in srgb,var(--tint) 33%,transparent)}
+#visit #orbit-speed{color:var(--a);height:26px;font-size:12px;flex:0 0 44px;padding:0 2px;margin-left:-6px;font-variant-numeric:tabular-nums}
+#visit.in-orbit #orbit-clock{min-width:76px}
+#visit.in-orbit #orbit-note{white-space:normal;letter-spacing:.12px;margin:3px 6px 5px}
+@media(max-width:570px){
+  #visit.in-orbit:has(#orbit-note:not([hidden])){width:calc(100% - 2*var(--pad))}
+}
+@media(max-width:355px),(max-height:740px){
+  #visit #orbit-fleet button{font-size:11px;gap:3px;padding-inline:1px;height:28px}
+  #visit.in-orbit #orbit-note{font-size:10px}
+}
+@media(max-height:540px){
+  #visit.in-orbit:has(#orbit-note:not([hidden])){width:min(235px,53vw)}
+  #visit #orbit-fleet button{font-size:10px;gap:2px;padding:0}
+  #visit #orbit-fleet button:before{width:4px;height:4px}
+  #visit.in-orbit #orbit-note{margin:3px 0;letter-spacing:0;white-space:normal}
+  #visit.in-orbit #orbit-clock{min-width:65px}
+  #visit #orbit-speed{font-size:10px;flex-basis:34px}
+}
+
+.tag.orbiter{padding:0 6px;border-radius:6px;background:#050d1aca;color:var(--tint);font-size:12px;line-height:22px;letter-spacing:.01em;box-shadow:0 0 0 1px #a6d5ff1c}
+.tag.orbiter:hover{color:#fff;box-shadow:0 0 0 1px var(--tint)}
+
+#visit #orbit-now{flex:none;color:var(--a);min-width:54px}
+#visit.in-orbit #track-title{flex:1}
+@media(max-height:610px) and (min-height:541px) and (max-width:570px){
+  main:has(#visit.in-orbit) .tools{top:calc(50% + 34px)}
+  main:has(#visit.in-orbit) .tools button{height:28px}
+}
+@media(max-height:540px){
+  #visit #orbit-now{font-size:11px;min-width:34px;padding-inline:2px}
+}
+
+#visit.in-orbit #orbit-dawn{position:absolute;bottom:4px;right:8px;gap:4px;font-size:11px;height:26px;color:#ffdaa1;padding-inline:4px}
+#visit.in-orbit:has(#orbit-dawn:not([hidden])) #orbit-note{margin-right:73px;line-height:19px;margin-block:3px}
+@media(max-width:360px),(max-height:540px){
+  #visit #orbit-dawn span{display:none}
+  #visit.in-orbit:has(#orbit-dawn:not([hidden])) #orbit-note{margin-right:27px;font-size:10px}
+  #visit.in-orbit #orbit-dawn{right:4px;bottom:2px}
+}
+
+#visit #orbit-map-toggle{flex:none;padding-inline:8px}
+#visit #orbit-map-toggle[aria-expanded=true]{color:var(--a);border-color:#83f9ea47;background:#77eddc17}
+#orbit-map{position:absolute;top:calc(100% + 6px);left:-1px;width:calc(100% + 2px);padding:6px;background:#0b1425e8}
+#orbit-map-title{display:flex;justify-content:space-between;align-items:center;font-size:11px;margin:0 5px 5px;color:#d6e8f5}
+#orbit-map-range{color:#aabed0}
+#orbit-map-pins{position:relative;border-radius:7px;overflow:hidden}
+#orbit-map-view{display:block;position:static;width:100%;height:auto}
+#visit #orbit-map-pins button{position:absolute;transform:translate(-50%,-50%);width:24px;height:24px;border:0;border-radius:50%;padding:0;background:transparent}
+#visit #orbit-map-pins button:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--tint);box-shadow:0 0 0 2px #000b1f,0 0 7px var(--tint)}
+#visit #orbit-map-pins button:is(:hover,:focus-visible,[aria-pressed=true]){z-index:1}
+#visit #orbit-map-pins button:is(:hover,:focus-visible,[aria-pressed=true]):after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;border:1px solid var(--tint)}
+@media(max-width:355px),(max-height:540px){
+  #visit #orbit-map-toggle{font-size:11px;padding-inline:3px}
+}
+#orbit-map.compact{padding:4px}
+#orbit-map.compact #orbit-map-title{display:none}

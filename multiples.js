@@ -165,19 +165,23 @@ function drawMultiple(c,visible){
 
 // Reserve the fixed interface and every visible disk before placing a
 // companion label. A tight conjunction can hide a tag, never the star.
-function systemLabelBoxes(entries,format){
+function systemLabelBoxes(entries,format,reserved=[]){
   const low=H<=540,small=mobile()&&!low;
   const stacked=small&&H<=740;
   const giant=focus===jupiter,guided=giant&&journey.active;
+  const satelliteView=focus===earth&&visit.leo;
   const top=jupiterPortrait()?jupiterStoryArea().top:low?59:small?114:70;
   const bottom=jupiterPortrait()?jupiterStoryArea().bottom:H-(low?120:small?190:guided?174:148);
   const occupied=guided?[]:[
-    {l:0,t:0,r:small?W:low?giant?260:237:clamp(.03*W,24,60)+(giant?322:305),
-      b:giant?small?265:low?184:clamp(.034*H,19,42)+211:
+    {l:0,t:0,r:small?W:low?giant?260:250:clamp(.03*W,24,60)+(satelliteView?338:giant?322:305),
+      b:satelliteView?small?(stacked?247:270):low?192:clamp(.034*H,19,42)+226:
+        giant?small?265:low?184:clamp(.034*H,19,42)+211:
         small?(stacked?203:223):low?165:clamp(.034*H,19,42)+173},
     small&&!stacked?{l:W-201,t:H-248,r:W,b:H}:
       {l:W-(low||stacked?63:92),t:H*.46-110,r:W,b:H*.46+110}
   ];
+  if(satelliteView&&visit.ground)occupied.push(orbitMapFrame(W,H).box);
+  occupied.push(...reserved);
   const result=[];
   for(const {o,p,opacity} of entries){
     if(p.z<=.05||opacity<.46||p.x<0||p.x>W||p.y<top||p.y>bottom)continue;
@@ -196,8 +200,8 @@ function systemLabelBoxes(entries,format){
   }
   return result;
 }
-function placeSystemLabels(entries,visible,format){
-  for(const {o,x,y,name} of systemLabelBoxes(entries,format)){
+function placeSystemLabels(entries,visible,format,reserved){
+  for(const {o,x,y,name} of systemLabelBoxes(entries,format,reserved)){
     const label=tagNode(o);
     label.textContent=name;label.setAttribute('aria-label',o.name);
     label.style.left=x+'px';label.style.top=y+'px';label.style.transform='translate(-50%,-50%)';

@@ -58,6 +58,27 @@ function frameAtlas(){
     CY=lerp(CY,(start+end)*.5,gain);
     R=lerp(R,max(48,min((end-start)*.49,W*(stacked?.316:.404))),gain);
   }
+  if(host===earth&&orbitMix()>0&&H>540){
+    const mix=gain*orbitMix();
+    if(mobile()){
+      const tight=H<=740,top=tight?257:287,bottom=H-(tight?170:223);
+      CY=lerp(CY,(top+bottom)/2,mix);
+      R=lerp(R,max(52,min((bottom-top)*.55,W*(tight?.366:.44))),mix);
+    }else if(W<1160){
+      const top=clamp(.034*H,19,42)+220,bottom=H-clamp(.206*H,151,212);
+      const portrait=smooth((1.4-W/H)/.45);
+      const size=min(R,(W-111)*.47,lerp(R,max(94,(bottom-top)*.56),portrait));
+      const x=min(W-79-.94*size,W/2+min(76,(1160-W)*.26)*(1-portrait));
+      CX=lerp(CX,x,mix);
+      CY=lerp(CY,lerp(CY+min(39,(1160-W)*.19),(top+bottom)*.5,portrait),mix);
+      R=lerp(R,size,mix);
+    }
+  }
+  if(host===earth&&visit.ground){
+    const map=orbitMapFrame(W,H),mix=gain*orbitMix();
+    CX=lerp(CX,map.x,mix);CY=lerp(CY,map.y,mix);
+    R=lerp(R,min(map.r,R),mix);
+  }
   if(host===saturn){
     const box=ringFrame(W,H,!!visit.ring);
     CX=lerp(CX,(box.left+box.right)/2,gain);
@@ -160,7 +181,10 @@ const labelNodes=new Map();
 function tagNode(o){
   if(!labelNodes.has(o.id)){
     const el=document.createElement('button');el.className='tag';el.textContent=o.name;
-    el.onclick=()=>galileans.includes(o)?openVisit(o.id):selectObject(o);
+    el.onclick=()=>galileans.includes(o)||orbiter(o.id)?openVisit(o.id):selectObject(o);
+    if(orbiter(o.id)){
+      el.classList.add('orbiter');el.style.setProperty('--tint',o.tint);
+    }
     el.onpointerenter=()=>showHover(o);
     el.onpointerleave=()=>showHover(null);
     $('#labels').append(el);labelNodes.set(o.id,el);
@@ -249,6 +273,7 @@ function companionLabel(m,e,width,w=W,h=H){
   return null;
 }
 function placeTags(i,c,ends,visible){
+  if(visitHost()===earth&&orbitMix()>0){hot=drawEarthOrbits(c,visible);return}
   const lens=gravity[visitHost()?.id];
   if(lens){drawGravity(c,lens);return}
   if(visitHost()===proxima||visit.body===componentC.id&&visitHosts.proxima.includes(currentTransfer()?.from)){
@@ -366,6 +391,7 @@ function placeTags(i,c,ends,visible){
   // planet labels fit. Their positions still follow the projected bodies.
   const homeFlight=journey.active&&journey.route==='earth';
   const giantFlight=journey.active&&journey.route==='jupiter';
+  let earthLabel;
   if(i===0&&(homeFlight||giantFlight||compact()&&records.some(r=>r.o===moon))){
     const priority=giantFlight?r=>r.o===jupiter?0:r.origin?1:2:
       homeFlight?r=>r.o===earth?0:r.o===moon?1:r.origin?2:3:
@@ -420,6 +446,7 @@ function placeTags(i,c,ends,visible){
     }
     if(!spot)continue;
     rects.push(spot);visible.add(o.id);
+    if(o===earth)earthLabel=spot;
     const {x,y,d}=spot;
     if(abs(y-p.y)>4||isShell||(size>14&&o.au===undefined)){
       const end=x-(d===1?6:-width-6);
@@ -434,6 +461,8 @@ function placeTags(i,c,ends,visible){
     label.style.left=round(x)+'px';label.style.top=round(y)+'px';label.hidden=false;
     label.classList.toggle('origin',origin);label.classList.toggle('focus',chosen);
   }
+  if(flags.names&&!journey.active&&!visitHost()&&solarRegion())placeSolarISS(earthLabel,rects,records,visible);
+  if(flags.names&&visitHost()===earth&&visit.body==='earth')drawEarthISS(c,records,rects,visible);
 }
 // Objects too small to resolve in the catalogs get a local, illustrative
 // model. It shares the world-space center of the selected landmark.

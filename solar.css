@@ -2,20 +2,29 @@
 .solar-items button{display:flex;flex-direction:column;min-width:0;position:relative;border:1px solid transparent;border-radius:9px;color:#cddbef}
 .solar-items button:is(:hover,[aria-pressed=true]){border-color:#89f7eb55;background:#60e7d016;color:#b4fff3}
 .solar-items canvas{position:static;width:34px;height:34px}
+.solar-items .station canvas{filter:brightness(1.45) saturate(1.2)}
+.solar-items .station span{color:#a4eee7}
+.tag.solar-iss{width:52px;height:25px;gap:3px;border:1px solid #73f7e05e;border-radius:7px;color:#99faea;background:#0a222eea;font-size:12px}
+.tag.solar-iss svg{width:17px;height:17px}
+.tag.solar-iss:hover,.tag.solar-iss:focus-visible{color:white;border-color:var(--a);background:#113c44}
 .solar-items span{display:block;font-size:10px;line-height:1.4;margin-bottom:3px}
 #solar-dock{
   position:absolute;z-index:3;bottom:calc(var(--foot) + 14px);
-  left:calc(var(--pad) + 303px);right:calc(var(--pad) + 364px);margin:auto;max-width:622px;
-  padding:4px;grid-template-columns:repeat(10,minmax(0,1fr))
+  left:calc(var(--pad) + 303px);right:calc(var(--pad) + 364px);margin:auto;max-width:706px;
+  padding:4px;grid-template-columns:repeat(12,minmax(0,1fr))
+}
+@media(max-width:1300px){
+  #solar-dock{display:flex;gap:0;padding-inline:2px;left:calc(var(--pad) + 285px)}
+  #solar-dock canvas{width:27px;height:27px}
+  #solar-dock button{flex:1 1 auto;min-height:50px}
 }
 @media(max-width:1230px){
-  #solar-dock{gap:0;padding-inline:2px}
   #solar-dock span{font-size:9px}
 }
 main:is(.in-m31,.guided,.immersive) #solar-dock,main:has(#detail:not([hidden])) #solar-dock,
 main.solo-world:has(#local-zoom:not([hidden])) #m31-entry,
 main:has(#solar-dock:not([hidden])) #guide{display:none}
-#solar-picker{grid-template-columns:repeat(5,1fr);padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--stroke)}
+#solar-picker{grid-template-columns:repeat(6,minmax(0,1fr));padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--stroke)}
 @media(min-width:1350px){
   #solar-dock span{font-size:11px}
   #solar-dock canvas{width:38px;height:38px}

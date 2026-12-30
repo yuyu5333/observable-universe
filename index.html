@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="m31.css?v=bddf46ca03a8">
 <link rel="stylesheet" href="journey.css?v=2be65fc7e7bc">
 <link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
-<link rel="stylesheet" href="visits.css?v=ff2f0ebb5df3">
-<link rel="stylesheet" href="solar.css?v=dce8381c6543">
+<link rel="stylesheet" href="visits.css?v=3b09147ddc4c">
+<link rel="stylesheet" href="solar.css?v=b67a7158456f">
 <link rel="stylesheet" href="jupiter.css?v=a7699be891df">
 </head>
 <body>
@@ -95,9 +95,12 @@
   <section id="visit" class="glass" aria-label="Explore this system" hidden>
     <div class="visit-options">
       <div id="visit-destinations"></div>
+      <button id="orbit-map-toggle" aria-expanded="false" aria-controls="orbit-map" title="Show ground tracks" hidden>Map</button>
+      <button id="orbit-now" hidden>Now</button>
       <button id="orbit-play" aria-label="Play orbit" aria-pressed="false"></button>
     </div>
-    <div id="orbit-track"><span id="track-title">Model time</span><button id="earth-rate" hidden></button><input id="orbit-phase" aria-label="Orbital phase" type="range" min="0" max="10000" value="0"><span id="orbit-clock"></span></div>
+    <div id="orbit-fleet" role="group" aria-label="Follow a spacecraft" hidden></div>
+    <div id="orbit-track"><span id="track-title">Model time</span><button id="earth-rate" hidden></button><button id="orbit-speed" hidden></button><input id="orbit-phase" aria-label="Orbital phase" type="range" min="0" max="10000" value="0"><span id="orbit-clock"></span></div>
     <div id="earth-layers" role="group" aria-label="Earth maps" hidden>
       <button id="earth-globe" aria-pressed="true" title="Combine the maps with simulated sunlight and cloud cover">Globe</button>
       <button id="earth-surface" aria-pressed="false" title="Blue Marble · July 2004">Surface</button>
@@ -188,7 +191,17 @@
       </div>
     </div>
     <div id="orbit-note" hidden></div>
+    <button id="orbit-dawn" hidden aria-label="Jump to orbital sunrise" title="Pause at the next modeled sunrise in the replay">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M2 9l2 2m18-2-2 2M7 21h10"/></svg>
+      <span>Sunrise</span>
+    </button>
     <div id="lunar-sites" role="group" aria-label="Lunar landing sites" hidden></div>
+    <div id="orbit-map" class="glass" role="group" aria-label="Ground tracks" hidden>
+      <div id="orbit-map-title"><span>Ground tracks</span><span id="orbit-map-range">Last orbit</span></div>
+      <div id="orbit-map-pins">
+        <canvas id="orbit-map-view" width="640" height="320" aria-label="Most recent revolution on Earth’s surface"></canvas>
+      </div>
+    </div>
   </section>
   <section id="variables" aria-label="OGLE variable stars" hidden>
     <button id="variable-notes" title="About the OGLE stars and assumed distances">
@@ -289,8 +302,11 @@
     <p>Search for <b>LMC</b> or <b>SMC</b> and choose <b>Fly closer</b> to compare two populations of variable stars observed by OGLE. Select the star count for the data notes.</p>
     <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
     <h3>Explore a destination</h3>
-    <p>Choose <b>Solar System</b> and tap the search box to visit the Sun, any of the eight planets or the Moon. Wide screens also show a row of shortcuts below the orbits.</p>
+    <p>In the <b>Solar System</b>, select <b>ISS</b> beside Earth to fly to the International Space Station. <b>Explore</b> and the wide-screen shortcuts include the Sun, the eight planets, the Moon, ISS and Tiangong.</p>
     <p>On <b>Earth</b>, choose <b>Surface</b> or <b>Night lights</b> to see each satellite map. <b>Globe</b> adds a model sky. Play a full day or drag the clock to move the sunset. Choose <b>Day ⇄</b> to follow the Moon around Earth.</p>
+    <p>On the globe, select the <b>ISS</b> marker to follow the station at the same replay time. Choose <b>Satellites</b> to watch four spacecraft orbit together. Select a point or name to fly alongside it, then drag to inspect it. Change the speed, scrub the UTC clock or choose <b>Sunrise</b> to see the Sun emerge. <b>All orbits</b> keeps the same time.</p>
+    <p>Open <b>Map</b> to follow the ground track of the last revolution. Select a colored dot to reach a spacecraft even when it is on the far side of Earth. Turn off <b>Reference lines</b> to see only the current points.</p>
+    <p><b>Now</b> uses recent CelesTrak elements to estimate current positions at 1×. It may contact CelesTrak for an update. <b>Replay</b> returns to your previous point on the UTC slider.</p>
     <p>On <b>Mars</b>, tap a point or drag the globe under the crosshair to read the terrain height. Compare <b>Viking</b> and <b>Elevation</b> at the same spot. In <b>Relief</b>, play one Martian day to see the shadows move.</p>
     <p>On <b>Jupiter</b>, choose <b>Red Spot</b> and <b>Compare</b>. Drag the line to see the storm in enhanced color and at 889 nm. Tap a cloud or drag the globe to read all four Hubble filters under the <b>Probe</b>.</p>
     <p>Choose <b>Moons</b> to follow Jupiter’s four Galilean moons. Pick a moon and choose <b>Locate</b> to center a named feature. On Europa, Ganymede and Callisto, select <b>Close-up</b> to inspect the original map grid. The scale bar shows surface distance near the center.</p>
@@ -326,9 +342,14 @@
     </div>
     <h3>Earth</h3>
     <div id="earth-evidence">
+      <p><b class="ev-inf">Derived</b> · In Globe mode, the Day slider previews the ISS orbit from 29 December 2026 at 12:00 UTC for 24 hours. The enlarged marker uses the same SGP4 calculation as the orbital view. The short trail covers up to three minutes. The lunar clock and the lighting are illustrative.</p>
       <p><b class="ev-obs">Observed</b> · NASA’s <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography/">Blue Marble</a> shows the surface in July 2004. <a href="https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/">Black Marble</a> combines VIIRS night observations from 2016. Gold represents light intensity.</p>
       <p><b class="ev-sim">Simulated</b> · Cloud cover and cloud water come from a <a href="https://www.nco.ncep.noaa.gov/pmb/products/gfs/gfs.t00z.pgrb2.0p25.f003.shtml">NOAA GFS forecast</a> for 15 July 2024. The cloud pattern stays fixed. Sunlight, atmosphere, time and distances in the Earth–Moon view are illustrative.</p>
     </div>
+    <h3>Spacecraft in Earth orbit</h3>
+    <p><b class="ev-inf">Derived</b> · <a href="https://celestrak.org/NORAD/documentation/gp-data-formats.php">CelesTrak GP elements</a> from 29 December 2026 drive a 24-hour <a href="https://github.com/shashwatak/satellite-js">SGP4</a> replay beginning at 12:00 UTC. Each line traces one preceding revolution in space. Earth turns beneath it. Open a spacecraft’s details for its catalog number and element epoch.</p>
+    <p><b class="ev-inf">Estimated</b> · <b>Now</b> accepts elements up to 48 hours old. Maneuvers and drag can shift the true position. Neither mode uses live telemetry.</p>
+    <p><b class="ev-sim">Illustrated</b> · Spacecraft are enlarged. Attitude, equipment, lighting and sunrise are approximate. The Earth maps and clouds come from the earlier dates above. The close-up adds simulated detail within the cloud cover.</p>
     <h3>Moon</h3>
     <p><b class="ev-obs">Observed</b> · <a href="https://science.nasa.gov/svs/cgi-moon-kit/">NASA Goddard and the LROC and LOLA teams</a> provide the color mosaic and elevation grids. At the three landing sites, terrain samples are spaced 1/16° apart. A ring marks the published coordinates. Individual landers are too small to resolve.</p>
     <p><b class="ev-sim">Simulated</b> · A circular orbit keeps the near side facing Earth. The model enlarges sizes, spacing and relief. The Sun angle is independent of the landing date.</p>
@@ -423,16 +444,16 @@
 <script src="nebulae.js?v=554acb02c411"></script>
 <script src="clouds.js?v=74a8286123c0"></script>
 <script src="planets.js?v=0c3a55c8c72d"></script>
-<script src="atlas.js?v=71e63f919621"></script>
+<script src="atlas.js?v=376257785dd8"></script>
 <script src="navigation.js?v=e32e2b8a1cb0"></script>
-<script src="scene.js?v=f75eb950834a"></script>
+<script src="scene.js?v=e8ab65f82af8"></script>
 <script src="exoworlds.js?v=351fadc5a1f5"></script>
 <script src="m31.js?v=7e25af349a19"></script>
 <script src="group.js?v=ad67f69f0b9d"></script>
 <script src="m31-view.js?v=8ea0db15b85a"></script>
 <script src="m31-ui.js?v=7a9fc39fee05"></script>
 <script src="journey.js?v=fc9da3271f10"></script>
-<script src="globe.js?v=20dea522064c"></script>
+<script src="globe.js?v=ee8c9b00eb8c"></script>
 <script src="sun.js?v=54cb8db10f49"></script>
 <script src="mercury.js?v=79f73d154112"></script>
 <script src="moon.js?v=e6ccfeb6a135"></script>
@@ -447,19 +468,27 @@
 <script src="catalog/jupiter/coverage.js?v=24bd7baff96f"></script>
 <script src="jovian-maps.js?v=16107ae6d02b"></script>
 <script src="jovian-scene.js?v=ca73a967bf3d"></script>
-<script src="earth-globe.js?v=a27cff9f9c95"></script>
-<script src="earth.js?v=3f8766822394"></script>
-<script src="multiples.js?v=0342aa1a134b"></script>
+<script src="earth-globe.js?v=0f2084330154"></script>
+<script src="earth.js?v=19d80c4071e9"></script>
+<script src="catalog/orbits/satellite.min.js?v=42b124d19f55"></script>
+<script src="catalog/orbits/elements.js?v=f8a40c21e155"></script>
+<script src="orbits.js?v=b97f377285a7"></script>
+<script src="orbit-now.js?v=2ab3adaf42c2"></script>
+<script src="orbit-scene.js?v=e5ee95235a2d"></script>
+<script src="orbit-map.js?v=5f8af8b29dc2"></script>
+<script src="spacecraft.js?v=608c93cf10cf"></script>
+<script src="craft-renderer.js?v=ebe6f8869f8a"></script>
+<script src="multiples.js?v=9bd51dda36a5"></script>
 <script src="proxima.js?v=572c6f1f39f0"></script>
 <script src="ellis.js?v=9a75b65a516e"></script>
 <script src="lensing.js?v=b51c1b3d09f5"></script>
 <script src="gravity.js?v=58ff1f2296b1"></script>
-<script src="solar.js?v=35d8f5854325"></script>
+<script src="solar.js?v=649f766315fd"></script>
 <script src="jovian-visit.js?v=31ea6feaa6dd"></script>
-<script src="visits.js?v=c1262840ca9f"></script>
-<script src="earth-flight.js?v=ad33e210fde4"></script>
+<script src="visits.js?v=ef0122bf4f1e"></script>
+<script src="earth-flight.js?v=a9b1246c8259"></script>
 <script src="jupiter-flight.js?v=bdbd6b5d2eb7"></script>
-<script src="controls.js?v=f42ac7d7cb84"></script>
+<script src="controls.js?v=7eb5cbda8f7d"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>

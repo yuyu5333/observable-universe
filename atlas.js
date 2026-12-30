@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  satellite:'<g transform="rotate(-35 12 12)"><rect x="9" y="8" width="6" height="8" rx="1.3"/><path d="M1 9h6v6H1zM17 9h6v6h-6zM7 12h2m6 0h2M4 9v6m16-6v6M10 6q2-3 4 0m-2 10v3"/></g>',
   step:'<path d="M5 5v14l10-7Z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.3"/>',
   inward:'<path d="m5 15 7-7 7 7M5 9l7-7 7 7"/>',
   outward:'<path d="m5 9 7 7 7-7M5 15l7 7 7-7"/>',
@@ -113,7 +114,8 @@ const pretty=ly=>{
   const [m,u]=ly>=1e9?[1e9,' billion']:ly>=1e6?[1e6,' million']:[1,''];
   return (ly/m).toLocaleString('en-US',{maximumSignificantDigits:4})+u+' ly';
 };
-const distance=o=>o.metric||('au' in o?o.au+' AU':pretty(o.ly));
+const distance=o=>o.norad?(orbitData(o).period/60).toFixed(2)+' min':
+  o.metric||('au' in o?o.au+' AU':pretty(o.ly));
 let W,H,DPR,R,CX,CY,dirty=true,level=2,goal=2,focus=null,selected=null,hover=null,hot=[],anim=null;
 let state={yaw:0,pitch:0,orbit:0,shift:[0,0,0],zoom:1}, spinning=false,homeMotion=false,touring=false,immersive=false;
 const flags={model:true,names:true,grid:true,stars:true};

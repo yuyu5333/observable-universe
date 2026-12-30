@@ -21,7 +21,7 @@ function earthRadius(size,power,radius=R){
   return lerp(min(size,radius*.47),radius*.60,power);
 }
 const earthDays=()=>moon.period*(visit.laps+visit.time);
-const earthDayClock=()=>focus===earth&&!moonView(visit.body)&&!visit.orbitClock;
+const earthDayClock=()=>focus===earth&&!visit.leo&&!moonView(visit.body)&&!visit.orbitClock;
 function earthDayPart(){
   if(visit.endDay)return 1;
   const days=earthDays();
@@ -110,9 +110,12 @@ function earthSampler(view,layer,maps){
   const globe=layer==='globe',lights=layer==='lights';
   const out=new Uint8ClampedArray(4);
   const half=norm(add(sun,[0,0,1]));
+  const q=view.inverseDistance||0;
   return (x,y)=>{
     const r2=x*x+y*y;
-    const z=sqrt(max(0,1-r2));
+    const disk=sqrt(max(0,1-r2));
+    let z=disk;
+    if(q)[x,y,z]=orbitSurface(x,y,q);
     const light=x*sun[0]+y*sun[1]+z*sun[2];
     const sky=smooth((light+.28)/.64);
     if(r2>=1){
@@ -129,15 +132,21 @@ function earthSampler(view,layer,maps){
     const cloud=.94*c;
     const city=night&&sunlit<1?globeSample(night,u+.5,v)/255:0;
     const lamp=max(0,city-.024)**.87*(1-sunlit)*(1-.46*cloud);
-    const a=globe?sqrt(max(0,light))*.88+.17:.83+.17*z;
+    const a=globe?sqrt(max(0,light))*.88+.17:.83+.17*disk;
     const d=lights?0:globeSample(day,u+.5,v,0,4);
     const g=lights?0:globeSample(day,u+.5,v,1,4);
     const b=lights?0:globeSample(day,u+.5,v,2,4);
     const sea=smooth((b-max(d,g)-5)/20)*(1-smooth((d-64)/85));
-    const spec=globe?max(0,x*half[0]+y*half[1]+z*half[2])**63*sea*(1-cloud):0;
-    const rim=(1-z)**2.7;
+    let highlight=x*half[0]+y*half[1]+z*half[2];
+    if(q&&globe&&sea&&sunlit){
+      // The direction to a nearby observer varies over the disk.
+      const inv=1/sqrt(1+q*q-2*q*z);
+      highlight=(light+(z-q)*inv)/sqrt(max(1e-8,2+2*(sun[2]-q*light)*inv));
+    }
+    const spec=globe?clamp(highlight)**63*sea*(1-cloud):0;
+    const rim=(1-disk)**2.7;
     const air=globe?rim*sky:0;
-    const lit=sunlit*a;
+    const lit=sunlit*a*(1-.52*q*air);
     const base=globe?.052*(1-sunlit):0;
     const ocean=globe?sea:sea*.62;
     out[0]=3+d*base+lit*(lerp(d,237,cloud)+168*spec)+491*lamp+44*air;
@@ -159,13 +168,13 @@ const earthRaster={
     return earthSampler(view,layer,{day:globeField(day,true),night:globeField(night),cover:globeField(cover)});
   }
 };
-function drawEarthMaps(c,p){
+function drawEarthMaps(c,p,dated){
   if(p.size<13)return false;
-  const layer=earthLayer();
+  const layer=dated?(flags.model?'globe':'surface'):earthLayer();
   loadEarthMaps(layer);
   const source=layer==='lights'?earthMaps.night:earthMaps.day;
   if(!source.image)return false;
-  try{paintGlobe(earthRaster,p,earthView(c,earthDays()),layer,earthMapsVersion)}
+  try{paintGlobe(earthRaster,p,dated||earthView(c,earthDays()),layer,earthMapsVersion)}
   catch{
     source.failed=true;source.image=null;lastHud=-1;
     return false;

@@ -1,4 +1,11 @@
 'use strict';
+// Sub-grid variation for the altitude camera. Sample a volume in Earth-fixed
+// coordinates so that the pattern crosses both poles and the date line.
+function orbitCloudTexture(){
+  const rand=rng(938438),noise=new Uint8Array(64**3);
+  for(let i=0;i<noise.length;i++)noise[i]=floor(rand()*256);
+  return noise;
+}
 // Earth uses three independent source grids and one simulated atmosphere.
 function makeEarthGPU(contextChanged){
   const fragment=`#version 300 es
@@ -6,7 +13,9 @@ function makeEarthGPU(contextChanged){
     in vec2 point;
     out vec4 finalColor;
     uniform vec3 east,north,front,sun;
+    uniform float inverseDistance;
     uniform sampler2D daylight,lamps,weather;
+    uniform highp sampler3D turbulence;
     uniform int mode;
     const float pi=3.14159265359;
     vec2 coord(vec3 n){
@@ -24,11 +33,21 @@ function makeEarthGPU(contextChanged){
     float clouds(vec2 uv,vec2 dx,vec2 dy){
       return textureGrad(weather,cell(uv),dx,dy).r;
     }
+    float detail(vec3 normal){
+      vec3 p=vec3(dot(normal,front),dot(normal,east),dot(normal,north));
+      float a=texture(turbulence,p*3.13).r-.5;
+      vec3 q=p*7.61+a*vec3(.007,.013,-.004);
+      float b=texture(turbulence,q).r-.5;
+      float c=texture(turbulence,q.yzx*2.36+b*vec3(.011,-.018,.007)).r-.5;
+      float d=texture(turbulence,p.zxy*43.).r-.5;
+      return .57*a+.48*b+.36*c+.27*d;
+    }
     void main(){
       float r=length(point);
       float pixel=max(fwidth(r),.0001);
       float z=sqrt(max(0.,1.-r*r));
-      vec3 n=normalize(vec3(point,z));
+      float q=inverseDistance;
+      vec3 n=normalize(vec3(point*sqrt(1.-q*q),z+q));
       float light=dot(n,sun);
       float sky=smoothstep(-.24,.34,light);
       float limb=pow(max(0.,1.-z),2.35);
@@ -65,14 +84,22 @@ function makeEarthGPU(contextChanged){
           // samples the layer toward the Sun. The observer looks through
           // a different point on the shell, especially near the limb.
           const float height=.004;
-          vec3 eye=vec3(0.,0.,1.);
-          vec2 cloudUV=coord(normalize(n+eye*height/max(.22,z)));
+          vec3 eye=normalize(vec3(0.,0.,1.)-q*n);
+          vec3 shell=normalize(n+eye*height/max(.22,z));
+          vec2 cloudUV=coord(shell);
           vec2 shadowUV=coord(normalize(n+sun*height/max(.18,light)));
           float c=clouds(cloudUV,dx*.80,dy*.80);
           float shadow=clouds(shadowUV,dx,dy);
           float thick=clouds(geo,dx*3.3,dy*3.3);
           float cover=clamp(c*1.04+(c-thick)*.19,0.,.97);
           float relief=clamp(.91+.40*(c-shadow)+.14*(c-thick),.63,1.14);
+          if(q>.52){
+            // Keep cloud-free cells clear. The larger shapes and the
+            // position of their shadows still come from the forecast.
+            float grain=detail(shell)*smoothstep(.52,.92,q)*smoothstep(.0,.35,c);
+            cover=clamp(cover+grain*min(.79,2.7*cover*(1.-cover)),0.,.98);
+            relief=clamp(relief+grain*.32,.6,1.17);
+          }
           float day=smoothstep(-.085,.16,light);
           float diffuse=.16+.92*sqrt(max(0.,light));
           vec3 halfDir=sun+eye;
@@ -98,5 +125,22 @@ function makeEarthGPU(contextChanged){
     }`;
   return makeGlobeGPU(fragment,[
     ['daylight',earthMaps.day,'color'],['lamps',earthMaps.night],['weather',earthMaps.cover]
-  ],earthLayers,contextChanged);
+  ],earthLayers,contextChanged,globeExtent,(gl,loc)=>{
+    const inv=loc('inverseDistance'),target=gl.TEXTURE_3D;
+    gl.uniform1i(loc('turbulence'),3);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(target,gl.createTexture());
+    gl.texImage3D(target,0,gl.R8,1,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array([128]));
+    let ready=false;
+    return view=>{
+      const q=view.inverseDistance||0;
+      gl.uniform1f(inv,q);
+      if(!ready&&q>.52){
+        gl.activeTexture(gl.TEXTURE3);
+        gl.texImage3D(target,0,gl.R8,64,64,64,0,gl.RED,gl.UNSIGNED_BYTE,orbitCloudTexture());
+        gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(target);
+        ready=true;
+      }
+    };
+  });
 }
