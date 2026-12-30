@@ -86,36 +86,71 @@ function lunarPose(time,site=null){
 // Color comes from the LRO Camera mosaic. The lower resolution LOLA grid
 // supplies relief. The display height is exaggerated to reveal small rims.
 const lunarMaps={};
+function lunarOverview(){
+  const packed=$('#lroc')?.dataset?.lunarOverview;
+  if(!packed)return;
+  const bytes=atob(packed);
+  if(bytes.length!==256*128/2)return;
+  const data=new Uint8Array(256*128);
+  for(let i=0;i<data.length;i++){
+    data[i]=110+9*((bytes.charCodeAt(i>>1)>>((i&1)*4))&15);
+  }
+  return {w:256,h:128,data};
+}
 function loadLunarMaps(){
   if(lunarMaps.requested)return;
   lunarMaps.requested=true;
-  for(const id of ['lroc','lola']){
-    const img=$('#'+id);
-    img.onerror=()=>{lunarMaps[id+'Failed']=true;dirty=true;lastHud=-1};
-    img.onload=()=>{
+  lunarMaps.preview=lunarOverview();
+  requestLunarMap('lroc');requestLunarMap('lola');
+}
+function requestLunarMap(id,attempt=0){
+  const img=$('#'+id),url=img?.dataset?.map;
+  if(!url)return;
+  const key=id+'Failed';
+  lunarMaps[key]=false;
+  img.fetchPriority=id==='lroc'?'high':'auto';
+  img.decoding='async';
+  img.onerror=()=>{
+    img.onerror=img.onload=null;
+    if(attempt<2&&!url.startsWith('data:')){
+      setTimeout(()=>requestLunarMap(id,attempt+1),attempt?4000:900);
+    }else lunarMaps[key]=true;
+    dirty=true;lastHud=-1;
+  };
+  img.onload=()=>{
+    const w=img.naturalWidth,h=img.naturalHeight;
+    if(w!==(id==='lroc'?2048:1024)||h!==w/2){img.onerror();return}
+    let data;
+    try{
       const canvas=document.createElement('canvas');
-      const w=canvas.width=img.naturalWidth,h=canvas.height=img.naturalHeight;
+      canvas.width=w;canvas.height=h;
       const ctx=canvas.getContext('2d');
-      if(!ctx||w!==(id==='lroc'?2048:1024)||h!==w/2){img.onerror();return}
       ctx.drawImage(img,0,0);
-      let data;
-      try{data=ctx.getImageData(0,0,w,h).data}
-      catch{img.onerror();return}
-      if(id==='lroc')lunarMaps.color=data;
-      else{
-        const relief=new Int16Array(w*h*2);
-        for(let y=1;y<h-1;y++)for(let x=0;x<w;x++){
-          const j=y*w+x;
-          relief[j*2]=data[4*(y*w+((x+1)%w))]-data[4*(y*w+((x+w-1)%w))];
-          relief[j*2+1]=data[4*(j-w)]-data[4*(j+w)];
-        }
-        lunarMaps.relief=relief;
+      data=ctx.getImageData(0,0,w,h).data;
+    }catch{img.onerror();return}
+    if(id==='lroc')lunarMaps.color=data;
+    else{
+      const relief=new Int16Array(w*h*2);
+      for(let y=1;y<h-1;y++)for(let x=0;x<w;x++){
+        const j=y*w+x;
+        relief[j*2]=data[4*(y*w+((x+1)%w))]-data[4*(y*w+((x+w-1)%w))];
+        relief[j*2+1]=data[4*(j-w)]-data[4*(j+w)];
       }
-      lunarMaps.key=null;lastHud=-1;dirty=true;
-    };
-    img.src=img.dataset.map;
+      lunarMaps.relief=relief;
+    }
+    img.onerror=img.onload=null;
+    lunarMaps.key=null;lastHud=-1;dirty=true;
+  };
+  img.src=attempt?url+'?retry='+attempt:url;
+}
+// Resume only maps that exhausted both retries. Ordinary renders never
+// start another request. A new lunar visit also works after a server outage.
+function retryLunarMaps(){
+  for(const id of ['lroc','lola']){
+    if(lunarMaps[id+'Failed']&&!$('#'+id)?.dataset?.map?.startsWith('data:'))requestLunarMap(id);
   }
 }
+window.addEventListener('online',retryLunarMaps);
 // Load the numerical grid only for a selected site. The lower-resolution
 // global map remains visible while loading and beyond the 32° window.
 function lunarHeights(site){
@@ -172,15 +207,15 @@ function lunarTextureSize(radius){
 }
 function drawMoon(c,p,frame){
   loadLunarMaps();
-  const {color,relief}=lunarMaps;
-  if(!color||p.size<3.5){
-    circle(pen,p.x,p.y,p.size,color||p.size<4?'#d2d2d0':'#393b42','#cccfd5',.7);
+  const {color,relief,preview}=lunarMaps;
+  if(p.size<3.5){
+    circle(pen,p.x,p.y,p.size,'#d2d2d0','#cccfd5',.7);
     return;
   }
   const {front,east,north,sun}=frame;
   const site=focus===earth&&siteById(visit.body);
   const field=site&&lunarHeights(site),sample={};
-  const n=lunarTextureSize(p.size),half=n/2;
+  const n=min(lunarTextureSize(p.size),color?1360:480),half=n/2;
   const key=[n,field?.x||0,...c.right,...c.back,...front].map(x=>round(x*1e5)).join(',');
   if(key!==lunarMaps.key){
     if(lunarMaps.canvas?.width!==n){
@@ -220,7 +255,12 @@ function drawMoon(c,p,frame){
       const sunlit=sqrt(clamp(light-clamp(slope,-.45,.45)))*day;
       const gain=.105+sunlit*.99+.073*day;
       const out=4*(j*n+i);
-      if(n>616){
+      if(!color){
+        // Use the same phase, landing coordinates and available relief
+        // on the very first frame, even if the global requests fail.
+        const luma=(preview?globeSample(preview,lon,lat):184)*gain;
+        data[out]=luma+2;data[out+1]=luma+3;data[out+2]=luma+7;
+      }else if(n>616){
         const tx=2048*lon-.5,ty=clamp(1024*lat-.5,0,1023),ix=floor(tx),iy=floor(ty);
         const left=4*(iy*2048+(ix&2047)),right=4*(iy*2048+((ix+1)&2047));
         const stride=iy<1023?8192:0;

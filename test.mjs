@@ -7,6 +7,11 @@ import { strict as assert } from 'node:assert';
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const html = read('index.html');
+const moonOverview=html.match(/data-lunar-overview="([a-zA-Z0-9+/=]+)"/)?.[1];
+assert(moonOverview,'the first Moon frame must be independent of either high-resolution request');
+assert.equal(Buffer.from(moonOverview,'base64').length,256*128/2);
+assert.equal(createHash('sha256').update(Buffer.from(moonOverview,'base64')).digest('hex'),
+  '28368b2e921fd9cd9c6fbcc1e44d3651c65d8ad19e2ab3f8cd390fa6d3d420a9');
 assert(html.includes('lang="en"'));
 for(const [folder,name,width,height] of [
   ['earth','blue-marble',5400,2700],['earth','black-marble',3600,1800],
@@ -3520,6 +3525,64 @@ function checkAtlas() {
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});
+
+// The two image requests may stall or fail independently. Exercise the
+// actual rasterizer and the retry callbacks without a network connection.
+function checkMoonLoading(){
+  const main=$('#lroc'),dem=$('#lola'),jobs=[];
+  const create=document.createElement,timer=window.setTimeout,paint=pen.drawImage;
+  main.dataset={map:'lroc.jpg',lunarOverview:window.moonOverview};
+  dem.dataset={map:'lola.jpg'};
+  window.location.hash='#visit=moon';
+  restore();
+  for(const key of Object.keys(lunarMaps))delete lunarMaps[key];
+  const images=[];
+  pen.drawImage=source=>images.push(source);
+  document.createElement=name=>name!=='canvas'?create(name):({getContext:()=>({
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
+    drawImage(){},putImageData(){},
+    getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(4*w*h).fill(193)})
+  })});
+  const draw=size=>drawMoon(getCam(),{x:150,y:150,size},lunarFrame(visit.time));
+  for(const size of [44,253]){
+    draw(size);
+    assert(images.length&&lunarMaps.image,'render real samples before the first response');
+    const data=lunarMaps.image.data;
+    assert(data.some((v,i)=>i%4===0&&v>130),'illuminated lunar terrain');
+    assert(data.some((v,i)=>i%4===0&&v>0&&v<45),'unlit hemisphere');
+    assert(new Set(lunarMaps.preview.data).size>=12,'geographically varying albedo');
+    assert.equal(lunarMaps.color,undefined,'preview must not count as the detailed mosaic');
+    assert(visitHud().note.includes('Preview'));
+  }
+  assert.equal(main.src,'lroc.jpg');assert.equal(dem.src,'lola.jpg');
+  assert.equal(main.fetchPriority,'high');
+  window.setTimeout=(fn,delay)=>{jobs.push({fn,delay});return fn};
+  const bad=(img)=>{const count=jobs.length;img.onerror();draw(44);assert.equal(jobs.length,count+1)};
+  bad(main);
+  const first=jobs.shift();assert(first.delay>0);first.fn();
+  assert.notEqual(main.src,'lroc.jpg','try a new request after a cached failure');
+  assert.equal(dem.src,'lola.jpg','do not retry an unrelated map');
+  bad(main);
+  const second=jobs.shift();assert(second.delay>first.delay);second.fn();
+  main.onerror();draw(44);
+  assert(!jobs.length&&lunarMaps.lrocFailed&&visitHud().note.includes('Preview'),'keep a usable globe after bounded retries');
+  const before=images.length;
+  draw(44);assert.equal(images.length,before+1);
+  Object.assign(dem,{naturalWidth:1024,naturalHeight:512});
+  dem.onload();draw(44);
+  assert(lunarMaps.relief&&!lunarMaps.color,'even a relief-only download helps the preview');
+  const relief=lunarMaps.relief;
+  listeners.online();
+  Object.assign(main,{naturalWidth:2048,naturalHeight:1024});
+  main.onload();
+  assert(lunarMaps.color&&!lunarMaps.lrocFailed&&lunarMaps.key===null,'updated data invalidates the paused frame');
+  assert.equal(lunarMaps.relief,relief);
+  draw(44);assert.equal(visitHud().note,'LROC + LOLA');
+  document.createElement=create;window.setTimeout=timer;pen.drawImage=paint;
+  console.log('Moon first frame, offline preview, independent retries and recovery passed.');
+}
+context.moonOverview=moonOverview;
+runInContext('('+checkMoonLoading.toString()+')()',context,{filename:'moon-loading.js'});
 // Exercise the optional online path using the source CSV layout. A small
 // change to one record makes cache and replay distinguishable. No net I/O.
 {

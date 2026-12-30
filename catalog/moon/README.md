@@ -26,6 +26,10 @@ Each 512 × 512 crop spans 32° in both coordinates. The JavaScript table stores
 
 ## Reproduce the assets
 
+The page carries a 256 × 128 brightness grid so the Moon shows surface detail while the full LROC mosaic loads. Each value represents the mean display luma of an 8 × 8 block, rounded to one of 16 levels between 110 and 245. The 16 KiB packed field uses the same projection as the full mosaic. The viewer applies the same simulated lighting, adds LOLA relief as soon as it is available, and replaces the preview with the color mosaic on arrival. Each failed file gets two automatic retries. After a longer outage, reconnecting or selecting the Moon again retries only missing files.
+
+The checked-in grid needs no extra dependency to run or build the atlas. To regenerate it after changing the source, make the JPEG decoder `sharp` 0.34.5 available to Node and run `node catalog/moon/build-overview.mjs`. The script updates the inline field in `index.html`. It leaves the source JPEG unchanged.
+
 Download the two original JPEGs above into a directory outside the public files. From the repository root run `node catalog/build-maps.mjs moon DIRECTORY`. The script checks both original SHA-256 digests, removes optional metadata and preserves the compressed scan data. The resulting filenames contain their first twelve digest characters. The normal page loads the maps on demand. The offline build embeds both files.
 
 Download the original unsigned TIFF into the same directory. Run `node catalog/moon/build-relief.mjs DIRECTORY/ldem_16_uint.tif` to verify its SHA-256 digest and grid layout and extract the three windows without resampling. Run `node build.mjs --stamp` and `node test.mjs` after rebuilding. The offline build embeds all three tables.

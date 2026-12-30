@@ -142,6 +142,7 @@ function restoreVisit(h){
   return true;
 }
 function openVisit(body,observed=false,localZoom){
+  if(moonView(body)){loadLunarMaps();retryLunarMaps()}
   const id=Object.keys(visitHosts).find(key=>visitHosts[key].includes(body));
   if(!id)return;
   if(body===wormhole.id&&!flags.model){
@@ -382,9 +383,10 @@ function visitHud(){
   }
   const site=siteById(id);
   if(moonView(id)){
-    const missing=lunarMaps.lrocFailed,terrain=lunarMaps.relief&&lunarMaps.color;
-    const en=missing?'Map unavailable':lunarMaps.color?'LRO · Simulated light':'Loading · Simulated light';
-    const note=missing?'Surface missing':site&&flags.names?'Landing marker':terrain?'LROC + LOLA':'LROC color';
+    const {color,relief,lrocFailed,preview}=lunarMaps;
+    const en=color||preview?'LRO · Simulated light':'Simulated light';
+    const note=!color?(preview?(lrocFailed?'Preview · HD unavailable':'Preview · Loading HD'):'Illustration'):
+      site&&flags.names?'Landing marker':relief?'LROC + LOLA':'LROC color';
     return {name:site?.name||'Moon',en,source:site?.metric||moon.metric+' from Earth',note};
   }
   return earthCaption(earthLayer());

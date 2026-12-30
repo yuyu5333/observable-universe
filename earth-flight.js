@@ -68,10 +68,13 @@ function earthFlightCaption(chapter){
     }
   }
   if(chapter.key==='moon'||chapter.key==='apollo-11'){
+    if(!lunarMaps.color&&lunarMaps.preview)return fallback('Moon preview · Simulated light',
+      lunarMaps.lrocFailed?'The full mosaic is unavailable. The Moon uses a low-resolution LROC brightness grid.':
+        'The Moon uses a low-resolution LROC brightness grid while the color mosaic loads.');
     if(lunarMaps.lrocFailed)return fallback('Map unavailable · Illustration',
-      'The lunar mosaic is unavailable. The disk shows the position of the Moon. Reload to retry.');
+      'The lunar mosaic is unavailable. The globe shows the simulated lunar phase.');
     if(!lunarMaps.color)return fallback('Loading · Illustration',
-      'The disk shows the position of the Moon while the lunar mosaic loads.');
+      'The globe shows the simulated lunar phase while the lunar mosaic loads.');
     if(lunarMaps.lolaFailed)return fallback('LROC · Simulated light',
       'The global relief grid is unavailable. Sunlight falls on a lunar color mosaic.');
   }
