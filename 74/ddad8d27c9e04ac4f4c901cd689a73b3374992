@@ -1,0 +1,92 @@
+index.html
+  s_47f679b77beba2::t_8abef79fc6ec7e 10,14,430,435,444-445,448,457,462
+  s_47f679b77beba2::t_491f6ee940c747 300,302
+  s_47f679b77beba2::t_905f4571709e5a 34,36
+  s_47f679b77beba2::t_c0a1327f823101 447,458
+  s_47f679b77beba2::t_6a87f3065d38b0 343-344,356-357
+test.mjs
+  s_47f679b77beba2::t_6a08f112ed62f5 800-828,2326-2332,2334
+  s_47f679b77beba2::t_cbe7a68ab696ac 3006-3022,3034,3038
+  s_47f679b77beba2::t_85b8a6e7c93abe 522,524-540,546-550,2026-2035
+  s_47f679b77beba2::t_8bc5a9dce8819c 541-545
+globe.js
+  s_47f679b77beba2::t_8b9064b20b2e98 34-35,37-39,43,46,48,50,64
+  s_47f679b77beba2::t_b1e1a3f646e2c5 53-57
+  s_47f679b77beba2::t_a46d1873d2125f 62-63,95-98
+  s_47f679b77beba2::t_c065ee6e4d5536 31-33,36,40-42,44-45,47,49,51-52,58-61,65-94
+atlas.css
+  s_47f679b77beba2::t_905f4571709e5a 37-45
+visits.css
+  s_47f679b77beba2::t_f772af3430a5e9 13-17
+jupiter.js
+  s_47f679b77beba2::t_710953f0c5da11 130
+  s_47f679b77beba2::t_8b9064b20b2e98 6,11,28,49
+  s_47f679b77beba2::t_a46d1873d2125f 8,47-48,50,181-183,186,190
+  s_47f679b77beba2::t_d3df9bd10295be 185
+jovian-maps.js
+  s_47f679b77beba2::t_8b9064b20b2e98 2-15,18,51,66,84,148-161,185-187,192-196,210
+jovian-visit.js
+  s_47f679b77beba2::t_d3df9bd10295be 235-236,244
+catalog/jupiter/build-sites.mjs
+  s_47f679b77beba2::t_185752634ae4e7 47,60-68,71-77
+  s_47f679b77beba2::t_93d99145ca8a3a 46
+  s_47f679b77beba2::t_312166f2276211 1,10,12-13,15,41-45,48-59,69-70,78-88,117
+controls.js
+  s_47f679b77beba2::t_905f4571709e5a 3,407,417,435,459-472
+jupiter-globe.js
+  s_47f679b77beba2::t_8b9064b20b2e98 60-68,70-72,120-121,123,126-129
+m31.js
+  s_47f679b77beba2::t_905f4571709e5a 167
+catalog/jupiter/coverage.js
+  s_47f679b77beba2::t_840e0486df686a 1-6,30-31,103-104,149-150
+  s_47f679b77beba2::t_c0a1327f823101 7-29,32-102,105-148
+solar.js
+  s_47f679b77beba2::t_f772af3430a5e9 57
+  s_47f679b77beba2::t_905f4571709e5a 56
+README.md
+  s_47f679b77beba2::t_ef5fd565f09152 9,73,75
+catalog/jupiter/README.md
+  s_47f679b77beba2::t_fd7021df851801 27,60-62,118,123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "74ddad8d27c9e04ac4f4c901cd689a73b3374992",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_07583c627986fb": 32,
+    "t_185752634ae4e7": 32,
+    "t_312166f2276211": 32,
+    "t_491f6ee940c747": 32,
+    "t_6a08f112ed62f5": 32,
+    "t_6a87f3065d38b0": 32,
+    "t_710953f0c5da11": 32,
+    "t_840e0486df686a": 32,
+    "t_85b8a6e7c93abe": 32,
+    "t_8abef79fc6ec7e": 32,
+    "t_8ae164121cc69f": 32,
+    "t_8b9064b20b2e98": 32,
+    "t_8bc5a9dce8819c": 32,
+    "t_905f4571709e5a": 32,
+    "t_93d99145ca8a3a": 32,
+    "t_a46d1873d2125f": 32,
+    "t_b1e1a3f646e2c5": 32,
+    "t_bc6573a6cee866": 32,
+    "t_c065ee6e4d5536": 32,
+    "t_c0a1327f823101": 32,
+    "t_cbe7a68ab696ac": 32,
+    "t_d3df9bd10295be": 32,
+    "t_e9f0903596e5d8": 32,
+    "t_f772af3430a5e9": 32
+  }
+}
