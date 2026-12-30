@@ -3,7 +3,7 @@
 // the atlas orientation, input handling, time step and return flight.
 const visit={body:'',time:0,playing:false,transition:null};
 function visitInMotion(){
-  return !!(anim||spinning||journey.active&&!journey.paused||visit.playing||visit.scrubbing||pointers.size||held.size||cruise||pressedFlight||pendingZoom);
+  return !!(anim&&!anim.paused||spinning||journey.active&&!journey.paused||visit.playing||visit.cupola?.pan||visit.scrubbing||pointers.size||held.size||cruise||pressedFlight||pendingZoom);
 }
 const visitHosts={earth:['earth','moon',orbitGroup.id,...lunarSites.map(s=>s.id),...orbiters.map(o=>o.id)],proxima:['proxima',...proximaWorlds.map(o=>o.id)]};
 visitHosts.mars=['mars',...marsSites.map(s=>s.id)];
@@ -16,13 +16,15 @@ for(const [id,model] of Object.entries(gravity))visitHosts[id]=[model.id];
 function visitHost(){
   if(m31.active||!focus||!visitHosts[focus.id]||detailPower()<=1.45||guideWeight(focus,fieldRadius())<=.46)return null;
   const lens=gravity[focus.id];
-  if(lens&&lens.id!==visit.body)return null;
+  if(lens&&(lens.id!==visit.body||lens!==wormhole&&detailPower()<=closeZoom(focus)*(1+1e-9)))return null;
   return flags.model||solarBody(focus)||lens&&lens!==wormhole?focus:null;
 }
 function visitDestination(){
   const host=visitHost();
+  if(!host&&nucleusOf(focus)&&detailPower()>1.45)return nucleusOf(focus);
   if(!host||visit.observation)return null;
   if(host===earth&&visit.body===orbitGroup.id)return orbiters[0];
+  if(host===earth&&visit.body==='iss'&&flags.model&&!visit.leo.fresh&&!visit.leo.requesting)return cupolaEntry;
   if(host===jupiter){
     if(visit.body===galileanSystem.id)return galileans[0];
     if(visit.body===jupiter.id)return galileanSystem;
@@ -31,6 +33,24 @@ function visitDestination(){
   const next={earth:'moon',sirius:'sirius-b','alpha-centauri':'alpha-centauri-c',
     'alpha-centauri-ab':'alpha-centauri-a','alpha-centauri-c':'proxima',proxima:'proxima-b'};
   return byId(next[visit.body||host.id])||null;
+}
+// Reverse one local leg at a time. The wider atlas remains a separate
+// action so a return from a moon or spacecraft keeps the same clock.
+function visitParent(){
+  const host=visitHost(),id=visit.body;
+  if(!host||host===wormhole)return null;
+  if(nucleusOf(host))return host;
+  if(host===earth){
+    if(orbiter(id))return orbitGroup;
+    if(siteById(id))return moon;
+  }
+  if(host===jupiter){
+    if(galileanSite(id))return galileanBody(id);
+    if(galileanBody(id))return galileanSystem;
+  }
+  if(host===proxima&&id===host.id)return componentC;
+  if(id==='alpha-centauri-a'||id==='alpha-centauri-b')return multipleStars[host.id].pair;
+  return id&&id!==host.id?host:null;
 }
 // Preserve the physical ruler when magnifying a local illustration.
 // Reverse through the exact same scale before rejoining the atlas.
@@ -45,9 +65,9 @@ function magnifyVisit(delta){
   if(!host||host===wormhole||visit.observation)return null;
   const old=visit.mag;
   if(delta>=0&&old===1)return null;
-  const approach=Math.log(closeZoom(host)/detailPower());
+  const approach=Math.log(arrivalZoom(host,visit.body)/detailPower());
   if(delta<0&&approach>1e-7){
-    if(-delta<=approach)return null;
+    if(-delta<=approach+1e-10)return null;
     advanceFlight(-approach);delta+=approach;
   }
   const log=Math.log(old)-delta;
@@ -72,6 +92,7 @@ function visitPose(body){
 // Moon and two approaches a landing site. A takeover can stop in between.
 const lunarLeg=id=>siteById(id)?2:id==='moon'?1:0;
 function resetVisit(body='',time=0,h=null){
+  visit.cupola=null;
   visit.body=body;visit.time=Number.isFinite(time)&&time>=0&&time<=1?time:0;
   visit.playing=false;visit.scrubbing=false;visit.transition=null;
   const site=siteById(body);
@@ -124,25 +145,46 @@ function visitHash(){
     (jovian&&visit.inspect!==spot?'&probe='+Number(visit.inspect):'')+
     (jovian&&visit.shade!==opalDefaultLight(visit.body,visit.time)?'&shade='+Number(visit.shade):'')+
     (jovian&&visit.jove?jovianHash():'')+
-    (visit.leo?orbitClockHash():'')+
+    (visit.leo?orbitClockHash()+cupolaHash():'')+
     (visit.orbitClock?'&clock=orbit':'')+(visit.endDay?'&dayend=1':'')+
     (focus===earth&&visit.leg!==lunarLeg(visit.body)?'&leg='+Number(visit.leg.toFixed(8)):'')+
     (visit.mag>1||jovian&&jovianZoom(visit.body)>1||terrain&&marsSite(visit.body)?'&mag='+Number(visit.mag.toFixed(8)):'');
 }
 function restoreVisit(h){
-  const id=h.get('visit');
+  if(h.get('flight')==='sunrise'&&!['v','visit','m31'].some(k=>h.has(k))){
+    h=new URLSearchParams(h);h.set('visit','cupola');h.set('board','1');
+  }
+  const windowView=h.get('visit')==='cupola';
+  const id=windowView?'iss':h.get('visit');
   const host=Object.keys(visitHosts).find(key=>visitHosts[key].includes(id));
+  if(!host&&id){
+    const target=flightTarget(byId(id));
+    if(target&&target!==M31){
+      focus=target;selected=null;detail.hidden=true;
+      level=goal=target.stage;
+      const r=scales[level];
+      state={...baseState(),...(isCloud(target)?cloudPose(target):{}),zoom:closeZoom(target),
+        shift:mul(add(worldPosition(target),targetAt(r),-1),1/r)};
+      if(target.survey){
+        Object.assign(state,sourcePose(target));
+        setWorldTarget(r/closeZoom(target),worldPosition(target));
+      }
+      return true;
+    }
+  }
   if(!host||id===wormhole.id&&!flags.model)return false;
   focus=byId(host);selected=null;detail.hidden=true;
   resetVisit(id,Number(h.get('phase')),h);
   level=goal=focus.stage;
-  state={...baseState(),...visitPose(id),zoom:closeZoom(focus),
+  state={...baseState(),...visitPose(id),zoom:arrivalZoom(focus,id),
     shift:mul(add(worldPosition(focus),targetAt(scales[level]),-1),1/scales[level])};
   if(visit.leo&&!still&&!h.has('utc')&&h.get('play')!=='0')visit.playing=true;
+  if(windowView||h.get('view')==='cupola')stepInside(h);
   return true;
 }
 function openVisit(body,observed=false,localZoom){
   if(moonView(body)){loadLunarMaps();retryLunarMaps()}
+  if(body==='cupola'){watchSunrise();return}
   const id=Object.keys(visitHosts).find(key=>visitHosts[key].includes(body));
   if(!id)return;
   if(body===wormhole.id&&!flags.model){
@@ -200,7 +242,7 @@ function openVisit(body,observed=false,localZoom){
   }
   if(observed)visit.observation=true;
   const i=host.stage;
-  const dest={...baseState(),...visitPose(body),zoom:closeZoom(host),
+  const dest={...baseState(),...visitPose(body),zoom:arrivalZoom(host,body),
     shift:mul(add(worldPosition(host),targetAt(scales[i]),-1),1/scales[i])};
   focus=host;
   if(solarBody(host)&&!from&&!still&&fieldRadius()>scales[0]*2.2){
@@ -254,7 +296,7 @@ function visitBlend(body){
   const matches=id=>body==='moon'?moonView(id):id===body;
   if(!t)return Number(matches(visit.body));
   const m=t.motion;
-  const f=clamp((performance.now()-m.start)/m.ms);
+  const f=clamp(((m.frameTime??performance.now())-m.start)/m.ms);
   const leaf=id=>byId(id)?.host&&id!=='alpha-centauri-ab'&&id!==orbitGroup.id;
   if(!moonView(body)&&leaf(t.from)&&leaf(visit.body)){
     // Pull back to the orbits before approaching a different component.
@@ -275,8 +317,10 @@ function setVisitPlaying(playing){
   dirty=true;
 }
 function advanceVisit(dt){
+  if(visit.cupola?.pan)turnCupola(dt);
   if(!visit.playing)return;
   if(!visitHost()||!flags.model&&!visit.leo||document.hidden){setVisitPlaying(false);return}
+  if(visit.cupola)return advanceCupola(dt);
   if(visit.leo)return advanceOrbitClock(dt);
   if(jovianClock())return advanceJovian(dt);
   visit.endDay=false;
@@ -299,7 +343,7 @@ function visitHud(){
   const mag=$('#local-zoom');
   mag.hidden=!host||visit.observation||visit.mag<1.005;
   if(!mag.hidden)mag.textContent=visit.mag.toFixed(2)+'×';
-  const dest=host?[host.id,visitDestination()?.id,visit.observation].join('|'):'';
+  const dest=[host?.id,visit.body,visitDestination()?.id,visit.observation,focus?.id,selected?.id,inspectTarget()?.id,pilot.free].join('|');
   if(panel.link!==dest){panel.link=dest;displayFlight(cruise)}
   const sites=$('#lunar-sites');
   sites.hidden=host!==earth||!moonView(visit.body);
@@ -309,6 +353,8 @@ function visitHud(){
   $('#orbit-fleet').hidden=$('#orbit-now').hidden=$('#orbit-map-toggle').hidden=!inOrbit;
   $('#orbit-map').hidden=!inOrbit||!visit.ground;
   $('#orbit-dawn').hidden=!inOrbit||!flags.model||!!visit.leo.fresh||!orbiter(visit.body);
+  $('#orbit-cupola').hidden=!inOrbit||!flags.model||!!visit.leo.fresh||visit.body!=='iss';
+  $('#orbit-cupola').disabled=!!visit.leo?.requesting;
   $('#orbit-speed').hidden=!inOrbit||!!visit.leo?.fresh;
   $('#orbit-phase').hidden=inOrbit&&!!visit.leo.fresh;
   earthControls(onEarth);
@@ -400,6 +446,7 @@ function adjustVisitClock(){
   stopTour();setSpin(false);dismiss();
 }
 function initVisitControls(){
+  initCupola();
   initEarthControls();
   initOrbitControls();
   initMarsControls();

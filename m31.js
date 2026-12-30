@@ -11,11 +11,11 @@ const M31_NORMAL = cross(M31_MAJOR,M31_MINOR);
 // download. Enable M31 source IDs only once the two indexes are complete.
 let M31_W=0,M31_COUNT=0;
 const surveys={loaded:false,andromeda:false,pending:null};
-function queueAfterSurvey(action=null){
+function queueAfterSurvey(action=null,source='andromeda'){
   if(!action&&!surveys.pending)return;
-  surveys.pending=action;
+  surveys.pending=action;surveys.source=action?source:null;
   if(!surveys.loaded)$('#survey-state').textContent=action?
-    'Loading Andromeda · Flight queued':'Loading survey data…';
+    (source==='andromeda'?'Loading Andromeda':'Loading catalog')+' · Flight queued':'Loading survey data…';
 }
 function waitForM31(action){
   if(M31_COUNT)return false;

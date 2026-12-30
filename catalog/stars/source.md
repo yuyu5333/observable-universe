@@ -16,6 +16,12 @@ The script exports `window.STARS`, a flat numeric array sorted by increasing dis
 
 The displayed decimal precision reflects storage choices. It does not express measurement uncertainty.
 
+## Selecting a star
+
+Each string in `window.HYG_SOURCES` corresponds to the same row in `window.STARS`. The pipe-separated fields hold the HYG identifier, Hipparcos number, spectral type and proper name. An optional fifth field of `1` marks missing B−V. Empty strings preserve gaps in the source. The details panel shows missing colors as unavailable.
+
+The nearby field includes 14,184 rows at or within 320 light-years. The camera and display brightness determine which points are visible. A glow around a bright star belongs to the same source. All 24,577 rows remain searchable by HYG identifier. Try `HYG 118720` or `Wolf 359`. The close view uses an enlarged, simulated photosphere. The catalog supplies no surface maps.
+
 ## Rebuild
 
 Run `python3 build.py` in this directory with Python 3.8 or later. The standard-library script downloads the [compressed 13.64 MB source](https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v40.csv.gz) into memory, verifies its SHA-256 digest and writes `star-data.js` next to the script. To rebuild entirely offline, run `python3 build.py /path/to/hygdata_v40.csv.gz` with a previously downloaded original archive.

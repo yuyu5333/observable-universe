@@ -235,7 +235,7 @@ h1{font-weight:510;letter-spacing:-.035em;font-size:clamp(32px,3.25vw,54px)}
 #reveal:hover,#reveal:focus-visible{opacity:1}
 main.immersive>:is(header,nav,.tools,.shade,.readout,#detail,#labels,.tour-wrap,#guide,#tooltip){display:none}
 @media(max-width:570px){
- #back{max-width:115px;font-size:11px;line-height:1.2}
+ #back{max-width:145px;font-size:11px;line-height:1.2;white-space:nowrap}
  .readout:has(~ .tour-wrap #back:not([hidden])) h1{font-size:clamp(17px,5vw,22px);max-width:54vw}
  .readout:has(~ .tour-wrap #back:not([hidden])) #english{font-size:10px;letter-spacing:1px}
  .readout:has(~ .tour-wrap #back:not([hidden])) #metric span{display:none}
@@ -243,7 +243,8 @@ main.immersive>:is(header,nav,.tools,.shade,.readout,#detail,#labels,.tour-wrap,
 
 .tour-wrap{display:flex;align-items:center;gap:10px}
 #flight{display:flex;padding:0 2px;align-items:center;position:relative;height:44px}
-#flight:after{content:"";width:1px;height:17px;background:var(--stroke);position:absolute;left:50%;pointer-events:none}
+#flight button+button{position:relative}
+#flight button+button:before{content:"";width:1px;height:17px;background:var(--stroke);position:absolute;left:0;pointer-events:none}
 #flight button{min-width:93px;height:38px;gap:6px;font-size:14px;border-radius:9px;touch-action:manipulation}
 #flight button[aria-pressed=true]{background:#3bd3c81c;color:var(--a)}
 #flight i svg{width:16px;height:16px}
@@ -276,4 +277,76 @@ main.immersive>:is(header,nav,.tools,.shade,.readout,#detail,#labels,.tour-wrap,
 }
 @media(max-height:540px){
  .tour-wrap{bottom:calc(var(--foot) + 6px);flex-direction:row;align-items:center;right:var(--pad)}
+}
+/* Flight controls stay beside the two direction buttons so a change of
+   speed never moves the button under the pilot's pointer. */
+#flight #pilot-toggle{min-width:49px;gap:5px;color:var(--a);font-variant-numeric:tabular-nums;font-size:13px}
+#pilot-toggle b{display:none;font-weight:500}
+@media(min-width:930px){
+  main:not(.in-m31):has(#solar-dock[hidden]) #pilot-toggle b{display:inline}
+  main:not(.in-m31):has(#solar-dock[hidden]) #flight #pilot-toggle{min-width:95px}
+}
+@media(max-width:1430px){#guide span:last-child{display:none}}
+#pilot-toggle:after{content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateY(1px) rotate(-45deg)}
+#pilot-toggle[aria-expanded=true]:after{transform:translateY(-1px) rotate(135deg)}
+#pilot{position:absolute;right:0;bottom:calc(100% + 9px);width:min(266px,100vw - var(--pad)*2);padding:8px;background:#09111ff5;box-shadow:0 12px 42px #0205116b}
+.pilot-line{display:flex;align-items:center;gap:4px}
+.pilot-line button{border-radius:7px;flex:1;min-height:35px;font-size:14px;color:#c8d6ea}
+.pilot-line button[aria-pressed=true]{background:#64ebdb1c;box-shadow:inset 0 0 0 1px #85fcf43a;color:var(--a)}
+.pilot-line button:disabled{opacity:.45;cursor:default}
+#pilot-close{flex:0 0 33px;color:var(--soft)}
+#pilot-close svg{width:17px}
+#pilot-hint{margin:9px 6px 10px;font-size:13px;line-height:1.42;color:#b5c2d6}
+#course{position:absolute;bottom:calc(100% + 7px);left:3px;right:3px;pointer-events:none;font-size:13px;line-height:1.5;letter-spacing:.02em;text-shadow:0 1px 4px black;text-align:center}
+#course-title{display:inline-block;color:#d7fff8;padding:2px 8px;border-radius:8px;background:#060e1ec4;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#course-bar{display:block;height:2px;background:#b2cfef4f;overflow:hidden;border-radius:3px}
+#course-bar:after{display:block;content:"";height:100%;background:var(--a);transform-origin:left;transform:scaleX(var(--progress,0))}
+#reticle{position:absolute;z-index:2;width:32px;height:32px;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 3px #040a22)}
+#reticle:before,#reticle:after{content:"";position:absolute;top:15px;width:32px;height:1.5px;background:linear-gradient(to right,#a5fff2 22%,transparent 22%,transparent 78%,#a5fff2 78%)}
+#reticle:after{transform:rotate(90deg)}
+#reticle i{position:absolute;inset:14px;border-radius:50%;background:var(--a)}
+#reticle.locked i{inset:8px;border:1px solid var(--a);background:transparent;box-shadow:0 0 8px #6affdd57}
+#course:has(#pilot-lock:not([hidden])){display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+#course #pilot-lock{pointer-events:auto;max-width:100%;min-width:0;height:33px;padding:0 9px;gap:7px;
+  color:#abf9ee;background:#071523eb;border:1px solid #71e3cf73;border-radius:10px;font-size:13px;font-weight:500}
+#course #pilot-lock span{overflow:hidden;text-overflow:ellipsis}
+#course #pilot-lock:hover{background:#143442;color:#fff}
+#pilot-lock kbd{font-size:12px;line-height:16px;min-width:18px;color:var(--a)}
+@media(max-width:930px),(max-height:540px){
+  #course:has(#pilot-lock:not([hidden])) #course-title{display:none}
+  #course #pilot-lock{height:36px}
+}
+@media(pointer:coarse){#pilot-lock kbd{display:none}}
+/* Above the throttle, leave one full touch row for the current target.
+   Keep the zoom strip still when the reticle crosses empty space. */
+@media(max-width:570px) and (min-height:541px){
+  main:not(.in-m31,.solo-world):has(#visit[hidden]):has(#course:not([hidden]),#pilot:not([hidden])) .tools{
+    bottom:calc(var(--foot) + 138px)
+  }
+}
+@media(min-width:571px) and (max-width:660px) and (min-height:541px) and (max-height:630px){
+  main:has(#course:not([hidden])) .tools{top:39%}
+}
+main:has(#reticle:not([hidden])) :is(#m31-entry,#guide),main:has(#pilot:not([hidden])) #guide,main.guided #reticle{display:none}
+main:has(#course:not([hidden])) #m31-entry{display:none}
+@media(max-width:1310px){#guide{display:none}}
+@media(max-width:820px){
+ #flight #pilot-toggle{min-width:44px;font-size:12px}
+ #course{font-size:12px}
+}
+@media(max-width:660px){
+ .readout{max-width:calc(100vw - 236px)}
+ #flight #pilot-toggle{min-width:43px}
+ #pilot{width:min(255px,100vw - var(--pad)*2)}
+}
+@media(max-width:430px){
+ .readout{max-width:calc(100vw - 193px)}
+ #flight #pilot-toggle{min-width:40px;gap:3px}
+ #course{font-size:11px;left:0;right:0}
+}
+@media(max-height:540px){
+ #pilot{bottom:calc(100% + 4px);right:0}
+ #course{bottom:calc(100% + 4px)}
+ .pilot-line button{min-height:31px}
+ #pilot-hint{margin:6px}
 }

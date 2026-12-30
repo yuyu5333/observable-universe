@@ -1,3 +1,4 @@
+const surveyOffsets=new Map();
 // Each record is [x,y,z,r,g,b,intensity,diameter]. All generated structures
 // are illustrations. Observational coordinates are kept in separate buffers.
 function clouds(seed) {
@@ -44,6 +45,7 @@ function clouds(seed) {
     put(center,warm,.24,spiral?32:10);put(center,luminous,.72,spiral?9:4);
   }
   function survey(index){
+    const rows=[];
     if(index===1){
       const d=window.STARS;
       for(let i=0;i<d.length;i+=5){
@@ -52,6 +54,7 @@ function clouds(seed) {
         const q=sky(d[i],d[i+1],r),t=clamp(d[i+4]/1.7);
         const c=t<.4?blend(ice,white,t*2.5):blend(white,gold,(t-.4)/.6);
         const b=clamp((11-d[i+3])/10);
+        rows.push(data.length);
         put(q,c,(.43+b*.5)*clamp(2-r),1.9+b**2*4);
         if(b>.47)put(q,c,b*b*.32*clamp(2-r),6+b*10);
       }
@@ -63,10 +66,12 @@ function clouds(seed) {
         const q=sky(d[i],d[i+1],r);
         const c=rand()<.24?gold:blend([.44,.83,1],[.44,.34,.95],clamp(r*.83));
         const b=pow(rand(),3);
+        rows.push(data.length);
         put(q,c,(.55+.55*b)*clamp(1.95-r),(2.1+2.7*b)*(index===4?1.45:1));
         if(b>.46)put(q,c,.135*clamp(1.95-r),8+5*b);
       }
     }
+    surveyOffsets.set(index,Uint32Array.from(rows));
   }
   function belt(){
     for(let j=0;j<2000;j++){

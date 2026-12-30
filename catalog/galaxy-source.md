@@ -10,6 +10,12 @@ The 43,390 points in `galaxy-data.js` come from [Huchra, Macri, Masters et al. (
 - Peculiar velocities and the observer's motion shift the inferred distances, especially nearby, and can stretch clusters along the line of sight. No flow model or higher-order cosmological correction was applied. A named landmark with an independent distance can therefore appear offset from its survey point.
 - The infrared brightness limit favors luminous galaxies at greater distances. The survey covers about 91% of the sky, omitting a band near the Milky Way. Neither the gap nor the declining density at large distances should be read as a physical edge or void.
 
+## Selecting a galaxy
+
+Each string in `window.TWOMASS_SOURCES` matches one triple in `window.GALAXIES`. The pipe-separated fields give the coordinate suffix after `2MASS J`, barycentric radial velocity in km/s, morphology code, projected axis ratio, base-10 logarithm of the K20 semimajor axis in arcseconds and an optional short alias. The export normalizes selected Messier, NGC, IC and UGC names. Search accepts `2MASS J08015322+5044135` and `NGC 2500` for the same row. Saved identifiers encode the declination sign with `p` or `m`.
+
+The survey layer contains all 43,390 points. Depth and brightness cuts determine which ones are visible for selection. The model estimates the semimajor radius from the angular size and the redshift distance. A broad morphology class and the projected axis ratio guide the illustration. The position angle, inclination, internal light distribution and colors are simulated. Unclassified galaxies receive a diffuse envelope. These data do not resolve individual stars or planetary systems.
+
 ## Data credits
 
 The High Energy Astrophysics Science Archive Research Center (HEASARC) at NASA Goddard's Astrophysics Science Division provided the catalog under its [free-use policy](https://heasarc.gsfc.nasa.gov/docs/heasarc/data_policy.html). This visualization uses [2MASS](https://irsa.ipac.caltech.edu/Missions/2mass.html) products from the University of Massachusetts and IPAC at Caltech, funded by NASA and the US National Science Foundation. For research use, consult the archive field `ref_radial_velocity` and Table 4 of the paper for original measurement credits. See the linked archive and mission pages for their requested publication acknowledgments.

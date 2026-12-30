@@ -218,11 +218,41 @@ for (const file of scripts) {
       atlasStarted=false;launchLocalVisit();
       assert(atlasStarted&&visit.body===id,'saved local camera before large surveys · '+id);
     }
-    for(const link of ['#m31=7401','#v=3,0,0,1,0,0,0&near=lmc','#visit=unknown']){
+    for(const link of ['#flight=sunrise','#course=m87-star','#course=sgr-a','#visit=galactic-center']){
+      atlasStarted=false;location.hash=link;launchLocalVisit();
+      assert(atlasStarted&&!surveys.loaded,'no survey wait for this route · '+link);
+    }
+    for(const link of ['#m31=7401','#v=3,0,0,1,0,0,0&near=lmc','#visit=unknown',
+      '#visit=hyg-118720','#course=free','#course=2mass-j08015322p5044135']){
       atlasStarted=false;location.hash=link;
       launchLocalVisit();assert(!atlasStarted,'keep catalog-dependent deep links pending');
     }
     atlasStarted=true;location.hash='';restore();
+    location.hash='#visit=hyg-118720';listeners.hashchange();
+    assert(surveys.pending&&!focus,'queue a measured star while its survey loads');
+    haltFlight();assert(!surveys.pending,'allow the pilot to cancel a pending catalog visit');
+    location.hash='#visit=hyg-118720';listeners.hashchange();
+    assert(surveys.pending);
+  `,context);
+  if(file==='catalog/stars/star-data.js')runInContext(`
+    catalogArrived();
+    assert(focus?.id==='hyg-118720'&&!surveys.loaded&&!surveys.pending,'open a queued star before other data');
+    location.hash='#course=free';
+    atlasStarted=false;launchLocalVisit();
+    assert(atlasStarted&&pilot.free,'start piloting as soon as stars load');
+    location.hash='#visit=2mass-j08015322p5044135';listeners.hashchange();
+    assert(surveys.pending&&!focus);
+    catalogArrived();assert(surveys.pending,'a different catalog cannot release the pending galaxy');
+    haltFlight();location.hash='';restore();
+    search.value='NGC 2500';listMatches();assert(!results.length);
+  `,context);
+  if(file==='catalog/galaxy-data.js')runInContext(`
+    catalogArrived();
+    assert(results[0]?.id==='2mass-j08015322p5044135','refresh an early catalog query when records arrive');
+    closeSearch();
+    location.hash='#visit=2mass-j08015322p5044135';atlasStarted=false;launchLocalVisit();
+    assert(atlasStarted&&focus?.name==='NGC 2500'&&!surveys.loaded);
+    location.hash='';restore();
     startJourney();
     assert(!journey.active&&surveys.pending===startJourney);
     assert($('#survey-state').textContent.includes('queued'));
@@ -239,6 +269,142 @@ runInContext(`
   assert(anim.express&&!surveys.pending,'queued departure starts after the surveys load');
   stopMove();restore();
 `,context);
+
+{
+  const area=Array.from(html.matchAll(/id="dawn-(\d+)" data-map="(catalog\/earth\/dawn-[-\da-f]+\.png)" data-west="(-?\d+)"/g));
+  assert.equal(area.length,16,'one local night-light field for each sunrise');
+  let compressed=0;
+  for(const [i,[,id,url,west]] of area.entries()){
+    assert.equal(Number(id),i);
+    const tile=runInContext("$('#dawn-"+id+"')",context);
+    assert(!tile.src,'initial atlas loads no cabin tiles');
+    tile.dataset={map:url,west};
+    const bytes=readFileSync(new URL(url,import.meta.url));
+    compressed+=bytes.length;
+    assert(url.includes(createHash('sha256').update(bytes).digest('hex').slice(0,12)));
+    assert.deepEqual([bytes.readUInt32BE(16),bytes.readUInt32BE(20),bytes[24],bytes[25]],[1920,1280,8,0]);
+    const types=[];
+    for(let p=8;p<bytes.length;p+=12+bytes.readUInt32BE(p))types.push(bytes.toString('ascii',p+4,p+8));
+    assert.deepEqual(types,['IHDR','IDAT','IEND']);
+    const data=inflateSync(bytes.subarray(41,41+bytes.readUInt32BE(33)));
+    assert.equal(data.length,1921*1280);
+    if(i===10){
+      const readAt=(lat,lon)=>data[Math.floor((51-lat)*80)*1921+Math.floor((lon-13)*80)+1];
+      assert(readAt(41.01,28.97)>130,'bright core of Istanbul in the European pass');
+      assert(readAt(43.2,33.25)<12,'dark Black Sea');
+    }
+  }
+  console.log('Cupola local light grids:',compressed,'bytes for all 16 passes');
+}
+
+// Use SGP4 and a physical line of sight, independent of the orbit
+// overview's enlarged craft and screen-space projection.
+function checkCupolaGeometry(){
+  const iss=byId('iss');
+  assert.equal(typeof cupolaPass,'function','the ISS should have a time-bounded sunrise pass');
+  const pass=cupolaPass(orbitOpening);
+  assert(abs(pass.rise-Date.parse('2026-12-29T23:29:49Z'))<2000,'first sunrise after the opening UTC, independently bracketed with Python SGP4');
+  const rises=orbitPasses(iss).rises;
+  assert.equal(rises.length,16);
+  for(const time of rises){
+    const seat=cupolaPass(time);
+    const tile=cupolaRegion(seat.index);
+    assert.equal(tile.id,'dawn-'+seat.index);
+    for(const ms of [seat.begin,seat.rise,seat.end]){
+      const {lat,lon}=orbitSample(iss,ms);
+      const [x,y]=cupolaUV(tile,lon/360,.5-lat/180);
+      assert(x>.14&&x<.78&&y>.16&&y<.84,'night field follows the ISS across the date line');
+    }
+    assert(seat.begin>=orbitStart&&seat.end<=orbitEnd);
+    assert(seat.begin<seat.rise-15000&&seat.end>seat.rise+30000);
+    assert(abs(seat.rise-time)<3000,'honor a sunrise selected outside the station');
+    const sample=orbitSample(iss,seat.rise),sun=orbitFrame(seat.rise).sun;
+    assert(dot(sample.xyz,sun)<0);
+    assert(abs(hypot(...cross(sample.xyz,sun))-6371)<.02,'Sun center on tangent ray to within 20 metres');
+    for(const [w,h] of [[320,660],[412,915],[844,390],[1280,720],[2560,1080]]){
+      for(const ms of [seat.begin,seat.rise,seat.end]){
+        const view=cupolaView(ms,seat,w,h);
+        assert(view.light>=0&&view.light<=1);
+        assert(abs(hypot(...view.sun)-1)<1e-6);
+        assert(abs(dot(view.north,view.east))<1e-6);
+        const ray=cupolaRay(view,view.sx,view.sy);
+        assert(dot(ray,view.sun)>.999999,'the projected Sun and the view ray agree');
+        assert(view.sx>w*.22&&view.sx<w*.78&&view.sy>h*.18&&view.sy<h*.72,'the solar crossing is in view');
+        assert(ray[2]>.78&&ray[1]<-.15,'the eye looks out a side window toward the limb');
+        if(ms===seat.rise)assert(abs(view.light-.5)<.01);
+        if(ms===seat.begin)assert(!view.light&&view.alt<0,'dawn begins in Earth shadow');
+        if(ms===seat.end)assert(view.light===1&&view.alt>0,'the solar disc clears the Earth');
+      }
+    }
+  }
+  const next=cupolaPass(orbitEnd);
+  assert(abs(next.rise-rises[0])<3000,'wrap at the replay boundary');
+  const early=cupolaView(pass.begin,pass,1100,708),late=cupolaView(pass.end,pass,1100,708);
+  assert(dot(early.front,late.front)<.99998,'surface moves with the orbital ground track');
+  for(const view of [early,late]){
+    const local=cupolaAxes(view.sample,pass.bearing);
+    assert(view.inertialX&&dot(view.inertialX,local([1,0,0]))>.999999,'stars use an inertial meridian');
+    // In window coordinates +Z goes forward, so the basis is left-handed.
+    assert(dot(cross(view.inertialX,view.north),local([0,0,-1]))>.999999);
+  }
+  assert(early.sy>late.sy+20,'sun rises relative to the observer');
+  const down=cupolaView(pass.rise,{...pass,tilt:-PI/2},960,800);
+  assert(cupolaRay(down,480,400)[1]<-.9999,'the central pane faces Earth');
+
+  assert.equal(typeof cupolaSurface,'function','the window needs an independent Earth intersection for each perspective ray');
+  const zero={w:1,h:1,data:new Uint8Array([0,0,0,255])};
+  const dark=cupolaSurface(early,{day:zero,night:zero,cover:zero});
+  const bright=cupolaSurface(late,{day:zero,night:zero,cover:zero});
+  const nadir=dark(0,-1,0),space=dark(0,.4,.916515);
+  assert(nadir[2]>nadir[0]&&nadir[2]>space[2],'night side and sky are distinct');
+  const hidden=dark(...early.sun),visible=bright(...late.sun);
+  assert(visible[0]>230&&visible[1]>210&&hidden[0]<130,'solar radiance appears only above the tangent');
+  const lit=cupolaSurface(early,{day:zero,night:{w:1,h:1,data:new Uint8Array([240])},cover:zero});
+  assert(lit(0,-1,0)[0]>nadir[0]+60,'read night lights at the ground intercept');
+  const regional={...cupolaRegion(pass.index),w:1,h:1,data:new Uint8Array([240])};
+  const ground=near=>cupolaSurface(early,{day:zero,night:zero,cover:zero,near})(0,-1,0)[0];
+  assert(ground(regional)>nadir[0]+60,'use the more detailed field below the observer');
+  assert.equal(ground({...regional,west:regional.west+90}),nadir[0],'ignore the field outside its actual footprint');
+  const pausedKey=cupolaRasterKey(early,1,false);
+  assert.equal(pausedKey,cupolaRasterKey(cupolaView(pass.begin,pass,1100,708),1,false));
+  for(const other of [late,{...early,w:720},{...early,focal:early.focal*1.25},{...early,forward:down.forward}]){
+    assert.notEqual(pausedKey,cupolaRasterKey(other,1,false),'the view updates when the camera or time changes');
+  }
+  assert.notEqual(pausedKey,cupolaRasterKey(early,.5,false),'restore sampling quality after releasing the camera');
+  const onHorizon=h=>[0,-sin(early.dip-h),cos(early.dip-h)];
+  const low=dark(...onHorizon(.002)),high=dark(...onHorizon(.021));
+  assert(low[0]>low[2]&&high[2]>high[0],'thin warm and blue atmospheric bands above the limb');
+  const lower=dark(...onHorizon(-.00001)),upper=dark(...onHorizon(.00001));
+  assert(Math.max(...lower.map((n,i)=>abs(n-upper[i])))<8,'no dark dashed seam where a software pixel crosses the horizon');
+  assert.equal(typeof paneHit,'function','perspective intersections with all seven Cupola windows');
+  const windows=new Set();
+  for(let i=0;i<6;i++){
+    const a=i*PI/3;
+    const hit=paneHit([sin(a)*cos(.39),-sin(.39),cos(a)*cos(.39)],[0,0,0]);
+    windows.add(hit.index);
+    assert(abs(hit.x)<1e-6&&hit.y<0&&hit.y>-.55);
+  }
+  windows.add(paneHit([0,-1,0],[0,0,0]).index);
+  assert.equal(windows.size,7);
+  const rib=paneHit([.5,0,sqrt(.75)],[0,0,0]);
+  assert(abs(rib.x)>.4,'look between panes to see the rib');
+  const front=paneHit([0,-.4,.91],[.04,0,0]);
+  assert(abs(front.x-.04)<1e-6,'a moving eye shifts the window surround');
+
+  assert.equal(typeof cupolaFrame,'function','render a perspective cabin in the software fallback');
+  const tex={w:1,h:1,data:new Uint8Array([80,150,175,255])};
+  const glass={w:1,h:1,data:new Uint8Array(4)};
+  const view={...early,w:32,h:24,focal:18};
+  const colors=new Uint8ClampedArray(32*24*4);
+  cupolaFrame(view,{day:zero,night:zero,cover:zero},[tex,glass],colors,32,24);
+  const center=(12*32+16)*4;
+  assert(colors[center+3]===255&&colors[center+2]>colors[center+1]&&colors[center]>20,
+    'an opaque rib occludes the limb');
+  cupolaFrame(view,{day:zero,night:zero,cover:zero},[glass,glass],colors,32,24);
+  assert(colors[center]<90&&colors.some((x,i)=>i%4===0&&x>colors[center]+40),'Earth shines through the glazing');
+  console.log('Cupola perspective and 16 ISS limb crossings passed.');
+}
+runInContext('('+checkCupolaGeometry.toString()+')()',context,{filename:'cupola-geometry.js'});
 
 // A worker cannot see the main thread's math helpers. Run the real
 // worker body in isolation and compare every component on a small grid.
@@ -276,6 +442,31 @@ function checkAtlas() {
       assert(data[i] >= 0 && data[i] < 360 && abs(data[i + 1]) <= 90);
       assert(data[i + 2] > 0 && (i === 0 || data[i + 2] >= data[i + 2 - stride]));
     }
+  }
+  {
+    const ids=window.HYG_SOURCES,targets=window.TWOMASS_SOURCES;
+    assert.equal(ids?.length,stars.length/5,'HYG source keys follow the sorted view');
+    assert.equal(targets?.length,galaxies.length/3,'2MASS source keys follow the sorted view');
+    const starIds=new Set(),names=new Set();
+    let defaults=0;
+    for(const [i,record] of ids.entries()){
+      const [id,hip,spectrum,proper,missing]=record.split('|');
+      assert(/^\d+$/.test(id)&&/^\d*$/.test(hip)&&!/[<>&]/.test(spectrum+proper));
+      if(missing){assert.equal(stars[i*5+4],.5);defaults++}
+      starIds.add(id);
+    }
+    assert.equal(starIds.size,ids.length);assert.equal(defaults,935);
+    assert.equal(ids[0],'70666|70890|M5Ve|Proxima Centauri');
+    for(const [i,record] of targets.entries()){
+      const [id,v,shape,ratio,logA,alias]=record.split('|');
+      assert(/^\d{8}[-+]\d{7}$/.test(id)&&!/[^\dA-Za-z ?_./-]/.test(shape+alias));
+      assert(!ratio||+ratio>0&&+ratio<=1);
+      assert(+logA>0&&+logA<5);
+      close(galaxies[i*3+2],round(+v/70*3.26156*10)/10,'same 2MRS distance and velocity');
+      names.add(id);
+    }
+    assert.equal(names.size,targets.length);
+    assert(targets[0].startsWith('08015322+5044135|')&&targets[0].endsWith('|NGC 2500'));
   }
   assert.equal(new Set(catalog.map(o => o.id)).size, catalog.length);
   {
@@ -1165,6 +1356,26 @@ function checkAtlas() {
     assert.equal(model,getDeepField(byId(id)));
     for(let k=0;k<model.length;k+=8)assert(hypot(model[k],model[k+1],model[k+2])<=1);
   }
+  {
+    const host=byId('m87'),data=getDeepField(host);
+    assert(data&&data.length>80000*8&&data.every(Number.isFinite),'M87 has its own spheroid and a model jet');
+    const axis=camera(0,0,1,1.38,.43,3.2,O,-.12);
+    let halo=0,jet=0,opposite=0,deep=0;
+    for(let i=0;i<data.length;i+=8){
+      const p=data.subarray(i,i+3);
+      assert(hypot(...p)<=1&&data[i+6]>=0);
+      if(data[i+3]>data[i+5]){
+        halo++;
+        if(abs(dot(p,axis.back))>.2)deep++;
+      }else if(data[i+5]>data[i+3]*2){
+        const x=dot(p,axis.right);
+        if(x>.12)jet++;
+        if(x<-.12)opposite++;
+      }
+    }
+    assert(halo>65000&&deep>.1*halo,'three-dimensional stellar distribution');
+    assert(jet>1500&&jet>5*opposite,'one prominent blue jet');
+  }
   assert.equal(getDeepField(byId('earth')),null);
   // Match every source within the distance cuts to a particle. A source
   // may also have a second luminous halo at the same position.
@@ -1541,10 +1752,10 @@ function checkAtlas() {
       assert(abs(p.x-x)>=a/2+6||abs(p.y-y)>=16,'solar label clears Sun');
       assert(abs(x-coreX)>=(a+b)/2||abs(y-coreY)>=25,'separate opening labels');
       const low=H<=540,flat=W<=1050||H<=650;
-      const right=low?196:mobile()?W-10:flat?W<=685?550:610:clamp(W*.03,24,60)+256;
-      const bottom=low?172:mobile()?178:clamp(H*.034,19,42)+65+(flat?48:195);
-      assert(x-a/2>=right||y>=bottom+14,'the solar label clears the three flights at '+size);
-      assert(coreX-b/2>=right||coreY>=bottom+14,'the core label clears the three flights at '+size);
+      const right=low?196:mobile()?W-10:flat?min(790,W-10):clamp(W*.03,24,60)+256;
+      const bottom=low?(H<=360?195:204):mobile()?178:clamp(H*.034,19,42)+65+(flat?48:259);
+      assert(x-a/2>=right||y>=bottom+14,'the solar label clears the flight cards at '+size);
+      assert(coreX-b/2>=right||coreY>=bottom+14,'the core label clears the flight cards at '+size);
       if(previous){
         assert(hypot(x-previous.x,y-previous.y)<8,'solar label follows orbit');
         assert(hypot(coreX-previous.coreX,coreY-previous.coreY)<8,'no core label jump');
@@ -3522,6 +3733,652 @@ function checkAtlas() {
     close(dot(displacement, a.up), 0, 'vertical drift');
     vector(b.back, a.back, 'orientation during straight flight');
   }
+
+  {
+    listeners.motion({matches:false});
+    location.hash='';applyLink();updateHud(active());
+    assert.equal(typeof $('#sunrise-flight').onclick,'function','a visible sunrise route on the home screen');
+    assert.equal($('#sunrise-length').textContent,'42s','flight duration includes the transfer');
+    $('#sunrise-flight').onclick();
+    assert(anim?.enterCupola&&anim.nextVisit==='iss','play departs through the Solar System');
+    assert.equal($('#iss-inbound').hidden,false,'offer flight controls during the trip to Earth');
+    tick(anim.start+anim.ms*.32);
+    const sky=journeyEye(),plan=anim.enterCupola;
+    key('keydown',' ');key('keyup',' ');
+    assert(anim?.enterCupola===plan&&!spinning&&!visitInMotion(),'pause the transfer with Space');
+    tick(last+9500);
+    vector(journeyEye(),sky,'stay on the same frame even past the arrival time');
+    assert.equal($('#transfer-pause')['aria-label'],'Resume flight to ISS');
+    $('#transfer-pause').onclick();
+    tick(anim.start+anim.ms+1);
+    assert(anim?.enterCupola===plan&&visit.body==='iss','resume onto the station approach');
+    tick(anim.start+anim.ms*.41);
+    const scale=visitBlend('iss');
+    assert(scale>0&&scale<1,'halfway to the ISS');
+    listeners.blur();tick(last+20000);
+    assert(!visitInMotion()&&!visit.cupola,'hold the flight when switching tabs');
+    close(visitBlend('iss'),scale,'hold the station framing');
+    $('#transfer-skip').onclick();
+    assert(visit.cupola===plan.seat&&!visit.playing&&visit.leo.ms===plan.ms,'skip preserves a pause and the selected pass');
+    assert($('#iss-inbound').hidden&&!anim,'release transfer controls in orbit');
+    location.hash='';applyLink();$('#sunrise-flight').onclick();
+    $('#transfer-skip').onclick();
+    assert(visit.cupola?.hatch&&visit.playing,'skip during flight starts the exterior approach');
+    location.hash='';applyLink();$('#sunrise-flight').onclick();
+    $('#transfer-exit').onclick();
+    assert(!anim&&!visit.cupola&&$('#iss-inbound').hidden,'exit restores ordinary atlas controls');
+    const viewport=[W,H];
+    for(const [w,h] of [[320,568],[390,844],[568,320],[820,580],[1280,720]]){
+      W=w;H=h;
+      location.hash='';applyLink();frameAtlas();
+      const launch=[CX,CY,R];
+      $('#sunrise-flight').onclick();frameAtlas();
+      vector([CX,CY,R],launch,'no framing jump when the cards hide');
+      tick(anim.start+anim.ms+1);frameAtlas();
+      const wide=orbitLayout(getCam());
+      assert(wide.g.planet.size>min(w,h)*.265,'the Earth transfer can use the space freed by the menus');
+      close(wide.g.planet.x,w/2,'transfer is centered without the orbit controls');
+      const before=[CX,CY,R];
+      tick(anim.start+anim.ms+1);frameAtlas();
+      assert(visit.cupola?.hatch);
+      vector([CX,CY,R],before,'consistent station framing into the replay');
+      const shot=orbitLayout(getCam()).bodies.find(b=>b.o.id==='iss');
+      assert(shot&&shot.p.x>R*.9&&shot.p.x<w-R*.9&&shot.p.y<h*.55,'room for the station wings and the caption');
+    }
+    [W,H]=viewport;frameAtlas();
+    location.hash='';applyLink();$('#sunrise-flight').onclick();
+    stopMove();assert(!visit.cupola,'taking control cancels the upcoming boarding');
+    assert($('#iss-inbound').hidden);
+    location.hash='';applyLink();
+    $('#sunrise-open').onclick();
+    assert(visit.cupola&&!visit.cupola.hatch&&visit.playing&&!homeMotion&&!anim,'thumbnail opens in the cabin');
+    location.hash='#visit=earth&layers=0111';applyLink();updateHud(active());
+    assert($('#sunrise-card').hidden,'the illustrated sequence respects layer visibility');
+    location.hash='';applyLink();updateHud(active());
+    assert(!$('#sunrise-card').hidden);
+    listeners.motion({matches:true});
+  }
+  {
+    location.hash='#visit=cupola';
+    restore();
+    assert(visit.cupola&&visitHost()===earth&&visit.body==='iss','direct Cupola link opens inside the ISS');
+    assert(!visit.playing,'honor reduced motion');
+    const seat=visit.cupola;
+    assert.equal(visit.leo.ms,seat.begin);
+    assert.equal(visit.cupola.index,10,'the preview opens on the European pass');
+    assert.equal(dawnGrid.id,'dawn-10');
+    const oldLight=dawnGrid.pending;
+    assert.equal(oldLight.src,$('#dawn-10').dataset.map);
+    assert.equal(typeof cupolaHud,'function','show the station clock and the replay status inside the cabin');
+    cupolaHud(cupolaView(visit.leo.ms,seat,W,H));
+    assert($('#cupola-clock').textContent.includes(new Date(seat.begin).toISOString().slice(11,19)));
+    assert.equal($('#cupola-time').value,0);
+    $('#cupola-play').onclick();
+    assert(visit.playing);
+    advanceVisit(2);
+    assert.equal(visit.leo.ms,seat.begin+6000,'the sunrise uses a cinematic clock independent of the orbital fast-forward rate');
+    $('#cupola-time').oninput({target:{value:28000}});
+    assert(!visit.playing&&seat.rise===visit.leo.ms,'scrub to the tangent point');
+    cupolaHud(cupolaView(visit.leo.ms,seat,W,H));
+    assert.equal($('#cupola-time').value,28000);
+    assert.equal($('#cupola-sun span').textContent,'Sunrise');
+    $('#cupola-down').onclick();
+    assert(!seat.pan&&seat.tilt===-PI/2,'skip the camera pan for reduced motion');
+    $('#cupola-aim').onclick();
+    assert(!seat.pan&&seat.tilt===-.39);
+    key('keydown','ArrowRight');key('keyup','ArrowRight');
+    assert(visit.cupola.yaw>0,'look right from inside the cabin');
+    const view=visitHash();
+    location.hash='#visit=iss'+view;
+    restore();
+    assert(visit.cupola&&!visit.playing&&visit.leo.ms===seat.rise,'share the exact paused moment');
+    close(visit.cupola.yaw,seat.yaw,'share the viewing direction',1e-5);
+    $('#cupola-next').onclick();
+    if(oldLight.onload)oldLight.onload();
+    assert(!dawnGrid.image&&dawnGrid.id==='dawn-11','a stale tile must never appear over the next region');
+    Object.assign(dawnGrid.pending,{naturalWidth:1920,naturalHeight:1280});
+    dawnGrid.pending.onload();
+    assert(dawnGrid.image&&dawnGrid.west===-10,'use the new geographic footprint');
+    assert(visit.leo.ms>seat.rise+5000000&&!visit.playing,'step to the next pass in reduced motion');
+    $('#cupola-play').onclick();advanceVisit(200);
+    assert(!visit.playing&&visit.leo.ms===visit.cupola.end,'stay at daylight when the replay ends');
+    $('#cupola-play').onclick();
+    assert(visit.playing&&visit.leo.ms===visit.cupola.begin,'replay starts back in darkness');
+    key('keydown','Escape');
+    assert(!visit.cupola&&!visit.playing&&visit.body==='iss','exit to the paused chase camera');
+    location.hash='#visit=iss&track=1&rate=30&play=0';restore();updateHud(0);
+    assert(!$('#orbit-cupola').hidden);
+    $('#orbit-dawn').onclick();
+    const selectedRise=visit.leo.ms;
+    $('#orbit-cupola').onclick();
+    assert(visit.cupola&&abs(visit.cupola.rise-selectedRise)<3000,'the exterior sunrise shortcut and the window use the same pass');
+    assert.equal(visit.leo.ms,selectedRise,'do not rewind a sunrise selected outside');
+    $('#cupola-exit').onclick();
+    const approaching=visit.leo.ms-=14000;
+    $('#orbit-cupola').onclick();
+    assert.equal(visit.leo.ms,approaching,'hold a moment already inside the window interval');
+    $('#cupola-time').oninput({target:{value:48000}});
+    const time=visit.leo.ms;
+    $('#cupola-exit').onclick();
+    assert(!visit.cupola&&visit.ground&&visit.leo.ms===time&&visit.leo.rate===30,'leave at the same instant with the orbital controls preserved');
+    for(const url of ['#visit=cupola&layers=0111','#visit=tiangong&view=cupola','#visit=earth&view=cupola']){
+      location.hash=url;restore();updateHud(0);
+      assert(!visit.cupola&&$('#orbit-cupola').hidden,'no fictitious window on another craft or with simulated structures disabled');
+    }
+    listeners.motion({matches:false});
+    location.hash='';restore();search.value='sunrise';listMatches();
+    assert.equal(results[0]?.id,'cupola','search finds the station sunrise');
+    selectObject(results[0],true);
+    assert(anim?.solarRoute,'approach from the wider atlas through the Solar System');
+    const approachStart=seat.begin-15000;
+    for(let n=0;n<6&&anim;n++){
+      if(visit.leo){
+        assert.equal(visit.leo.ms,approachStart,'choose the replay orbit before showing Earth');
+        assert(!visit.playing,'no time-lapse during the transfer to ISS');
+      }
+      tick(anim.start+anim.ms+1);
+    }
+    assert(visit.cupola?.hatch&&visit.playing,'approach the window before sunrise');
+    assert.equal(visit.leo.ms,approachStart,'no clock jump from the last exterior frame');
+    advanceVisit(5);
+    assert.equal(visit.leo.ms,visit.cupola.hatch,'arrive in the cabin on the same timeline');
+    advanceVisit(1.2);
+    listeners.blur();
+    assert(visit.cupola&&!visit.playing,'do not miss the sunrise in another tab');
+    const liveSeat=visit.cupola,pausedTime=visit.leo.ms;
+    assert.equal(liveSeat.rise,seat.rise,'search and the direct preview use the same pass when no orbit was selected');
+    $('#cupola-down').onclick();
+    advanceVisit(.35);
+    assert(liveSeat.tilt<-.39&&liveSeat.tilt>-PI/2&&visitInMotion(),'turn toward the round pane even with the replay paused');
+    advanceVisit(2);
+    assert(!liveSeat.pan&&liveSeat.tilt===-PI/2&&visit.leo.ms===pausedTime);
+    $('#cupola-aim').onclick();
+    advanceVisit(.28);
+    key('keydown','ArrowUp');key('keyup','ArrowUp');
+    const manual=liveSeat.tilt;
+    advanceVisit(2);
+    assert(!liveSeat.pan&&manual===liveSeat.tilt&&manual<-.39,'manual control takes over mid-pan');
+    location.hash='#visit=tiangong&utc=2026-12-30T04:08:18Z&rate=30';applyLink();
+    setRate(2);save();saveTimer();applyLink();
+    assert(visit.leo.rate===30&&pilot.rate===2,'camera speed and replay rate survive the same URL');
+    const archived=visit.leo.ms;
+    watchSunrise();
+    for(let n=0;n<5&&anim;n++)tick(anim.start+anim.ms+1);
+    assert(visit.cupola&&visit.leo.ms===archived,'an active pass stays at its selected instant');
+    location.hash='#visit=moon';applyLink();
+    assert(!visit.cupola&&visit.body==='moon','follow other deep links out of the Cupola');
+    listeners.motion({matches:true});
+    console.log('Cupola controls, time, links and travel checks passed.');
+  }
+  // A selected sky object should remain the destination across scale
+  // changes. The default solar path is still tested above with no target.
+  for(const name of ['vega','orion','whirlpool','triangulum','lmc']){
+    const target=byId(name);
+    resetFlight(target.stage);resetVisit();
+    selectObject(target);
+    const before=eye(getCam());
+    zoom(-.001);
+    assert(focus===target&&!selected,'a zoom follows the clicked sky label · '+name);
+    assert(hypot(...add(eye(getCam()),before,-1))<fieldRadius()*.04,'no snap to a new target');
+    for(let k=0;k<380&&flyDistance(-.045);k++){}
+    assert.equal(focus,target,'stay on the selected object · '+name);
+    const reached=getCam();
+    close(reached.span,scales[target.stage]/closeZoom(target),'arrive at the model boundary',1e-5);
+    vector(mul(reached.target,reached.span),worldPosition(target),'arrive on the selected center',2e-5);
+    assert(!flyDistance(-1),'a further step cannot silently divert to the Sun');
+    assert(flyDistance(.1),'can leave the endpoint');
+  }
+  for(const [id,child] of [['galactic-center','sgr-a'],['m87','m87-star']]){
+    const parent=byId(id),hole=byId(child),point=worldPosition(parent);
+    location.hash='#visit='+id;restore();frameAtlas();updateHud(active());
+    const wide=getCam();
+    assert(focus===parent&&!visitHost(),'direct link frames the galaxy before its nucleus');
+    assert.equal(visitDestination(),hole);
+    assert.equal($('#inward')['aria-label'],'Approach '+hole.name);
+    const checkCenter=()=>vector(mul(getCam().target,fieldRadius()),point,'the host stays at the center',2e-5);
+    checkCenter();
+    const pose=[state.yaw,state.pitch,state.orbit];
+    $('#inward').onclick();
+    assert.equal(cruise,-1,'a nucleus approach can be paused');
+    for(let i=0;i<24;i++)tick(last+16);
+    assert(fieldRadius()<wide.span&&focus===parent&&visitHost()===parent&&visit.body===child);
+    checkCenter();
+    const angle=lensVisibility(hole);
+    assert(angle>0&&angle<1,'the inner field resolves continuously');
+    $('#inward').onclick();
+    assert(!cruise);
+    const mid=fieldRadius();
+    tick(last+200);close(fieldRadius(),mid,'pause holds course');
+    save();saveTimer();restore();frameAtlas();updateHud(active());
+    assert.equal(visit.body,child,'midflight URL preserves the target');
+    close(fieldRadius()/mid,1,'midflight radius',.0001);
+    close(lensVisibility(hole),angle,'midflight lens',.0001);
+    $('#inward').onclick();
+    for(let i=0;i<500&&cruise;i++)tick(last+16);
+    assert(!cruise&&visit.body===child&&focus===parent&&visit.mag===1,'automatic approach holds a framed view');
+    close(lensVisibility(hole),1,'complete lens');
+    const near=fieldRadius();
+    assert(near<wide.span*.2);
+    vector(pose,[state.yaw,state.pitch,state.orbit],'no forced camera reset',1e-4);
+    updateHud(active());
+    assert.equal($('#outward')['aria-label'],'Return to '+parent.name);
+    $('#outward').onclick();
+    for(let i=0;i<500&&cruise;i++)tick(last+16);
+    assert(!cruise&&focus===parent&&!visitHost(),'stop back at the host');
+    close(fieldRadius()/wide.span,1,'host framing after return',1e-5);
+    checkCenter();
+    location.hash='#visit='+id;restore();
+    zoom(-.57);
+    assert(visit.body===child&&visitHost()===parent,'wheel enters the nucleus too');
+    zoom(.57);
+    close(fieldRadius()/wide.span,1,'reverse with the wheel',1e-5);
+    assert(!visitHost()&&visitDestination()===hole);
+    key('keydown','w');
+    for(let i=0;i<200;i++)tick(last+16);
+    key('keyup','w');
+    assert(visit.body===child&&visit.mag>1&&focus===parent,'held W continues inward on the same object');
+    checkCenter();
+    location.hash='#visit='+child;restore();
+    close(fieldRadius()/near,1,'the direct link and piloted arrival agree',1e-5);
+    location.hash='#visit='+id+'&layers=0111';restore();
+    zoom(-.75);
+    assert(visit.observation,'observations-only mode still reaches the EHT result');
+    zoom(-10);checkCenter();assert(focus===parent&&visit.observation);
+    location.hash='';restore();
+  }
+  // Local zoom buttons name the next waypoint in both directions.
+  for(const road of [
+    ['apollo-11','moon','earth'],['olympus-mons','mars'],['great-red-spot','jupiter'],
+    ['triple-transit','jupiter'],['sirius-b','sirius'],
+    ['alpha-centauri-a','alpha-centauri-ab','alpha-centauri'],
+    ['proxima-b','proxima','alpha-centauri-c','alpha-centauri'],
+    ['iss','satellites','earth'],['tiangong','satellites','earth'],
+    ...galileans.map(o=>[o.site.id,o.id,'galilean-moons','jupiter'])
+  ]){
+    location.hash='#visit='+road[0];restore();
+    for(const next of road.slice(1)){
+      updateHud(active());
+      assert.equal($('#outward')['aria-label'],'Return to '+byId(next).name,'return flight from '+visit.body);
+      $('#outward').onclick();tick(last+10);
+      assert.equal(visit.body,next,'arrive at parent without overshooting');
+      assert(!cruise&&visitHost());
+    }
+  }
+  location.hash='#visit=iss';restore();updateHud(active());
+  assert.equal(visitDestination(),cupolaEntry,'the replay can continue through the window');
+  $('#inward').onclick();
+  assert(visit.cupola&&visit.body==='iss');
+  stepOutside();
+  visit.leo.requesting=true;
+  assert(!visitDestination(),'keep the dated replay separate from current estimates');
+  for(const [id,body] of [['galactic-center','sgr-a'],['m87','m87-star']]){
+    location.hash='#visit='+id;restore();
+    const numbers=[level,state.yaw,state.pitch,state.zoom,...state.shift].join(',');
+    location.hash='#v='+numbers+'&near='+id+'&body='+body+'&eht=1';restore();
+    assert(visitHost()===byId(id)&&visit.observation,'restore EHT links made at the previous framing');
+    close(lensVisibility(byId(body)),1,'old URLs open on the same full image');
+  }
+  location.hash='';restore();
+  console.log('Targeted approach, nucleus flight, pause, resume and reverse passed.');
+  {
+    // Pilot controls alter camera speed, never model or spacecraft time.
+    resetFlight(1);resetVisit();updateHud(1);
+    key('keydown','g');assert(!$('#pilot').hidden,'flight instruments can be opened from the keyboard');
+    $('#rate-2').onclick();assert.equal(pilot.rate,2);
+    const start=fieldRadius();key('keydown','w');tick(last+28);key('keyup','w');
+    close(Math.log(start/fieldRadius()),cruiseSpeed*2*(.023+.028),'speed scales held input');
+    zoom(.32);
+    close(Math.log(start/fieldRadius()),cruiseSpeed*2*(.023+.028)-.32,'wheel remains spatially precise');
+    key('keydown','[');assert.equal(pilot.rate,1);key('keydown','[');
+    assert.equal(pilot.rate,.5);
+    $('#pilot-free').onclick();
+    assert(pilot.free&&!focus&&!anim,'manual takeover waits for thrust');
+    const initial=getCam();
+    key('keydown','arrowright');tick(last+65);key('keyup','arrowright');
+    vector(eye(getCam()),eye(initial),'a pilot turns in place');
+    assert(dot(getCam().back,initial.back)<.999);
+    $('#inward').onclick();const current=getCam();tick(last+60);
+    const diff=mul(add(eye(getCam()),eye(current),-1),1/current.span);
+    close(dot(diff,current.back),3.2*Math.expm1(-.06*.5*cruiseSpeed),'manual cruise follows the ray');
+    close(dot(diff,current.right),0,'no sideways course correction');
+    canvas.setPointerCapture=()=>{};
+    canvas.onpointerdown({pointerId:918,button:0,clientX:415,clientY:280});
+    const from=getCam();canvas.onpointermove({pointerId:918,clientX:510,clientY:325});
+    vector(eye(from),eye(getCam()),'dragging in flight only changes heading');
+    canvas.onpointerup({pointerId:918,type:'pointerup',clientX:510,clientY:325});
+    assert(cruise===-1,'steer under continuous thrust');
+    key('keydown',' ');assert(!cruise&&!spinning,'pause flight without starting an orbit');
+    assert.equal($('#inward')['aria-pressed'],'false','the manual thrust switch releases on pause');
+    const heldHere=getCam();
+    save();saveTimer();applyLink();
+    assert(pilot.free&&!cruise&&pilot.rate===.5,'reopen a shared manual view at rest');
+    for(let i=0;i<3;i++)close(eye(getCam())[i],eye(heldHere)[i],'preserve the viewpoint',2e-7);
+    $('#outward').onclick();tick(last+44);listeners.blur();
+    assert(!cruise&&pilot.free,'losing focus releases thrust, not the heading');
+    key('keydown','escape');assert(!pilot.free&&!cruise&&$('#pilot').hidden,'return to guided controls');
+    location.hash='#course=free';applyLink();
+    assert(pilot.free&&!cruise&&level===1,'free flight starts among nearby stars');
+    selectObject(byId('vega'));assert(!pilot.free);
+    $('#inward').onclick();
+    assert.equal(courseStop?.target,byId('vega'));
+    assert.equal(cruise,-1);
+    for(let i=0;i<500&&cruise;i++)tick(last+20);
+    assert(!cruise&&focus===byId('vega')&&visit.mag===1);
+    close(detailPower(),closeZoom(focus),'stop before leaving the star');
+    updateHud(active());
+    assert.equal($('#inward')['aria-label'],'Inspect Vega','no dead fly-in button at an endpoint');
+    $('#inward').onclick();assert(selected===focus&&!detail.hidden);
+    listeners.motion({matches:false});
+    location.hash='#course=m87-star';applyLink();
+    assert(cruise===-1&&courseStop?.target===byId('m87-star'));
+    for(let i=0;i<500&&cruise;i++)tick(last+20);
+    assert(visitHost()===byId('m87')&&visit.body==='m87-star'&&!cruise);
+    listeners.motion({matches:true});
+    location.hash='#course=sgr-a';applyLink();
+    assert(!cruise&&focus===byId('galactic-center')&&!visitHost(),'reduced motion waits for the pilot');
+    location.hash='#visit=iss';applyLink();updateHud(0);
+    assert(!pilot.free&&$('#pilot-free').disabled,'local clock and 3D atlas controls stay separate');
+    location.hash='';applyLink();
+  }
+  {
+    resetFlight(6);resetVisit();setSteering(true);
+    const limit=3.2*OUTER_LIMIT;
+    state.shift=mul(getCam().right,.6);
+    const before=getCam();
+    $('#outward').onclick();
+    for(let n=0;n<90&&cruise;n++)tick(last+45);
+    const end=eye(getCam());
+    assert(!cruise&&pilot.free,'stop thrust at the outer camera limit');
+    close(hypot(...end)/limit,1,'bounded camera');
+    close(dot(mul(add(end,eye(before),-1),1/limit),before.right),0,'no lateral slide along the boundary');
+    assert(!advanceStraight(.5),'no movement beyond the limit');
+    key('keydown','d');tick(last+40);key('keyup','d');
+    close(hypot(...eye(getCam()))/limit,1,'lateral controls share the same envelope');
+    assert(advanceStraight(-.06)&&hypot(...eye(getCam()))<limit,'reverse thrust works immediately');
+    resetPilot();
+    location.hash='#visit=earth';applyLink();
+    const picked=byId('hyg-118720');
+    selectObject(picked);updateHud(0);
+    assert(!$('#inward').title.includes('Moon'),'a new selection overrides the next local waypoint');
+    $('#inward').onclick();tick(last+1);
+    assert(focus===picked&&!visitHost()&&!anim&&!cruise,'transfer from a closer view to the selected source');
+    close(fieldRadius(),approachLimit(picked),'recover from inside the arrival radius');
+    selectObject(byId('vega'));updateHud(active());
+    assert.notEqual($('#inward')['aria-label'],'Inspect '+picked.name);
+    $('#inward').onclick();tick(last+1);
+    assert(focus===byId('vega')&&!cruise,'the previously reached target cannot intercept a new selection');
+    location.hash='#course=2mass-j08015322p5044135';listeners.motion({matches:false});applyLink();
+    let previous=Infinity,frames=0,marked=0;
+    while(cruise&&frames++<600){
+      tick(last+17);
+      const aim=courseSight(getCam());
+      if(aim){
+        assert(Number.isFinite(aim.x+aim.y)&&aim.range<=previous,'a decreasing slant range in the approach');
+        previous=aim.range;marked++;
+      }
+    }
+    assert(marked>=35&&!courseSight(getCam()),'mark the unresolved source without covering the finished galaxy');
+    assert(!cruise&&frames<600&&focus?.name==='NGC 2500','limit the time spent approaching an unresolved source');
+    close(fieldRadius(),approachLimit(focus),'still arrive at the K20 frame');
+    listeners.motion({matches:true});location.hash='';applyLink();
+  }
+  console.log('Flight controls, steering, variable speed and hands-free arrivals passed.');
+  {
+    const prior=hot;
+    location.hash='#course=free';applyLink();frameAtlas();closeSearch();closeOptions();
+    hot=[];surveyLayer=null;updateSight();
+    assert(!pilot.sight&&$('#pilot-lock').hidden,'empty sky is never a target');
+    const sun=byId('sun'),p={x:CX,y:CY,size:3};
+    hot=[{o:sun,p}];updateSight();
+    assert(pilot.sight===sun&&!$('#pilot-lock').hidden,'centered landmark appears on the flight bar');
+    assert.equal($('#pilot-lock')['aria-label'],'Select Sun');
+    pilotPanel(true);updateSight();
+    assert($('#pilot-lock').hidden&&!pilot.sight,'do not lock targets through the controls');
+    pilotPanel(false);flags.names=false;updateSight();
+    assert(!pilot.sight,'respect hidden labels');
+    flags.names=true;updateSight();
+    $('#inward').onclick();key('keydown','Enter');
+    assert(!cruise&&!pilot.free&&selected===sun&&!detail.hidden,'select a landmark without leaving the keyboard');
+    assert(!pilot.sight&&$('#pilot-lock').hidden,'clear the previous aim');
+    location.hash='#course=free';applyLink();frameAtlas();
+    hot=[];
+    const buffer=getBuffer(1),layer=inUnits(getCam(),scales[1]);
+    setSurveyLayer(1,layer,buffer,1);
+    const row=1307,at=surveyLayer.rows[row];
+    const point=layer.project(buffer.slice(at,at+3));
+    surveyLayer.rows=surveyLayer.rows.slice(0,row+1);
+    surveyLayer.c={...layer,cx:layer.cx+CX-point.x+6,cy:layer.cy+CY-point.y};
+    const under=surveyPick(CX,CY,8);
+    assert(under?.survey==='HYG','measured point in the reticle');
+    updateSight();
+    assert(pilot.sight===under);
+    $('#pilot-lock').onclick();
+    assert(!pilot.free&&selected===under&&detail.innerHTML.includes('J2000'),'tap the target to see catalog measurements');
+    hot=prior;surveyLayer=null;
+    location.hash='';applyLink();
+  }
+  {
+    const savedHot=hot;
+    sourceKeys.clear();
+    for(const [index,levelNo] of [[1,1],[5,4],[5,5]]){
+      resetFlight(levelNo);resetVisit();frameAtlas();
+      const c=getCam(),buffer=getBuffer(index),unit=scales[index];
+      const data=index===1?stars:galaxies,stride=index===1?5:3;
+      const layer=inUnits(c,unit),n=data.length/stride;
+      surveyLayer=null;hot=[];
+      setSurveyLayer(index,layer,buffer,1);
+      let count=0;
+      for(let i=400;i<n&&count<24;i+=29){
+        const j=i*stride,d=data[j+2]*(index===1?1:1e6);
+        if(d>=unit*1.74)break;
+        const p=c.projectWorld(sky(data[j],data[j+1],d));
+        if(p.z<1||p.z>7||p.x<36||p.x>W-40||p.y<80||p.y>H-100)continue;
+        const o=pick(p.x,p.y);
+        assert(o?.survey,'only rendered source positions are interactive');
+        const point=c.projectWorld(worldPosition(o));
+        assert(hypot(point.x-p.x,point.y-p.y)<.001,'use the renderer projection for picking');
+        assert.equal(byId(o.id),o);
+        hot=[{o:earth,p}];
+        assert.equal(pick(p.x,p.y),earth,'named landmark wins');
+        hot=[];
+        count++;
+      }
+      assert.equal(count,24);
+      assert.equal(pick(NaN,CY),null,'a missing pointer coordinate cannot select a distant source');
+      const probe=surveyLayer.rows.subarray(0,1);
+      surveyLayer.rows=probe;
+      const pt=layer.project(buffer.slice(probe[0],probe[0]+3));
+      if(!mobile())assert.equal(surveyPick(pt.x+4.4,pt.y),null,'do not snap faint stars to nearby background');
+      setSurveyLayer(index,layer,buffer,0);
+      assert.equal(pick(CX,CY),null,'no invisible survey hits');
+    }
+    hot=savedHot;surveyLayer=null;
+    assert.equal(sourceKeys.size,0,'point picking does not need the text index');
+    assert.equal(searchSources('HIP 70890')[0].id,'hyg-70666');
+    assert.equal(searchSources('2MASS J14032090-4122397')[0].name,'NGC 5408');
+    assert.equal(sourceKeys.size,0,'identifier lookup avoids indexing the entire sky');
+    for(const [query,wanted] of [['HIP 70890','hyg-70666'],['HYG 118720','hyg-118720'],
+      ['NGC 2500','2mass-j08015322p5044135'],['2MASS J14032090-4122397','2mass-j14032090m4122397']]){
+      search.value=query;listMatches();
+      const source=results.find(o=>o.id===wanted);
+      assert(source,'resolve a catalog identity · '+query);
+      assert(!catalog.includes(source),'keep the general search lightweight');
+      location.hash='#visit='+wanted;restore();updateHud(active());
+      assert.equal(focus,source,'direct link');
+      close(detailPower(),closeZoom(source),'source framing');
+      vector(mul(getCam().target,fieldRadius()),worldPosition(source),'source center');
+      assert($('#english').textContent.includes(source.survey));
+      save();saveTimer();restore();
+      close(detailPower(),closeZoom(source),'restore precise scale');
+      vector(mul(getCam().target,fieldRadius()),worldPosition(source),'restored center');
+      assert.equal(focus,source);
+      selectObject(source);
+      assert(detail.innerHTML.includes('J2000')&&detail.innerHTML.includes('Simulated'));
+      dismiss();
+    }
+    assert.equal(byId('hyg-70666').spectrum,'M5Ve');
+    assert.equal(byId('2mass-j08015322p5044135').morph,'Spiral');
+    assert.equal(byId('2mass-j14032090m4122397').morph,'Unclassified');
+    for(const bad of ['hyg-0','hyg-9000000','hyg-1<script>','2mass-j14032090p4122397','2mass-jQ','__proto__']){
+      assert(!byId(bad),'unknown source '+bad);
+    }
+    location.hash='';applyLink();
+  }
+  {
+    const spiral=byId('2mass-j08015322p5044135'),other=byId('2mass-j14032090m4122397');
+    const spheroid=sourceObject(5,window.TWOMASS_SOURCES.findIndex(s=>s.includes('|-5|')));
+    assert(diskModel(spiral)&&!diskModel(other)&&!diskModel(spheroid),
+      'use spiral arms only for a spiral classification');
+    for(const o of [spiral,other,spheroid]){
+      location.hash='#visit='+o.id;restore();
+      const axes=sourceAxes(o);
+      const c=getCam();
+      vector(c.back,norm(mul(worldPosition(o),-1)),'source reference viewing direction');
+      close(abs(dot(c.back,axes.normal)),o.ratio,'catalog axial ratio in reference view');
+      close(dot(axes.normal,axes.major),0,'disk axis in model plane');
+      close(o.extent/fieldRadius(),1/1.22,'K20 field');
+      if(!diskModel(o)){
+        const points=getDeepField(o);
+        assert(points&&points.length>60000*8&&points.every(Number.isFinite),'no untyped spiral or empty fallback');
+      }
+      const full=getCam();
+      $('#back').onclick();tick(last+17);
+      assert(!focus);close(fieldRadius(),scales[o.stage],'return to the survey');
+      selectObject(o);$('#inward').onclick();
+      for(let i=0;i<1100&&cruise;i++)tick(last+24);
+      assert(!cruise&&focus===o,'cruise ends at the survey target');
+      close(fieldRadius(),full.span,'manual and direct frames agree');
+      const p=getCam().projectWorld(worldPosition(o));
+      close(p.x,CX,'catalog source in frame',1e-7);close(p.y,CY,'catalog source in frame',1e-7);
+    }
+    const star=byId('hyg-118720');
+    assert(star.bv>1,'the star has its own measured color');
+    const placeholder=sourceObject(1,window.HYG_SOURCES.findIndex(s=>s.endsWith('|1')));
+    assert.equal(placeholder.bv,null,'do not present default color as a measurement');
+    assert(sourceDetails(placeholder).includes('Unavailable'));
+    location.hash='';applyLink();
+  }
+  console.log('Catalog identities, measured point selection and precise returns passed.');
+  {
+    listeners.motion({matches:false});
+    location.hash='#flight=sunrise';applyLink();frameAtlas();
+    const s=visit.cupola;
+    assert(s?.hatch&&visit.body==='iss'&&visit.playing,'start outside on an explicit station approach');
+    assert.equal(s.hatch-s.begin,15000);
+    assert.equal(s.rise-s.hatch,28000,'leave a full dawn after the approach');
+    const model=craftMesh(orbiter('iss'));
+    const front=boardingPose(model,0),final=boardingPose(model,1);
+    const launch=orbitPose(),pose=craftBasis(orbiter('iss'),state.yaw-launch.yaw,state.pitch-launch.pitch);
+    vector(front.back,pose.back,'same view as the chase camera');
+    vector(front.origin,O,'no translation on entry');
+    vector(final.back,[0,0,-1],'the nadir side faces the camera');
+    vector(final.origin,model.cupola,'the optical axis meets the glass disk');
+    // Match a reflected ray on the outside to the view down through
+    // the actual window before the optical axis pitches up to sunrise.
+    for(const [w,h] of [[1280,720],[390,844],[844,390],[2560,1080]]){
+      const ms=s.hatch-720,station=boardingPose(model,.952,w,h);
+      const radius=max(w,h)*.54,inside=cupolaView(ms,s,w,h);
+      close(station.distance*model.metersPerUnit,.60+inside.eye[1],'both window rims occupy the same angle');
+      for(const [x,y] of [[0,0],[.08,.1],[.26,-.09],[-.19,.22]]){
+        const reflected=mirrorRay(station,[0,0,1],x,y);
+        vector(cupolaRay(inside,w/2+x*radius,h/2-y*radius),reflected,'one ground ray across the cut');
+      }
+      const incoming=cupolaView(s.hatch,s,w,h),outgoing=cupolaView(s.hatch+8000,s,w,h);
+      vector(incoming.forward,[0,-1,0],'arrive looking at the same night lights');
+      close(outgoing.forward[1],sin(-.39),'finish facing the sunrise well before first light');
+      let prev=incoming.forward;
+      for(let n=1;n<=80;n++){
+        const f=cupolaView(s.hatch+n*100,s,w,h).forward;
+        assert(f[1]>=prev[1]&&dot(prev,f)>.999,'smooth lift from the round window to the limb');
+        prev=f;
+      }
+    }
+    // Inspect through the real exterior geometry. Substitute saturated
+    // red for reflected light so only unobstructed glass contributes.
+    for(const t of [.7,.75,.775,.8]){
+      const dim=396,rgba=new Uint8ClampedArray(4*dim*dim);
+      const testView={...boardingPose(model,t,1280,720),reflection:()=>[512,0,0]};
+      rasterCraft(model,testView,[0,0,1],0,dim,rgba,new Float32Array(dim*dim));
+      const glassAt=(x,y)=>rgba[4*(y*dim+x)]===255&&rgba[4*(y*dim+x)+2]<90;
+      const center=dim/2;
+      assert(glassAt(center,center),'the open center shutter clears the optical axis');
+      let r=0;
+      while(r<center&&glassAt(center+r,center))r++;
+      const range=testView.distance*model.metersPerUnit;
+      const pixelsPerMeter=center*testView.focal/range;
+      assert(abs(2*r/pixelsPerMeter-.8)<.035,'80 cm clear aperture of the circular pane');
+      // Side centers sit about 0.5 m behind the circular glass. Their
+      // projected radius contracts relative to the bezel on approach.
+      const sideRadius=center*testView.focal*.941/(range+.501);
+      for(let j=0;j<6;j++){
+        const a=(j+.5)*PI/3;
+        const px=round(center+cos(a)*sideRadius);
+        const py=round(center+sin(a)*sideRadius);
+        assert(glassAt(px,py),'shutters clear side pane '+j);
+      }
+      assert(model.vertices.length/36<25000,'bound the cost of the full exterior on software renderers');
+    }
+    let previous=front;
+    for(let n=1;n<=120;n++){
+      const frame=boardingPose(model,n/120);
+      close(dot(frame.back,frame.right),0,'orthogonal camera');
+      vector(cross(frame.back,frame.right),frame.up,'right-handed basis');
+      assert(dot(previous.back,frame.back)>.99,'smooth boarding turn');
+      assert(frame.distance<=previous.distance+1e-10&&frame.distance>0);
+      assert(frame.focal/frame.distance>=previous.focal/previous.distance-1e-9,'continuous magnification');
+      previous=frame;
+    }
+    const n=176,rgba=new Uint8ClampedArray(4*n*n);
+    rasterCraft(model,final,[0,0,1],.3,n,rgba,new Float32Array(n*n));
+    const center=4*((n/2)*n+n/2);
+    assert(rgba[center+3]===255&&rgba[center+2]>rgba[center],'look into the actual nadir window in software');
+    const sky=cupolaView(s.hatch-3000,s,1280,720);
+    const incident=mirrorRay(final,[0,0,1],0,0);
+    vector(incident,[0,-1,0],'nadir glass reflects the ground below the ISS');
+    const side=mirrorRay(final,[0,0,1],.25,.17);
+    assert(side[0]>0&&side[2]>0&&side[1]<0,'the reflection changes with the sightline');
+    close(hypot(...side),1,'reflected light direction');
+    const lamp=(level)=>{
+      const tile={w:4,h:4,west:sky.sample.lon-12,data:new Uint8Array(16).fill(level)};
+      const probe={...final,reflection:cupolaSurface(sky,{near:tile})};
+      rasterCraft(model,probe,[0,0,1],0,n,rgba,new Float32Array(n*n));
+      return rgba.slice(center,center+3);
+    };
+    const lit=lamp(216),dark=lamp(0);
+    assert(lit[0]>dark[0]+30&&lit[0]-dark[0]>lit[2]-dark[2],'warm light from the ground reflected in glass');
+    advanceVisit(1.6);assert(visit.leo.ms<s.hatch&&visit.leo.ms>s.begin);
+    cupolaToggle();const stopped=visit.leo.ms;
+    save();saveTimer();applyLink();
+    assert.equal(visit.leo.ms,stopped);assert.equal(visit.cupola.hatch,s.hatch);
+    advanceVisit(2);assert.equal(visit.leo.ms,stopped,'a paused approach URL restores its pose');
+    $('#cupola-board').onclick();
+    assert.equal(visit.leo.ms,s.hatch,'skip straight to the first inside frame');
+    close(cupolaView(s.hatch,visit.cupola,W,H).forward[1],sin(-.39),'skip includes the automatic turn');
+    cupolaSeek(0);cupolaSeek(s.hatch+3000-s.begin);
+    const mid=cupolaView(visit.leo.ms,visit.cupola,W,H);
+    assert(mid.forward[1]<sin(-.39)&&mid.forward[1]>-1);
+    save();saveTimer();applyLink();
+    vector(cupolaView(visit.leo.ms,visit.cupola,W,H).forward,mid.forward,'saved mid-turn pose');
+    cupolaZoom(-.04);
+    vector(cupolaView(visit.leo.ms,visit.cupola,W,H).forward,mid.forward,'manual zoom takes over in place');
+    save();saveTimer();applyLink();
+    const fixed=cupolaView(visit.leo.ms,visit.cupola,W,H);
+    assert(dot(mid.forward,fixed.forward)>.99999999,'restore an interrupted automatic turn');
+    vector(cupolaView(visit.leo.ms+6000,visit.cupola,W,H).forward,fixed.forward,'manual takeover persists');
+    cupolaSeek(0);advanceVisit(1);
+    assert.equal(visit.leo.ms,s.begin,'scrub back to the exterior');
+    centerCupola(true);assert.equal(visit.leo.ms,s.hatch);
+    advanceVisit(2);assert.equal(visit.cupola.tilt,-PI/2);
+    $('#cupola-exit').onclick();
+    assert(!visit.cupola&&visit.leo.ms===s.hatch&&!visit.playing);
+    location.hash='#visit=cupola';applyLink();
+    assert(!visit.cupola.hatch&&visit.leo.ms===s.hatch,'direct link still starts inside');
+    listeners.motion({matches:true});
+    location.hash='#flight=sunrise';applyLink();
+    assert(!visit.playing&&visit.cupola.hatch,'honor reduced motion in the exterior flight');
+    location.hash='';applyLink();
+  }
+  console.log('Exterior approach, nadir alignment, replay and handoff checks passed.');
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});

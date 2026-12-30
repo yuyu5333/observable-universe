@@ -40,6 +40,22 @@ The WebGL close-up adds fine texture only where the fixed forecast already has c
 
 The sunlight model uses a low-precision solar direction and a cylindrical Earth shadow with a softened edge. Sunrise estimates omit refraction and the oblate limb. These positions and times are educational predictions. Maneuvers, atmospheric drag and element age limit their agreement with observations.
 
+## Sunrise through the Cupola
+
+Search for **ISS sunrise**, open `#visit=cupola` or choose **Cupola · Watch sunrise** while following the ISS in replay mode. The direct preview starts over southeastern Europe. Entering from orbit uses the sunrise ahead of the selected time or the one still in view. The last pass wraps to the first. The interior needs **Simulated structures**. It uses only the bundled 24 hours of elements.
+
+The **ISS Sunrise** flight card starts with the trip to Earth. Press Space to pause or choose **Skip to ISS** to start alongside the station. The link `#flight=sunrise` also starts there. The optional exterior approach adds 15 seconds of orbital time before entry, or five seconds at 3×. The same UTC clock drives the exterior and cabin views.
+
+The camera aligns the city lights reflected in the circular pane with the view looking straight down from inside. It then turns toward the sunrise. The path and reflections are simulated. Drag to take over or choose **Enter Cupola** to skip the approach and face the horizon. A link with `&board=1` keeps the approach on the timeline. Try `#visit=cupola&board=1&utc=2026-12-30T04:08:02Z`.
+
+The interior spans 28 seconds before the crossing and 62 seconds after it. Select the sunrise marker to pause as the center of the Sun crosses the spherical horizon. Switch between 1×, 3× and 6× or drag the timeline. Drag to look around, pinch or scroll to zoom, use **Earth** to look down or press **R** to return to the horizon. Tap the glass or press **I** to hide and restore the controls. **ISS** returns outside at the same instant. A saved link preserves the viewing direction, zoom, speed and UTC. For example, `#visit=cupola&utc=2026-12-30T04:08:41Z` opens a few seconds after the crossing.
+
+**Derived geometry.** SGP4 gives the station position and velocity. The observer’s vertical follows the geocentric radius. For station distance *d* from the center of Earth, the visible horizon dips by arccos(6371 / *d*) below the local horizontal. Bisection locates the 16 center crossings. The solar disc has an assumed angular radius of 0.00465 radians. The estimated exposed area controls glare. The exterior **Sunrise** shortcut stops about 2.4 seconds after the center crossing to show the emerging Sun.
+
+**Illustration.** The [NASA Cupola](https://www.nasa.gov/international-space-station/cupola/) and [ESA description of its windows](https://www.esa.int/esapub/bulletin/bulletin137/bulletin137.pdf#page=67) informed the six side windows and circular Earth-facing opening. The camera faces the sunrise at a fixed bearing relative to the flight direction. It does not reconstruct a recorded station attitude. The cabin proportions, glass, atmospheric bands, stars and flare are artistic choices. The 3D view combines [historical Earth layers](../earth/README.md#regional-night-lights) with the estimated geometry. Compare [NASA’s photograph of an orbital sunrise](https://science.nasa.gov/earth/earth-observatory/sunrise-from-the-station-152259/).
+
+The [ESA Cupola fact sheet](https://wsn.spaceflight.esa.int/docs/Factsheets/4%20Cupola%20HR%20web.pdf) shows the exterior windows, protective shutters, hinges and EVA handrails. The approach model uses a central clear aperture of 80 cm, six tapered side panes and open covers. The mounting, hardware, finish and opening angles are approximate.
+
 ## Numerical checks
 
 `node test.mjs` checks reference positions, speeds and subpoints from the Python [sgp4](https://pypi.org/project/sgp4/) 2.25 implementation, plus the clock, shadow crossings, trails, picking, camera transitions, model geometry and update failure paths. The tests use local fixtures. Agreement between propagators checks the implementation only. It does not measure the distance from the actual spacecraft.

@@ -30,6 +30,8 @@ Space expanded while the light was traveling. Light from GN-z11 took about 13.4 
 | Virgo Cluster | The [ACS Virgo Cluster Survey](https://arxiv.org/abs/astro-ph/0702510) and [NASA’s M87 entry](https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-87/). The map marks the cluster core and M87 separately. |
 | Other clusters | [Fornax](https://science.nasa.gov/image-article/apod-2023-november-2-the-fornax-cluster-of-galaxies/), [Perseus](https://science.nasa.gov/image-article/apod-2005-december-30-the-perseus-cluster-of-galaxies/) and [Coma](https://science.nasa.gov/missions/hubble/hubbles-sweeping-view-of-the-coma-cluster-of-galaxies/). The map rounds Coma’s distance to about 100 Mpc. |
 
+The M87 view draws an elliptical light distribution and a jet inspired by [Hubble observations](https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-87/). The jet angle, knots, colors and size are illustrative. The approach magnifies the center to reveal the separate [M87* lens model](catalog/eht/README.md).
+
 ## Distances calculated from redshift
 
 | Landmark | z | Observations and coordinates |

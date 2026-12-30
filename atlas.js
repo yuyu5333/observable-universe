@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  replay:'<path d="M3 3v6h6M3.2 9a9 9 0 1 1 .5 7"/>',
+  dawn:'<path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M2 9l2 2m18-2-2 2M7 21h10"/>',
   satellite:'<g transform="rotate(-35 12 12)"><rect x="9" y="8" width="6" height="8" rx="1.3"/><path d="M1 9h6v6H1zM17 9h6v6h-6zM7 12h2m6 0h2M4 9v6m16-6v6M10 6q2-3 4 0m-2 10v3"/></g>',
   step:'<path d="M5 5v14l10-7Z" fill="currentColor"/><path d="M19 5v14" stroke-width="2.3"/>',
   inward:'<path d="m5 15 7-7 7 7M5 9l7-7 7 7"/>',
@@ -51,7 +53,7 @@ const shells=[
 ];
 const objects=window.LANDMARKS.map(o=>({...o,stage:o.ly<300?1:o.ly<1e5?2:o.ly<5e6?3:o.ly<1e8?4:o.ly<1.5e9?5:6}));
 const catalog=[...stages,...bodies,...objects,...shells];
-const byId=id=>catalog.find(o=>o.id===id);
+const byId=id=>catalog.find(o=>o.id===id)||(typeof surveyObject==='function'?surveyObject(id):undefined);
 const position=(o,i)=>o.p||(!o.ra&&!o.dec?O:sky(o.ra,o.dec,o.ly/scales[i]));
 const centers=[O,O,position(byId('galactic-center'),2),mul(position(byId('andromeda'),3),.46),O,O,O];
 // The seven stops are bookmarks on a single, logarithmic camera path.

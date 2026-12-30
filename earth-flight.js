@@ -126,9 +126,10 @@ function earthFlightPose(time,path){
 
 // A direct jump still flies past the solar orbits. Reuse the guided
 // camera without narration or chapter holds. Times here are milliseconds.
+const solarApproachDelay=r=>clamp(740+112*Math.log(r/scales[0]),1160,3540);
 function quickSolarVisit(body,target){
   const from=journeyOrigin(getCam());
-  const approach=clamp(740+112*Math.log(from.r/scales[0]),1160,3540);
+  const approach=solarApproachDelay(from.r);
   const solar={t:approach,hold:65,r:scales[0]};
   const home={t:solar.t+solar.hold+1860,hold:0,r:scales[0]/closeZoom(target)};
   const stops=[{t:0,r:from.r,hold:0},solar,home];
@@ -153,11 +154,10 @@ function quickSolarVisitFrame(now){
   earthFlightPose(time,anim.solarRoute);
   dirty=true;
   if(time===anim.ms){
-    const {nextVisit,playOrbit}=anim;
+    const {nextVisit,playOrbit,enterCupola}=anim;
     anim=null;goal=level;
     if(visit.leo&&!still&&playOrbit!==false)setVisitPlaying(true);
-    if(nextVisit)openVisit(nextVisit);
-    else save();
+    arriveAtVisit(nextVisit,enterCupola);
   }
 }
 $('#earth-open').onclick=()=>openVisit('earth');

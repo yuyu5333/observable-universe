@@ -152,14 +152,15 @@ function lensPose(c,o){
 }
 let lensFrame;
 function lensVisibility(model){
-  return model?fadeLog(detailPower(),1.45,closeZoom(focus)):0;
+  if(!model)return 0;
+  return fadeLog(detailPower(),model===wormhole?1.45:closeZoom(focus),arrivalZoom(focus,model.id));
 }
 function drawGravity(c,model){
   const tunnel=model===wormhole;
   const center=tunnel?{x:CX,y:CY,z:3.2}:c.projectWorld(worldPosition(focus));
   if(!immersive&&center.z>.04)hot=[{o:model,p:{...center,size:R*.28}}];else hot=[];
   if(visit.observation&&!tunnel||center.z<=.04)return;
-  const power=detailPower(),zoom=closeZoom(focus);
+  const power=detailPower(),zoom=arrivalZoom(focus,model.id);
   const reach=lensVisibility(model);
   const radius=(tunnel?.63:.307)*R*reach*clamp(3.2/center.z,.4,1.9)*clamp(power/zoom,.5,1.6);
   if(radius<2)return;

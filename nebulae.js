@@ -4,7 +4,7 @@ const getDeepField=(()=>{
   const cache=new Map();
   const models={
     orion:orion,eagle:eagle,ring:ring,crab:crab,pleiades:pleiades,
-    'omega-centauri':globular,m13:globular
+    'omega-centauri':globular,m13:globular,m87:virgoA
   };
   const kinds={'Galaxy cluster':cluster,Supercluster:supercluster,Quasar:quasar};
   const ice=[.56,.81,1], blue=[.15,.38,1], cyan=[.08,.86,1], mint=[.18,1,.73];
@@ -20,7 +20,9 @@ const getDeepField=(()=>{
     const rand=rng(seed), g=()=>1.73*(rand()+rand()+rand()+rand()-2);
     // Align the model's reference view with the initial camera, then leave all
     // particles fixed in world axes as the user flies around or through them.
-    const {right,up,back}=camera(0,0,1,1.38,.43,3.2,O,-.12);
+    const axes=o.survey&&sourceAxes(o);
+    const {right,up,back}=axes?{right:axes.major,up:axes.minor,back:axes.back}:
+      camera(0,0,1,1.38,.43,3.2,O,-.12);
     const data=new Float32Array(240000*8);
     const exposure=({orion:1.54,ring:1.95,eagle:1.75,crab:1.29,pleiades:1.66})[o.id]||1;
     let n=0;
@@ -55,7 +57,7 @@ const getDeepField=(()=>{
     }
     const cloud=(x,y)=>noise(x*6,y*6)+.64*noise(17*x+23,17*y)+
       .43*noise(x*39,y*39)+.28*noise(x*95,y*95)+.17*noise(x*215,y*215);
-    model({id:o.id,rand,g,point,star,gas,noise,cloud});
+    model({id:o.id,o,rand,g,point,star,gas,noise,cloud});
     if(n>data.length)throw Error('Deep field exceeded its particle budget');
     return data.slice(0,n);
   }
@@ -237,6 +239,60 @@ const getDeepField=(()=>{
       }
     }
   }
+  // M87 is a giant elliptical. Project a warm extended spheroid from any
+  // angle. The jet and knots are exaggerated to stay legible in this field.
+  function virgoA({rand,g,point,star}){
+    const honey=[1,.64,.36],old=[1,.84,.66],hot=[.14,.58,1];
+    for(let i=0;i<154000;i++){
+      const h=rand()*2-1,a=rand()*TAU,r=.995*rand()**.92,w=sqrt(1-h*h)*r;
+      const l=w*cos(a),b=.84*w*sin(a);
+      const x=l*.951+b*.309,y=b*.951-l*.309,z=.84*h*r;
+      const fade=(1-r*r)**1.32;
+      const c=rand()<.34?honey:old;
+      point(x,y,z,c,(.024+.18*rand()**4)*fade,1+1.6*rand());
+      if(i%4===0)point(x,y,z,c,.021*fade,8+rand()*15);
+      if(i%41===0)point(x,y,z,rand()<.72?old:ice,.17+rand()**4*.65,.8+rand()**3*1.88);
+      if(i%723===0)star(x,y,z,rand()<.6?cream:ice,.14+.7*rand()**3);
+    }
+    // One-sided synchrotron plume. A narrow spine broadens into knots and
+    // a ragged sheath, attached to the nucleus even in an oblique view.
+    const knots=[.11,.19,.32,.41,.55,.62,.76,.83,.89];
+    for(let i=0;i<25400;i++){
+      const knot=i%3===0,core=i%4===0;
+      const t=knot?knots[floor(rand()*knots.length)]+g()*.013:rand();
+      const w=(.002+.021*t)*(core?.24:knot?.48:1);
+      const r=.64*t,m=.004*t*sin(32*t)+.022*t*t;
+      const q=m+w*g()+.005*t*sin(74*t);
+      const x=.893*r-.45*q,y=.45*r+.893*q,z=.44*t+w*g();
+      const gain=smooth(t*7)*smooth((1-t)*7)*(.43+.35*cos(54*t))*(knot?1.4:.73);
+      const tint=core?ice:knot?cyan:hot;
+      point(x,y,z,tint,gain*(core?.22:knot?.19:.075),1.1+rand()*1.9);
+      if(i%5===0)point(x,y,z,hot,gain*.028,5+rand()*9);
+    }
+    point(0,0,0,cream,.65,40);
+    point(0,0,0,pearl,1.35,14);
+  }
+  // A light envelope conveys the measured flattening without inventing
+  // arms, a rotation axis or resolved stellar positions for unknown types.
+  function envelope({o,rand,g,point,cloud}){
+    const irregular=o.morph==='Irregular',early=o.morph==='Elliptical'||o.morph==='E/S0';
+    const ratio=o.ratio??1,depth=sqrt(ratio);
+    const warm=early?[1,.76,.51]:[.86,.88,1];
+    const tint=early?[1,.92,.77]:[.76,.85,1];
+    const brightness=sqrt(ratio)*.94;
+    for(let i=0;i<117000;i++){
+      const r=rand()**(irregular?.56:early?.99:.78);
+      const h=rand()*2-1,t=rand()*TAU,d=sqrt(1-h*h)*r;
+      const x=cos(t)*d,y=sin(t)*d*ratio,z=h*r*depth;
+      const patch=irregular?clamp(.42+cloud(x,y),.03,1)*1.76:1;
+      const light=(1-r*r)*brightness*patch;
+      const color=irregular&&patch>1.15?ice:rand()<.6?warm:tint;
+      point(x,y,z,color,light*(.055+.17*rand()**4),1.05+2*rand());
+      if(i%3===0)point(x,y,z,color,light*.022,7+rand()*17);
+      if(i%71===0)point(x,y,z,tint,.18+rand()**3*.7,1.7+rand()**3*2.2);
+      if(irregular&&i%51===0&&patch>1)point(x+.014*g(),y,z,rose,.37*light,3+rand()*7);
+    }
+  }
   function supercluster(ctx){
     const {rand,g,gas,point}=ctx;
     for(let j=0;j<8;j++){
@@ -289,7 +345,8 @@ const getDeepField=(()=>{
   }
   return function getDeepField(o){
     if(!o?.id)return null;
-    const model=Object.hasOwn(models,o.id)?models[o.id]:Object.hasOwn(kinds,o.kind)?kinds[o.kind]:null;
+    const model=o.survey==='2MRS'?envelope:
+      Object.hasOwn(models,o.id)?models[o.id]:Object.hasOwn(kinds,o.kind)?kinds[o.kind]:null;
     if(!model)return null;
     if(cache.has(o.id))return cache.get(o.id);
     const data=build(o,model);

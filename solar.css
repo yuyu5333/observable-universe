@@ -10,13 +10,18 @@
 .solar-items span{display:block;font-size:10px;line-height:1.4;margin-bottom:3px}
 #solar-dock{
   position:absolute;z-index:3;bottom:calc(var(--foot) + 14px);
-  left:calc(var(--pad) + 303px);right:calc(var(--pad) + 364px);margin:auto;max-width:706px;
+  left:calc(var(--pad) + 303px);right:calc(var(--pad) + 420px);margin:auto;max-width:706px;
   padding:4px;grid-template-columns:repeat(12,minmax(0,1fr))
 }
-@media(max-width:1300px){
-  #solar-dock{display:flex;gap:0;padding-inline:2px;left:calc(var(--pad) + 285px)}
+@media(max-width:1380px){
+  #solar-dock{display:flex;gap:0;padding-inline:2px;left:calc(var(--pad) + 285px);right:calc(var(--pad) + 370px)}
   #solar-dock canvas{width:27px;height:27px}
   #solar-dock button{flex:1 1 auto;min-height:50px}
+  main:has(#solar-dock:not([hidden])) #flight button{min-width:76px;font-size:13px;gap:4px}
+  main:has(#solar-dock:not([hidden])) #flight #pilot-toggle{min-width:45px;font-size:12px}
+  main:has(#solar-dock:not([hidden])) :is(#tour,#back){padding-inline:10px;font-size:13px}
+  main:has(#solar-dock:not([hidden])) #metric{max-width:277px;gap:8px}
+  main:has(#solar-dock:not([hidden])) #metric span{gap:8px}
 }
 @media(max-width:1230px){
   #solar-dock span{font-size:9px}
@@ -25,7 +30,7 @@ main:is(.in-m31,.guided,.immersive) #solar-dock,main:has(#detail:not([hidden])) 
 main.solo-world:has(#local-zoom:not([hidden])) #m31-entry,
 main:has(#solar-dock:not([hidden])) #guide{display:none}
 #solar-picker{grid-template-columns:repeat(6,minmax(0,1fr));padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--stroke)}
-@media(min-width:1350px){
+@media(min-width:1381px){
   #solar-dock span{font-size:11px}
   #solar-dock canvas{width:38px;height:38px}
 }

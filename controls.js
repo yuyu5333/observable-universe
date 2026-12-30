@@ -4,17 +4,39 @@ const exploreButton=$('#explore');
 let lastHud=-1,results=[],cursor=0,saveTimer,tourTimer,notice;
 const held=new Set();
 let cruise=0, pendingZoom=0, straight=false, pressedFlight=null;
+let courseStop=null;
 const flightControls=[[$('#inward'),-1,'Fly in','inward'],[$('#outward'),1,'Fly out','outward']];
 function displayFlight(direction){
   if(cruise&&!direction)dirty=true;
   cruise=direction;
+  if(!cruise)courseStop=null;
   const throat=visitHost()===wormhole;
-  const next=visitDestination();
+  const aim=flightTarget(selected)||flightTarget(focus);
+  const next=!pickedDestination()&&visitDestination();
+  const inspect=inspectTarget();
+  const parent=visitParent();
   for(const [button,d,name,svg] of flightControls){
     const on=cruise===d;
     button.setAttribute('aria-pressed',on);
+    if(!on&&(pilot.free||d<0&&inspect)){
+      const label=pilot.free?(d<0?'Forward':'Back'):'Inspect';
+      button.querySelector('span').textContent=label;
+      button.querySelector('i').innerHTML=icon(pilot.free?svg:'info');
+      button.title=pilot.free?(d<0?'Fly forward · Hold W':'Fly backward · Hold S'):'Inspect '+inspect.name;
+      button.setAttribute('aria-label',button.title.split(' · ')[0]);
+      continue;
+    }
     const subject=next&&d<0&&!on;
-    const target=subject&&({'alpha-centauri-c':'Proxima','alpha-centauri-a':'Star A','proxima-b':'Proxima b',proxima:'Planets','galilean-moons':'Moons','galileo-regio':'Regio'})[next.id];
+    const target=subject&&({'alpha-centauri-c':'Proxima','alpha-centauri-a':'Star A','proxima-b':'Proxima b',proxima:'Planets','galilean-moons':'Moons','galileo-regio':'Regio','sgr-a':'Sgr A*',cupola:'Cupola'})[next.id];
+    if(!on&&d>0&&parent){
+      const short={'galactic-center':'Center','alpha-centauri':'Trio','alpha-centauri-ab':'Pair',
+        'alpha-centauri-c':'Star C',proxima:'Planets','galilean-moons':'Moons',satellites:'Orbits'};
+      button.querySelector('span').textContent=short[parent.id]||parent.name;
+      button.querySelector('i').innerHTML=icon(svg);
+      button.title='Return to '+parent.name;
+      button.setAttribute('aria-label',button.title);
+      continue;
+    }
     button.querySelector('span').textContent=on?'Pause':throat&&d<0?'Cross throat':subject?target||next.name:name;
     if(subject)button.setAttribute('aria-label','Approach '+next.name);
     else button.removeAttribute('aria-label');
@@ -22,8 +44,9 @@ function displayFlight(direction){
     button.title=on?'Pause flight':subject?'Approach '+next.name:
       throat&&d<0?'Cross to the other simulated sky · Hold W':visitHost()&&!visit.observation&&d<0?'Magnify the view · Hold W':
       m31.active?(d<0?'Fly into M31 · Hold W':'Fly back toward the Local Group · Hold S'):
-      d<0?'Fly toward the Sun · Hold W':'Fly toward the horizon · Hold S';
+      d<0?'Fly toward '+(aim?.name||'the Sun')+' · Hold W':'Fly toward the horizon · Hold S';
   }
+  updatePilot();
 }
 function haltFlight({keepOrbit=false}={}){
   if(visit.playing&&!(keepOrbit&&visit.leo))setVisitPlaying(false);
@@ -34,41 +57,48 @@ function haltFlight({keepOrbit=false}={}){
   if(pendingZoom||held.size)dirty=true;
   pendingZoom=0;held.clear();straight=false;
 }
-function beginFlight(){
+function beginFlight(direction=-1,free=false){
   stopTour();setSpin(false);stopMove();
-  if(!m31.active&&selected===M31&&fieldRadius()<scales[3]*1.65)focus=M31;
-  // A search may have framed a target without requesting its illustration.
-  if(!m31.active&&!focus&&selected&&!shells.includes(selected)&&!stages.includes(selected)&&state.zoom>1){
-    const c=getCam();
-    if(hypot(...add(mul(c.target,c.span),worldPosition(selected),-1))<c.span*.1){
-      focus=selected;
-      if(solarBody(focus))resetVisit(focus.id);
-    }
+  const aim=!m31.active&&!free&&direction<0&&flightTarget(selected);
+  if(aim&&focus!==aim){
+    focus=aim;
+    resetVisit(visitHosts[aim.id]?.includes(aim.id)?aim.id:'');
   }
   if(selected)dismiss();
 }
-function flyDistance(delta,free=false){
+function flyDistance(delta,free=pilot.free){
   const crossing=visitHost()===wormhole&&(delta<0||visit.time>0);
   const moved=crossing?traverseThroat(delta):m31.active?m31Step(delta,free):
     free?advanceStraight(delta):magnifyVisit(delta)??advanceFlight(delta);
-  if(!moved&&cruise){displayFlight(0);save()}
+  if(!moved&&cruise){
+    if(pilot.free)statusMsg('Flight limit · Turn around or reverse');
+    displayFlight(0);save();
+  }
   if(moved)save();
   return moved;
 }
 for(const [button,d] of flightControls)button.onclick=()=>{
   const pause=cruise===d;
-  if(!pause&&d>0&&visitHost()===earth&&visit.leo){openVisit(orbiter(visit.body)?orbitGroup.id:'earth');return}
-  const next=d<0&&!pause&&visitDestination();
-  if(next){openVisit(next.id);return}
-  if(d<0&&!pause&&visitHost()&&visit.mag>=visitLimit()&&!visit.observation){
+  const aim=d<0&&!pause&&pickedDestination();
+  // At close range a new selection can already be inside its own
+  // framing radius. Back out and transfer instead of inspecting the old one.
+  if(aim&&fieldRadius()<=approachLimit(aim)*1.05)return approach(aim,true);
+  if(!pause&&d<0&&inspectTarget())return selectObject(focus);
+  const parent=d>0&&!pause&&visitParent();
+  if(parent&&!nucleusOf(parent)){openVisit(parent.id);return}
+  const next=d<0&&!pause&&!aim&&visitDestination();
+  if(next&&!blackHoles.includes(next)){openVisit(next.id);return}
+  if(d<0&&!pause&&!aim&&visitHost()&&visit.mag>=visitLimit()&&!visit.observation){
     statusMsg('Maximum magnification · Fly out to return');return;
   }
-  haltFlight({keepOrbit:true});beginFlight();
+  haltFlight({keepOrbit:true});beginFlight(d,pilot.free);
   if(!pause){
-    if((d<0&&fieldRadius()<=(m31.active?m31Limit():INNER_LIMIT)*1.000001)||(d>0&&fieldRadius()>=horizon*.999999)){
+    courseStop=planArrival(d);
+    if(!pilot.free&&((d<0&&fieldRadius()<=(m31.active?m31Limit():INNER_LIMIT)*1.000001)||(d>0&&fieldRadius()>=horizon*.999999))){
       statusMsg(d<0?'At the inner limit · Fly out to return':'At the outer limit · Fly in to return');
     }else displayFlight(d);
   }
+  if(pilot.free)canvas.focus({preventScroll:true});
   save();
 };
 
@@ -78,6 +108,7 @@ const formatRadius=s=>{
 };
 function updateHud(i){
   const s=fieldRadius(),au=s/AU;
+  updatePilot();
   solarHud();
   journeyLength(s);
   const tracking=focus&&detailPower()>1.45&&guideWeight(focus,s)>.46;
@@ -97,6 +128,11 @@ function updateHud(i){
     en=observed?(flags.model?'OGLE · Simulated depth':'OGLE · Shared distance'):
       (surveys.loaded?'OGLE unavailable':'Loading OGLE…');
     source=distance(focus);
+  }else if(closeUp&&focus.survey){
+    const o=focus,star=o.survey==='HYG';
+    name=o.name;
+    en=o.survey+(flags.model?(star?' · Simulated star':' · Simulated view'):' · Catalog position');
+    source=(star?'':'≈ ')+distance(o);
   }else if(closeUp){
     name=focus.name;en=focus.kind+(flags.model?'  ·  ILLUSTRATION':'');source=distance(focus);
   }else if(au>40&&au<=180){
@@ -126,7 +162,8 @@ function updateHud(i){
   $('#english').textContent=en.toUpperCase();
   $('#english').setAttribute('data-evidence',!!local||i===6);
   $('#current').textContent=name;
-  $('#metric').innerHTML=label+'<span>'+(local?.note||(observed?'Observed positions':closeUp?stages[focus.stage].name:source))+'</span>';
+  const surveyNote=closeUp&&focus.survey&&(focus.morph||focus.spectrum||focus.identity);
+  $('#metric').innerHTML=label+'<span>'+(local?.note||surveyNote||(observed?'Observed positions':closeUp?stages[focus.stage].name:source))+'</span>';
   $('#back').hidden=!closeUp;
   $$('#stops button').forEach((el,j)=>el.setAttribute('aria-current',clamp(round(rulerPosition()),0,6)===j));
 }
@@ -140,13 +177,17 @@ function save(){
   if(!atlasStarted)return;
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
-    const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift].map(x=>+x.toFixed(5));
-    const hash=m31.active?m31Hash():'v='+nums.join(',')+orbitHash()+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'')+variableHash()+visitHash();
+    // At a distant target, rounding the log radius and pan independently
+    // would move a paused camera sideways when a shared URL reopens.
+    const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift]
+      .map((x,i)=>pilot.free||focus&&i!==1&&i!==2?+x.toPrecision(14):+x.toFixed(5));
+    const hash=m31.active?m31Hash():'v='+nums.join(',')+orbitHash()+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'')+variableHash()+visitHash()+pilotHash();
     try{history.replaceState(null,'','#'+hash)}catch{}
   },200);
 }
 function restore(){
   const h=new URLSearchParams(location.hash.slice(1)),n=(h.get('v')||'').split(',').map(Number);
+  resetPilot();setRate(1);
   if(m31.active)m31Frame(false);
   variableType=['cep','rr'].includes(h.get('type'))?h.get('type'):'all';
   const layers=h.get('layers')||'1111';
@@ -176,9 +217,17 @@ function restore(){
     focus=byId(h.get('near'))||null;
     if(focus&&(stages.includes(focus)||shells.includes(focus)||focus.host))focus=null;
     if(focus===wormhole&&!flags.model)focus=null;
+    // Links from the original EHT viewer used the host's framing for
+    // both destinations. Its full lens now lives one flight farther in.
+    const lens=nucleusOf(focus);
+    if(lens&&h.get('body')===lens.id&&abs(detailPower()/closeZoom(focus)-1)<1e-10)
+      state.zoom=scaleAt(level)*arrivalZoom(focus,lens.id)/scales[focus.stage];
     if(visitHosts[focus?.id])resetVisit(visitHosts[focus.id].includes(h.get('body'))?h.get('body'):focus.id,Number(h.get('phase')),h);
+    if(h.get('view')==='cupola'&&!h.has('id'))stepInside(h);
     const sel=byId(h.get('id'));
+    selected=null;detail.hidden=true;
     if(sel)showDetail(sel);
+    readPilot(h);
   }
 }
 function setImmersive(on){
@@ -199,7 +248,7 @@ function dismiss(){
 }
 function showHover(o){
   if(hover!==o){hover=o;dirty=true;canvas.classList.toggle('over',!!o)}
-  const t=$('#tooltip'),pt=hot.find(h=>h.o===o)?.p||(m31.active&&o&&m31.point?.o===o?m31.point.p:null);
+  const t=$('#tooltip'),pt=hot.find(h=>h.o===o)?.p||(m31.active&&o&&m31.point?.o===o?m31.point.p:surveyHover(o));
   t.hidden=!pt||o===selected||!!visit.leo&&o===orbiter(visit.body);
   if(t.hidden)return;
   t.innerHTML=o.name+'<span>'+o.kind+' · '+distance(o)+'</span>';
@@ -209,12 +258,13 @@ function showHover(o){
 function showDetail(o){
   selected=o;showHover(null);dirty=true;
   const scale=stages.includes(o), shell=shells.includes(o);
-  const label=o===orbitGroup?'Coverage':orbiter(o.id)?'Mean period':scale?'Scale':o===wormhole?'Location':o.host==='moon'?'Lunar coordinates':
+  const label=o.survey==='2MRS'?'Estimated distance':o===orbitGroup?'Coverage':orbiter(o.id)?'Mean period':scale?'Scale':o===wormhole?'Location':o.host==='moon'?'Lunar coordinates':
     o.host==='mars'||galileanSite(o.id)?'Feature center':o===redSpot?'2015 map position':
     o===tripleTransit?'Event':o===galileanSystem?'Coverage':galileans.includes(o)?'Semimajor axis':
     o===moon?'Mean distance from Earth':o.au!==undefined?'Mean solar distance':
     o.z||shell?'Comoving distance':'Distance from Earth';
   detail.innerHTML='<div class="category">'+o.kind+'</div><button aria-label="Close details" class="close">'+icon('close')+'</button><h2>'+o.name+'</h2><div class="sub">'+o.en+'</div><div class="measure">'+label+'<b>'+distance(o)+'</b></div>'+(o.z?'<div class="measure">Redshift z<b>'+o.z+'</b></div>':'')+'<p>'+o.desc+'</p><button class="fly"></button>';
+  if(o.survey)detail.innerHTML+=sourceDetails(o);
   detail.hidden=false;detail.scrollTop=0;
   $('.close').onclick=dismiss;
   if(o===moon||o===earth)lunarDetails(o);
@@ -246,6 +296,9 @@ function showDetail(o){
   if(o===tripleTransit)fly.innerHTML=icon('locate')+'Return to Earth view';
   fly.onclick=()=>{
     if(shell||scale&&inView){openManual(true);return}
+    if(o.survey&&focus!==o&&fieldRadius()>approachLimit(o)*1.05&&!still){
+      $('#inward').onclick();return;
+    }
     if(o===M31){approach(o,true);return}
     if(scale||focus===o){go(o.stage);return}
     approach(o,true);
@@ -253,6 +306,8 @@ function showDetail(o){
   save();
 }
 function travel(s,i,ms=720){
+  if(anim?.enterCupola)stopMove();
+  resetPilot();
   haltFlight();
   const start=performance.now();
   anim={s,from:state,i,level,start,ms:still?0:ms};goal=i;dirty=true;
@@ -263,18 +318,23 @@ function approach(o,near){
   resetVisit();
   if(o===M31&&near){quickAndromeda();return}
   const i=o.stage;
-  const local=i===3&&o!==M31;
-  const c=local?getCam():null;
+  const c=getCam();
   const dest={...state};
   if(near&&isCloud(o))Object.assign(dest,cloudPose(o));
   dest.shift=mul(add(worldPosition(o),targetAt(scales[i]),-1),1/scales[i]);
   dest.zoom=near?closeZoom(o):1.15;
   focus=near?o:null;
-  travel(dest,i,1120+abs(level-i)*185);
-  if(local)planGroupLeg(c,worldPosition(o),scales[i]/dest.zoom);
+  const end=scales[i]/dest.zoom;
+  if(near&&o.survey){
+    dest.shift=mul(add(worldPosition(o),targetAt(end),-1),1/end);
+    dest.zoom=1;
+  }
+  travel(dest,near&&o.survey?levelAt(end):i,1120+abs(level-i)*185);
+  if(o!==M31)planGroupLeg(c,worldPosition(o),end);
   if(near)dismiss();else showDetail(o);
 }
 function selectObject(o,fromSearch=false){
+  resetPilot();
   haltFlight({keepOrbit:fromSearch&&isEarthOrbit(o.id)});
   stopMove();stopTour();setSpin(false);closeSearch();closeOptions();showHover(null);
   if(o===M31&&waitForM31(()=>selectObject(o,fromSearch)))return;
@@ -320,18 +380,23 @@ function go(i,automatic=false,reset=false){
   if(retreat&&visit.mag>1)anim.magnify={start:visit.mag,end:1};
   if(viaGroup)planGroupLeg(c,galacticCenter,scales[2]);
   if(retreat&&i===3&&focus!==M31)planGroupLeg(c,groupCenter,scales[3]);
+  if(retreat&&focus.survey)planGroupLeg(c,targetAt(scales[i]),scales[i]);
   if(retreat&&focus===M31){
     const residual=add(targetAt(origin.r),m31ApproachPoint(origin.r),-1);
     origin.offset=add(origin.offset,residual,1/origin.r);
     anim.fromM31=true;
   }
 }
-function stopMove(){m31.motion=null;anim=null;goal=level;showHover(null);dirty=true}
+function stopMove(){
+  if(anim?.enterCupola)$('#iss-inbound').hidden=true;
+  m31.motion=null;anim=null;goal=level;showHover(null);dirty=true;
+}
 function stopTour(){
   clearTimeout(tourTimer);touring=false;
   $('#tour').setAttribute('aria-pressed','false');$('#tour span').textContent='Start tour';$('#tour i').innerHTML=icon('play');
 }
 function setSpin(on){
+  if(on)resetPilot();
   spinning=on;
   homeMotion=on&&!m31.active&&!focus&&abs(level-2)<.02&&abs(dot(getCam().back,galacticPole))>.6;
   $('#spin').setAttribute('aria-pressed',on);dirty=true;save();
@@ -377,9 +442,10 @@ $('#info').onclick=()=>{
 };
 function zoom(n){
   if(!n)return;
+  if(visit.cupola){cupolaZoom(n);return}
   queueAfterSurvey();
   if(journey.active||cruise||pressedFlight||held.has('w')||held.has('s'))haltFlight({keepOrbit:true});
-  if(anim||m31.motion||touring||spinning||selected)beginFlight();
+  if(anim||m31.motion||touring||spinning||selected)beginFlight(n);
   showHover(null);
   if(n*pendingZoom<0)pendingZoom=0;
   pendingZoom+=n;
@@ -388,7 +454,7 @@ function zoom(n){
 for(const [button,d] of [[$('#plus'),-1],[$('#minus'),1]]){
   button.onpointerdown=e=>{
     if(e.button!==0)return;
-    haltFlight({keepOrbit:true});beginFlight();
+    haltFlight({keepOrbit:true});beginFlight(d);
     button.setPointerCapture(e.pointerId);button.classList.add('flying');
     pressedFlight={button,d,id:e.pointerId,moved:0};
   };
@@ -414,11 +480,12 @@ function closeSearch(){
 }
 function closeOptions(){options.hidden=true;$('#layers').setAttribute('aria-expanded','false')}
 document.addEventListener('pointerdown',e=>{
+  if(pilot.open&&!e.target.closest('#pilot,#pilot-toggle'))pilotPanel(false);
   if(!e.target.closest('#finder'))closeSearch();
   if(!e.target.closest('#options,#layers'))closeOptions();
 });
 const simplify=s=>s.toLowerCase().replace(/[\s'’\-−·]/g,'');
-const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','satellites','triple-transit','m87-star',
+const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','satellites','cupola','triple-transit','m87-star',
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
@@ -427,6 +494,7 @@ function suggestedObjects(){
   return [...new Set([...local,...standard])];
 }
 function searchSymbol(o){
+  if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
     o===moon?'moon':o===wormhole?'throat':blackHoles.includes(o)?'shadow':
@@ -443,6 +511,7 @@ function listMatches(){
   results=q?catalog.filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):suggestedObjects();
   if(q){
     const survey=m31Search(q);
+    results.push(...searchSources(search.value));
     // HST names both the telescope and a field in Andromeda.
     results=results[0]&&rating(results[0])<=0?results.concat(survey):survey.concat(results);
   }
@@ -528,6 +597,7 @@ $('#full').onclick=async()=>{
   catch{statusMsg('Full screen is unavailable in this window.')}
 };
 document.onfullscreenchange=()=>{
+  dirty=true;
   $('#full i').innerHTML=icon(document.fullscreenElement?'shrink':'full');
   $('#full').title=document.fullscreenElement?'Exit full screen':'Full screen';
   $('#full').setAttribute('aria-label',$('#full').title);
@@ -550,6 +620,7 @@ function readScale(e){
 }
 ruler.onpointerdown=e=>{
   if(e.button!==0)return;
+  resetPilot();
   haltFlight();
   scrub={x:e.clientX,id:e.pointerId,drag:false};
   if(!e.target.closest('button'))ruler.setPointerCapture(e.pointerId);
@@ -571,24 +642,26 @@ window.addEventListener('pointerup',()=>scrub=null);
 const pointers=new Map();
 let start=null,lastPinch=0;
 const pinch=()=>{const [a,b]=[...pointers.values()];return hypot(a.x-b.x,a.y-b.y)};
-function pick(x,y){
+function pick(x,y,aim=false){
   let hit=null,near=Infinity;
   for(const {p,o,box} of hot){
     if(box){
+      if(aim)continue;
       if(abs(p.x-x)<=box.w&&abs(p.y-y)<=box.h)return o;
       continue;
     }
     const d=hypot(p.x-x,p.y-y);
-    if(d<near&&d<max(mobile()?19:11,(p.size||0)+4)){hit=o;near=d}
+    if(d<near&&d<max(aim?8:mobile()?19:11,(p.size||0)+(aim?0:4))){hit=o;near=d}
   }
-  return hit||(m31.active?m31Pick(x,y):null);
+  return hit||(m31.active?m31Pick(x,y):surveyPick(x,y,aim?8:undefined));
 }
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
   if(e.button!==0&&e.button!==2)return;
   const target=visitHost()===earth&&pick(e.clientX,e.clientY);
   const spacecraft=orbiter(target?.id);
-  haltFlight({keepOrbit:true});stopTour();setSpin(false);stopMove();
+  if(!pilot.free)haltFlight({keepOrbit:true});
+  stopTour();setSpin(false);stopMove();
   canvas.setPointerCapture(e.pointerId);canvas.classList.add('dragging');
   const p={x:e.clientX,y:e.clientY};
   pointers.set(e.pointerId,p);
@@ -600,7 +673,7 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointermove=e=>{
   const prev=pointers.get(e.pointerId),x=e.clientX,y=e.clientY;
-  if(!prev){if(!immersive&&e.pointerType!=='touch')showHover(pick(x,y));return}
+  if(!prev){if(!visit.cupola&&!immersive&&e.pointerType!=='touch')showHover(pick(x,y));return}
   pointers.set(e.pointerId,{x,y});
   if(pointers.size>=2){
     const d=pinch();zoom(Math.log(max(1,lastPinch)/max(d,1))*.85);lastPinch=d;return;
@@ -608,16 +681,21 @@ canvas.onpointermove=e=>{
   if(!start.moved&&hypot(x-start.x,y-start.y)<3)return;
   start.moved=true;
   const dx=x-prev.x,dy=y-prev.y;
+  if(visit.cupola){
+    skipBoarding();
+    const s=visit.cupola,gain=1/cupolaFocal(W,H,s.zoom);
+    cupolaLook(s,s.yaw-dx*gain,s.tilt+dy*gain,s.zoom);return;
+  }
   if(start.divider){
     setOpalSplit(start.divider.split+50*(x-start.x)/start.divider.span);
     return;
   }
   if(start.pan){
     const c=getCam(),k=c.dist/c.focal/state.zoom;
-    state.shift=add(add(state.shift,c.right,-dx*k),c.up,dy*k);
+    moveSideways(c,-dx*k,dy*k);
   }else{
     const gain=visitHost()===mars||visitHost()===jupiter?1/visit.mag:1;
-    state.yaw-=dx*3.65*gain/min(W,H);state.pitch+=dy*3.65*gain/min(W,H);
+    turnCamera(-dx*3.65*gain/min(W,H),dy*3.65*gain/min(W,H));
     releaseLandmark();
   }
   dirty=true;
@@ -629,8 +707,14 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
   if(!pointers.size){
     dirty=true;
     canvas.classList.remove('dragging');
-    if(!immersive&&start&&!start.moved&&!start.pan&&e.type==='pointerup'){
-      const hit=start.spacecraft||pick(e.clientX,e.clientY);
+    if(visit.cupola){
+      const s=visit.cupola;
+      if(start&&!start.moved&&!start.pan&&e.type==='pointerup'){
+        if(s.info)s.info=false;else s.clean=!s.clean;
+      }
+    }else if(!immersive&&start&&!start.moved&&!start.pan&&e.type==='pointerup'){
+      const lock=pilot.free&&hypot(e.clientX-CX,e.clientY-CY)<=9&&pilot.sight;
+      const hit=start.spacecraft||lock||pick(e.clientX,e.clientY);
       const km=ringHit(e.clientX,e.clientY);
       if(km)readRing(km);
       else if(orbiter(hit?.id)&&visit.body!==hit.id)openVisit(hit.id);
@@ -644,6 +728,13 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
 window.addEventListener('keydown',e=>{
   if(!atlasStarted||manual.open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(visit.cupola){cupolaKey(e,k);return}
+  if(anim?.enterCupola){
+    if(k===' '&&!e.target.closest('button')){
+      e.preventDefault();if(!e.repeat)pauseTransfer(!anim.paused);return;
+    }
+    if(['g','/','?','h'].includes(k))stopMove();
+  }
   if(k.startsWith('arrow')&&(e.target===$('#orbit-phase')||e.target===$('#ring-range')||e.target===$('#opal-range')))return;
   if(journey.active){
     if(k===' '&&!e.repeat&&!e.target.closest('button')){e.preventDefault();toggleJourney();return}
@@ -652,6 +743,7 @@ window.addEventListener('keydown',e=>{
     if(['w','s','a','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k))endJourney();
   }
   if(k==='shift')straight=true;
+  if(!journey.active&&pilotKey(e,k))return;
   if(k==='i'&&!e.repeat){setImmersive(!immersive);return}
   if(immersive&&k==='escape'){haltFlight();setImmersive(false);return}
   if(immersive&&k==='/')setImmersive(false);
@@ -671,8 +763,8 @@ window.addEventListener('keydown',e=>{
   if(['w','s','a','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){
     e.preventDefault();
     if(!held.has(k)&&!e.repeat){
-      if(cruise||pressedFlight)haltFlight({keepOrbit:true});
-      pendingZoom=0;beginFlight();held.add(k);straight=e.shiftKey;flyKeys(.023);
+      if(pressedFlight||cruise&&(!pilot.free||k==='w'||k==='s'))haltFlight({keepOrbit:true});
+      pendingZoom=0;beginFlight(k==='w'?-1:k==='s'?1:0,e.shiftKey);held.add(k);straight=e.shiftKey;flyKeys(.023);
     }
   }
 });
@@ -681,6 +773,7 @@ window.addEventListener('keyup',e=>{
   straight=e.shiftKey;
 });
 function suspendFlight(){
+  if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   else haltFlight();
   save();
@@ -690,20 +783,22 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendFlig
 function flyKeys(dt){
   const dir=(a,b)=>Number(held.has(a))-Number(held.has(b));
   const forward=dir('s','w');
-  if(forward)flyDistance(straight?forward*cruiseSpeed*dt:guidedStep(forward*cruiseSpeed*dt),straight);
+  const free=straight||pilot.free;
+  if(forward)flyDistance(free?forward*cameraStep(dt):guidedStep(forward*cameraStep(dt)),free);
   const c=getCam(),k=clamp(c.dist*.43,.18,2.5)*dt/state.zoom;
   if(dir('arrowup','arrowdown')||dir('arrowright','arrowleft'))releaseLandmark();
-  state.shift=add(add(state.shift,c.up,dir('q','e')*k),c.right,dir('d','a')*k);
+  moveSideways(c,dir('d','a')*k*pilot.rate,dir('q','e')*k*pilot.rate);
   const turn=dt*1.4/(focus===jupiter?visit.mag:1);
-  state.pitch+=dir('arrowup','arrowdown')*turn;
-  state.yaw+=dir('arrowright','arrowleft')*turn;
+  turnCamera(dir('arrowright','arrowleft')*turn,dir('arrowup','arrowdown')*turn);
   dirty=true;save();
 }
 let last=0,lastSave=0,lastOrbit=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
   advanceVisit(dt);
-  if(journey.active){advanceJourney(dt)}
+  if(anim?.enterCupola&&!anim.paused)anim.frameTime=now;
+  if(anim?.paused){/* Keep the current frame until the transfer resumes. */}
+  else if(journey.active){advanceJourney(dt)}
   else if(m31.motion){m31Animate(now)}
   else if(anim?.express)quickAndromedaFrame(now);
   else if(anim?.solarRoute)quickSolarVisitFrame(now);
@@ -747,11 +842,11 @@ function tick(now){
       level=levelAt(exp(lerp(Math.log(scaleAt(anim.level)),Math.log(scaleAt(anim.i)),f)));
     }
     if(f>=1){
-      const home=anim.home,next=anim.nextVisit,playOrbit=anim.playOrbit;
+      const {home,nextVisit:next,playOrbit,enterCupola}=anim;
       if(anim.retreat)focus=null;
       state=s;level=goal;anim=null;
       if(playOrbit&&visit.leo&&!still)setVisitPlaying(true);
-      if(next){openVisit(next)}
+      if(next||enterCupola)arriveAtVisit(next,enterCupola);
       else if(home){
         setSpin(!still);
         // Keep custom layer choices shareable. A default home visit
@@ -768,12 +863,19 @@ function tick(now){
     pendingZoom-=amount;
     if(!flyDistance(amount)){pendingZoom=0;dirty=true}
   }else if(pressedFlight){
-    const n=dt*cruiseSpeed;
+    const n=cameraStep(dt);
     pressedFlight.moved+=n;flyDistance(guidedStep(pressedFlight.d*n));
   }else if(cruise){
-    let step=guidedStep(cruise*cruiseSpeed*dt);
+    let step=cruise*cameraStep(dt);
+    if(courseStop)step*=coursePace(courseStop);
+    step=guidedStep(step);
+    if(courseStop){
+      const span=opticalSpan();
+      const remaining=Math.log(courseStop.end/span);
+      if(cruise*step>=cruise*remaining){step=remaining;displayFlight(0)}
+    }
     // End a hands-free return with the entire visible horizon in frame.
-    if(cruise===1&&fieldRadius()<horizon){
+    if(!pilot.free&&cruise===1&&fieldRadius()<horizon){
       const remaining=Math.log(horizon/fieldRadius());
       if(step>=remaining){
         step=remaining;displayFlight(0);
@@ -791,7 +893,9 @@ function tick(now){
     if(now-lastSave>500){lastSave=now;save()}
   }
   if(held.size)flyKeys(dt);
+  if(anim?.enterCupola&&dirty)transferPlace();
   if(dirty){
+    if(m31.active)updatePilot();
     render();
   }
   requestAnimationFrame(tick);
@@ -800,6 +904,7 @@ window.addEventListener('resize',resize);
 motionQuery.addEventListener?.('change',e=>{
   still=e.matches;
   if(!still)return;
+  if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   if(touring){stopTour();stopMove()}
   if(spinning)setSpin(false);
@@ -809,6 +914,7 @@ let atlasStarted=false;
 function followFlightLink(){
   const p=new URLSearchParams(location.hash.slice(1)),route=p.get('flight');
   if(p.has('visit')||p.has('m31')||p.has('v'))return;
+  if(p.has('course')){loadCourse(p.get('course'));return}
   if(route==='earth'||route==='andromeda'||route==='jupiter')startJourney(route);
 }
 function launchAtlas(){
@@ -822,11 +928,34 @@ function applyLink(){
   haltFlight();stopMove();stopTour();setSpin(false);dismiss();clearTimeout(saveTimer);
   restore();resize();followFlightLink();
 }
+// A link can refer to both an existing focus and a new selection. Wait
+// only for the required fields, even when other downloads finish first.
+function linkCatalogs(h){
+  const ids=['visit','course','near','id'].map(k=>h.get(k)||'');
+  const stars=h.get('course')==='free'||ids.some(id=>/^hyg-\d+$/.test(id));
+  const galaxies=ids.some(id=>/^2mass-j\d{8}[mp]\d{7}$/.test(id));
+  return {stars,galaxies,missing:(stars&&!window.HYG_SOURCES)||(galaxies&&!window.TWOMASS_SOURCES)};
+}
+function catalogArrived(){
+  dirty=true;
+  if(!atlasStarted){launchLocalVisit();return}
+  if(surveys.pending){
+    if(surveys.source==='catalog'&&(surveys.loaded||!linkCatalogs(new URLSearchParams(location.hash.slice(1))).missing)){
+      const goTo=surveys.pending;
+      queueAfterSurvey();goTo();
+    }
+    return;
+  }
+  if(!matches.hidden&&search.value&&searchSources(search.value).some(o=>!results.includes(o)))listMatches();
+}
 window.addEventListener('hashchange',()=>{
-  if(!atlasStarted)return;
-  if(!surveys.andromeda&&new URLSearchParams(location.hash.slice(1)).has('m31')){
+  if(!atlasStarted){launchLocalVisit();return}
+  const h=new URLSearchParams(location.hash.slice(1));
+  const pending=!surveys.andromeda&&h.has('m31')?'andromeda':
+    !surveys.loaded&&linkCatalogs(h).missing?'catalog':null;
+  if(pending){
     haltFlight();stopMove();stopTour();setSpin(false);clearTimeout(saveTimer);
-    queueAfterSurvey(applyLink);return;
+    queueAfterSurvey(applyLink,pending);return;
   }
   applyLink();
 });
@@ -841,9 +970,12 @@ function finishAndromeda(){
     flightPreview();$('#preview-pending').hidden=true;
   }
   if(!atlasStarted&&new URLSearchParams(location.hash.slice(1)).has('m31'))launchAtlas();
-  const pending=surveys.pending;
-  queueAfterSurvey();
-  if(pending)pending();
+  if(surveys.pending){
+    if(surveys.source==='andromeda'){
+      const begin=surveys.pending;
+      queueAfterSurvey();begin();
+    }
+  }
   else if(atlasStarted&&!matches.hidden&&search.value)listMatches();
   dirty=true;
 }
@@ -858,6 +990,7 @@ function finishSurveys(){
     msg.textContent=!m31.infrared&&catalogs?'Infrared maps unavailable. Stellar catalogs loaded.':'Some surveys are unavailable. Reload to retry.';
   }
   if(!atlasStarted)launchAtlas();
+  else catalogArrived();
   dirty=true;
 }
 // A local visit can draw its subject before the distant surveys arrive.
@@ -866,10 +999,15 @@ function launchLocalVisit(){
   if(atlasStarted)return;
   const h=new URLSearchParams(location.hash.slice(1));
   if(h.has('m31'))return;
-  const id=h.get('visit'),host=h.get('near');
-  const local=id?Object.values(visitHosts).some(ids=>ids.includes(id)):
+  const catalogs=linkCatalogs(h);
+  if(catalogs.missing)return;
+  const id=h.get('visit'),host=h.get('near'),course=h.get('course');
+  const local=id?id==='cupola'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
-  if(local){$('#survey-state').hidden=false;launchAtlas()}
+  const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
+  if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
+    $('#survey-state').hidden=false;launchAtlas();
+  }
 }
 // Catalog views wait for their data. The home page starts immediately.
 if(!location.hash){$('#survey-state').hidden=false;launchAtlas()}
@@ -879,10 +1017,17 @@ window.addEventListener('DOMContentLoaded',()=>{
   // the camera scripts arrive. The offline build already embeds the data.
   const files=$$('script[data-survey]');
   if(!files.length){finishSurveys();return}
+  const needed=linkCatalogs(new URLSearchParams(location.hash.slice(1)));
+  const priority=file=>Number(needed.stars&&file.dataset.survey.startsWith('catalog/stars/')||
+    needed.galaxies&&file.dataset.survey.startsWith('catalog/galaxy-data'));
+  files.sort((a,b)=>priority(b)-priority(a));
   const loads=files.map(file=>new Promise(resolve=>{
     const script=document.createElement('script');
     script.src=file.dataset.survey;
-    script.onload=script.onerror=()=>{dirty=true;resolve()};
+    script.onload=script.onerror=()=>{
+      dirty=true;resolve();
+      if(/^catalog\/(stars\/|galaxy-data)/.test(file.dataset.survey))catalogArrived();
+    };
     document.head.append(script);
   }));
   // A slow download for another field must not block an M31 departure.

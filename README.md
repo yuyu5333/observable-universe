@@ -12,6 +12,7 @@ Choose **Explore** beside the search box to browse black holes, the hypothetical
 | --- | --- |
 | [Sun](https://yuyu5333.github.io/observable-universe/#visit=sun) | Drag around the simulated photosphere. Follow a dark spot to the limb, then cross to [Mercury](https://yuyu5333.github.io/observable-universe/#visit=mercury) to inspect a MESSENGER mosaic. |
 | [Earth](https://yuyu5333.github.io/observable-universe/#visit=earth) | Play one solar day. Switch between **Surface** and [Night lights](https://yuyu5333.github.io/observable-universe/#visit=earth&map=lights&mag=1.65) at the same longitude. Choose **Day ⇄** to follow a lunar orbit. |
+| **ISS Sunrise** | Watch the Sun cross Earth’s limb in a [simulated Cupola](catalog/orbits/README.md#sunrise-through-the-cupola). Drag to look around the cabin. Choose **Earth** to look straight down, **Horizon** to turn back or **Next pass** to watch another sunrise. |
 | [Satellites](https://yuyu5333.github.io/observable-universe/#visit=satellites) | Choose a marker or a name to follow the [ISS](https://yuyu5333.github.io/observable-universe/#visit=iss), [Tiangong](https://yuyu5333.github.io/observable-universe/#visit=tiangong), [Hubble](https://yuyu5333.github.io/observable-universe/#visit=hubble) or [Landsat 9](https://yuyu5333.github.io/observable-universe/#visit=landsat-9). Drag to inspect the spacecraft. Try [sunrise over Earth](https://yuyu5333.github.io/observable-universe/#visit=tiangong&utc=2026-12-30T07:50:07Z). |
 | [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
 | [Mars](https://yuyu5333.github.io/observable-universe/#visit=mars) | Fly over [Valles Marineris](https://yuyu5333.github.io/observable-universe/#visit=valles-marineris). Compare [Olympus Mons](https://yuyu5333.github.io/observable-universe/#visit=olympus-mons&map=height) with [Hellas Planitia](https://yuyu5333.github.io/observable-universe/#visit=hellas-planitia&map=height) and tap the globe to sample the terrain. |
@@ -34,7 +35,9 @@ On Earth, choose **Satellites** to play a day in low Earth orbit. Select the spe
 
 The other local clocks show elapsed model time or a date and time in UT for Jupiter’s moons. A saved link restores the chosen phase at rest. Most local views allow 3.25× magnification at a fixed atlas radius. On Europa, Ganymede and Callisto, choose **Locate** and **Close-up** to reach a more detailed map. Manual zoom reaches 72× on Europa and 22× on Ganymede and Callisto. **Fly out** reverses the zoom and rejoins the wider atlas. Choose **Back to overview** to return directly.
 
-## Three flights from the Milky Way
+## Four flights from the Milky Way
+
+On the **ISS Sunrise** card, choose **Play flight** to approach Earth, fly alongside the station and enter the Cupola. The trip takes about 42 seconds at the default speed. The thumbnail takes you straight to the window. Append `#flight=sunrise` to start outside the station or `#visit=cupola` to start inside. During the replay, press Space to pause, choose the small Sun on the timeline to see the crossing, or tap the glass to hide the controls. The 16 passes use the archived ISS orbit. The camera path, cabin, reflections and light are simulated.
 
 Choose [**Play Jupiter flight**](https://yuyu5333.github.io/observable-universe/#flight=jupiter) for a 65-second journey from the Milky Way to the ice on Europa. Cross the Great Red Spot, follow four moving moons and see three shadows fall on Jupiter. The flight ends above Pwyll crater, where a narrow strip from [Galileo’s sixth orbit](catalog/jupiter/README.md#inside-pwyll) reveals the rim and central peaks. Choose **Moons** to pick another destination.
 
@@ -42,7 +45,7 @@ Choose [**Play Earth flight**](https://yuyu5333.github.io/observable-universe/#f
 
 Choose [**Play flight**](https://yuyu5333.github.io/observable-universe/#flight=andromeda) for a 35-second journey through the Local Group and Andromeda to a red supergiant in a Hubble field. The last chapters visit a simulated stellar surface and fictional planets.
 
-Each flight moves the atlas camera. Pause with Space, scrub backward, or step between chapters. Drag the sky, scroll or press Esc to explore from that spot. With **Simulated structures** off, the Jupiter flight skips the shadows and continues to Europa. The other two flights stop at Earth’s surface mosaic or the observed star. The system’s reduced motion preference disables the opening orbit and starts a flight in step mode. Choose **Resume flight** to play it.
+The Jupiter, Earth and Andromeda flights have chapters. Pause with Space, scrub backward or step between chapters. Drag the sky, scroll or press Esc to explore from that spot. With **Simulated structures** off, the Jupiter flight skips the shadows and continues to Europa. The Earth and Andromeda flights stop at the surface mosaic and the observed star respectively. The Cupola requires the simulation layer. Reduced motion disables the opening orbit and pauses the replays.
 
 ## Compare two stellar populations
 
@@ -105,17 +108,26 @@ Inside a planetary system, select a thumbnail to visit its host star or one of t
 
 ## Navigation
 
+**Set a destination.** Pick a visible star in **Nearby Stars** or a survey point in **Nearby Galaxies** or **Cosmic Web**. Search also accepts `Wolf 359`, `HIP 70890`, `HYG 118720`, `NGC 2500` and `2MASS J08015322+5044135`. Choose **Fly closer** to follow that object. The camera stops at the close view. Open the information panel for catalog identifiers, measurements and modeling assumptions.
+
+**Fly to a nucleus.** From the Galactic Center or M87, continue inward to the black hole. Fly out to return to its host. The transition uses a twelvefold change in viewing radius for clarity. Disk size and jet geometry are illustrative. To replay either approach, append `#course=sgr-a` or `#course=m87-star` to the atlas address.
+
+**Take the controls.** Open **Flight** beside the speed readout, then choose **Free flight**. Drag to turn in place and press **Forward** or **Back** to keep moving. Aim the reticle at a visible object with labels enabled. Select its name or press Enter to pause, inspect it and return to guided travel. Try `#course=free` to start among nearby stars. Camera speed is independent of spacecraft and planetary clocks.
+
 | Action | Control |
 | --- | --- |
 | Rotate | Drag or use the arrow keys |
 | Continuous flight | Click **Fly in** or **Fly out**. Click **Pause** to stop anywhere. |
-| Fly toward the Sun or outward | Hold W or S, scroll, pinch, or hold + or − |
+| Fly toward the destination or outward | Hold W or S, scroll, pinch, or hold + or − |
+| Open flight controls | G or the speed readout |
+| Change flight speed | [ or ] to step through 0.5×, 1×, 2× and 4× |
+| Start or pause free flight | Space |
 | Go to a scale | Select a bookmark, drag to any point on the ruler, or press 1–7 |
-| Move along the current line of sight | Shift + W/S forward and back, A/D left and right, Q/E up and down |
+| Move along the current line of sight | W/S in free flight or Shift + W/S in guided mode, A/D left and right, Q/E up and down |
 | Pan | Right-drag or hold Shift while dragging |
 | Reset the current view | R |
 | Fly home to the Milky Way | Select the COSMOS logo |
-| Start or stop rotation | Space |
+| Start or stop rotation | Space while the atlas is idle |
 | Search | / |
 | Hide or restore the interface | I |
 
@@ -124,13 +136,13 @@ Inside a planetary system, select a thumbnail to visit its host star or one of t
 One perspective camera navigates a shared light-year coordinate system. The target moves smoothly from the Sun to the Galactic Center, the Local Group and back toward the observer. The default flight follows a continuous route to the Sun and back. Selecting Andromeda branches toward the selected M31 source. Panning and object close-ups blend into this route during flight. Shift + W/S preserves the exact viewing ray, which may miss the Solar System. The ruler interpolates the viewing radius logarithmically within each pair of bookmarks. The intervals are not equally spaced in light-years. **ly** means light-years. **AU** means astronomical units.
 
 - **Solar System** uses a square-root mapping for orbital radii. The phase angles are illustrative and body sizes are enlarged. This view does not give live planetary positions. The [Kuiper Belt](https://science.nasa.gov/solar-system/kuiper-belt/facts/) and the hypothetical [Oort Cloud](https://science.nasa.gov/solar-system/oort-cloud/facts/) use simulated distributions.
-- **Nearby Stars** uses a distance-limited view of the [HYG v4.0 extract](catalog/stars/source.md). Its 24,577 rows include bright stars outside the initial field. Marker colors approximate B−V.
+- **Nearby Stars** uses 14,184 stars within 320 light-years from the [HYG v4.0 extract](catalog/stars/source.md). Search includes all 24,577 entries. The colors approximate B−V. The atlas flags missing values and simulates the surfaces.
 - **Milky Way** and **Local Group** combine selected sky coordinates and distances with procedural galaxy illustrations. Our model draws inspiration from [NASA’s Spitzer-based Milky Way illustration](https://science.nasa.gov/resource/the-milky-way-galaxy/). A central bar connects two prominent arms, with fainter branches and a short spur near the Sun. The spiral curves, dust lanes, brightness, colors and individual simulated clusters are illustrative. The opening camera orbits the disk normal while the landmarks stay fixed. Galaxy sizes are enlarged for visibility.
 - **Close views** of nebulae, clusters and quasar interiors are artistic interpretations. Local views use a mix of measured maps and modeled surfaces. Open each object’s information panel for its sources and assumptions. The date on the Jupiter system clock applies only to the local satellite geometry.
-- **Nearby Galaxies** and **Cosmic Web** show subsets of the [2MRS extract](catalog/galaxy-source.md). Its 43,390 estimated distances use a low-redshift Hubble approximation. The gap near the Milky Way reflects survey selection.
+- **Nearby Galaxies** and **Cosmic Web** show subsets of the [2MRS extract](catalog/galaxy-source.md). Its 43,390 estimated distances use a low-redshift Hubble approximation. The gap near the Milky Way reflects survey selection. Close views use broad catalog classifications and approximate projected sizes. Their internal features are simulated.
 - **Observable Universe** marks the particle horizon and last scattering at approximate present-day comoving radii of 46.1 and 45.2 billion light-years. Each distance applies in all directions. The field of view smoothly reframes the web as you fly out. Filaments trace deformed edges between synthetic voids, with depth fading and illustrative colors inspired by [ESA’s example from Illustris](https://www.esa.int/media/simulation-of-the-cosmic-web). The highlighted galaxies and quasars use approximate measured directions and inferred distances. The background stars are decorative.
 
-For details, see [landmarks and distance methods](landmarks-sources.md), [MIT's cosmology calculations](https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15) and [NASA's overview of cosmic structure](https://science.nasa.gov/universe/galaxies/large-scale-structures/). Use **Layers** to hide the background or simulated structures. In addition to named landmarks, the search accepts M31 source identifiers.
+For details, see [landmarks and distance methods](landmarks-sources.md), [MIT's cosmology calculations](https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15) and [NASA's overview of cosmic structure](https://science.nasa.gov/universe/galaxies/large-scale-structures/). Use **Layers** to hide the background or simulated structures. Search accepts named landmarks and identifiers from HYG, 2MRS and the M31 fields.
 
 ## Run locally
 

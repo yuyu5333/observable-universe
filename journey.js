@@ -25,13 +25,14 @@ function flightPreview(){
 }
 
 const journey={active:false,paused:false};
-// Reserve the three cards in the stacked, horizontal and landscape layouts.
+// Reserve the visible cards in the stacked, horizontal and landscape layouts.
 function underFlightCards(x,y){
-  if(H<=540)return x<196&&y<185;
+  if(pilot.free||courseStop)return false;
+  if(H<=540)return x<196&&y<(flags.model?218:185);
   if(mobile())return y<192;
   const horizontal=W<=1050||H<=650;
   const top=clamp(.034*H,19,42)+65;
-  return y<top+(horizontal?62:207)&&x<clamp(.03*W,24,60)+(horizontal?W<=685?536:570:259);
+  return y<top+(horizontal?62:flags.model?271:207)&&x<clamp(.03*W,24,60)+(horizontal?flags.model?753:570:259);
 }
 const clockText=t=>floor(t/60)+':'+String(floor(t%60)).padStart(2,'0');
 const flightTime=r=>r>1.6e9?9.1:r<5000?7:r>8e6?5:4;
@@ -47,6 +48,10 @@ function journeyLength(r){
   const end=jupiterFlightStops(r).at(-1);
   const giant=round(end.t+end.hold)+'s';
   if($('#jupiter-length').textContent!==giant)$('#jupiter-length').textContent=giant;
+  $('#sunrise-card').hidden=!flags.model;
+  const orbit=r>scales[0]*2.2?solarApproachDelay(r)+65+1860:1520+abs(level)*240;
+  const dawn=round(35+(orbit+1920)/1000)+'s';
+  if($('#sunrise-length').textContent!==dawn)$('#sunrise-length').textContent=dawn;
 }
 function journeyPath(r){
   const stops=[],sys=m31System(M31_ANCHOR);
@@ -214,6 +219,7 @@ function paintJourney(time){
   if(abs(time-journey.savedAt)>1||journey.paused){journey.savedAt=time;save()}
 }
 function startJourney(route='andromeda'){
+  resetPilot();
   if(m31.active||journey.active)return;
   const home=route==='earth',giant=route==='jupiter';
   if(!home&&!giant&&waitForM31(startJourney))return;

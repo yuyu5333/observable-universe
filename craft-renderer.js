@@ -1,21 +1,34 @@
 'use strict';
+// Reflect a sightline in camera space, then transform it through the
+// station model into the Cupola frame. Local -Y is the nadir direction.
+function mirrorRay(basis,normal,x,y){
+  const incident=norm([x,y,-basis.focal]);
+  const v=add(incident,normal,-2*dot(incident,normal));
+  const d=add(add(mul(basis.right,v[0]),basis.up,v[1]),basis.back,v[2]);
+  return [-d[0],d[2],d[1]];
+}
 // Both paths use the same triangle mesh and projection. A depth buffer
 // keeps the far panels behind the truss as the viewer turns the model.
 function rasterCraft(mesh,basis,light,sunlit,n,pixels,depth){
   const v=mesh.vertices,{right,up,back}=basis;
+  const origin=basis.origin||O;
   const [lx,ly,lz]=light;
   const half=norm(add(light,[0,0,1]));
   const r=n/2,screen=new Float32Array(9);
   pixels.fill(0);depth.fill(-2);
   for(let j=0;j<v.length;j+=36){
+    let clipped=false;
     for(let i=0;i<3;i++){
-      const k=j+12*i,x=v[k],y=v[k+1],z=v[k+2];
+      const k=j+12*i,x=v[k]-origin[0],y=v[k+1]-origin[1],z=v[k+2]-origin[2];
       const d=back[0]*x+back[1]*y+back[2]*z;
-      const w=.97*r/(1-.19*d);
+      const ahead=basis.distance-d;
+      if(basis.origin&&ahead<min(.03,basis.distance*.22)){clipped=true;break}
+      const w=basis.origin?basis.focal*r/ahead:.97*r/(1-.19*d);
       screen[i*3]=r-.5+w*(x*right[0]+y*right[1]+z*right[2]);
       screen[i*3+1]=r-.5-w*(x*up[0]+y*up[1]+z*up[2]);
-      screen[i*3+2]=d;
+      screen[i*3+2]=basis.origin?1/ahead:d;
     }
+    if(clipped)continue;
     const [ax,ay,az,bx,by,bz,cx,cy,cz]=screen;
     const ux=bx-ax,uy=by-ay,vx=cx-ax,vy=cy-ay,det=ux*vy-uy*vx;
     if(abs(det)<.005)continue;
@@ -27,6 +40,7 @@ function rasterCraft(mesh,basis,light,sunlit,n,pixels,depth){
     const nx=sign*(x*right[0]+y*right[1]+z*right[2]),ny=sign*(x*up[0]+y*up[1]+z*up[2]);
     const diffuse=sunlit*sqrt(max(0,nx*lx+ny*ly+abs(nz)*lz));
     const kind=v[j+11],solar=kind===3||kind===4;
+    const mirror=kind===6&&basis.reflection&&norm([nx,ny,abs(nz)]);
     const fill=.38+.59*max(0,.65*ny-.46*nx+.61*abs(nz))+.63*diffuse;
     const spec=sunlit*max(0,half[0]*nx+half[1]*ny+half[2]*abs(nz))**26;
     const red=v[j+8]*fill*234+145*spec,green=v[j+9]*fill*248+139*spec,blue=v[j+10]*fill*269+137*spec;
@@ -39,11 +53,20 @@ function rasterCraft(mesh,basis,light,sunlit,n,pixels,depth){
         if(d<depth[index])continue;
         depth[index]=d;
         let stripe=0;
-        if(solar||kind===5){
-          const u=(v[j+6]+s*du+t*dv)*4,w=(v[j+7]+s*eu+t*ev)*(kind===5?7:12);
-          if(abs(w-round(w))<.055||abs(u-round(u))<.027)stripe=solar?54:-32;
+        if(solar||kind===5||kind===7){
+          const u=(v[j+6]+s*du+t*dv)*(kind===7?9:4),w=(v[j+7]+s*eu+t*ev)*(kind===5?7:kind===7?8:12);
+          if(abs(w-round(w))<.055||abs(u-round(u))<.027)stripe=solar?54:kind===7?45:-32;
         }
         const k=index*4;
+        if(mirror){
+          const ray=mirrorRay(basis,mirror,(col+.5)/r-1,1-(row+.5)/r);
+          const light=basis.reflection(...ray);
+          pixels[k]=red*.29+light[0]*.62;
+          pixels[k+1]=green*.33+light[1]*.66;
+          pixels[k+2]=blue*.49+light[2]*.8;
+          pixels[k+3]=255;
+          continue;
+        }
         pixels[k]=red+stripe;pixels[k+1]=green+stripe;pixels[k+2]=blue+stripe;pixels[k+3]=255;
       }
     }
@@ -63,6 +86,8 @@ function makeCraftGPU(){
     layout(location=2) in vec2 tex;
     layout(location=3) in vec4 mat;
     uniform mat3 view,solar;
+    uniform vec3 origin;
+    uniform vec2 lens;
     uniform bool shadowPass;
     out vec3 N,P,projected;
     out vec2 uv;
@@ -74,7 +99,12 @@ function makeCraftGPU(){
       surface=mat;
       projected=solar*P;
       projected.z*=-1.;
-      gl_Position=shadowPass?vec4(projected,1.):vec4(P.xy*.97,-P.z*.65,1.-.19*P.z);
+      if(shadowPass)gl_Position=vec4(projected,1.);
+      else if(lens.x>0.){
+        vec3 q=P-view*origin;
+        float w=lens.x-q.z;
+        gl_Position=vec4(q.xy*lens.y,w-2.*min(.03,.22*lens.x),w);
+      }else gl_Position=vec4(P.xy*.97,-P.z*.65,1.-.19*P.z);
     }`;
   const fragment=`#version 300 es
     precision highp float;
@@ -86,7 +116,33 @@ function makeCraftGPU(){
     uniform float direct;
     uniform bool shadowPass;
     uniform sampler2DShadow shade;
+    uniform mat3 view,planet;
+    uniform vec3 origin;
+    uniform vec2 lens,station;
+    uniform sampler2D night;
     out vec4 color;
+    vec3 glass(vec3 v){
+      // Ray / sphere intersection in Earth radii. The panel is flat,
+      // so its reflection moves with the approaching eye.
+      vec3 d=vec3(-v.x,v.z,v.y);
+      float D=station.x,disc=1.-(1.-d.y*d.y)*D*D;
+      vec3 tint=vec3(.014,.032,.068);
+      if(d.y>=0.)return tint;
+      float band=exp(-abs(disc)*11.);
+      tint+=vec3(.13,.36,.76)*band;
+      if(disc<=0.)return tint;
+      vec3 p=planet*(vec3(0.,D,0.)-d*(d.y*D+sqrt(disc)));
+      float u=atan(p.y,p.x)/6.28318531;
+      float a=asin(clamp(p.z,-1.,1.))/3.14159265;
+      vec2 uv=vec2(fract(u-station.y)*15.,(51.-a*180.)/16.);
+      float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+      if(station.y>-2.&&edge>0.){
+        float lamp=textureLod(night,uv,0.).r;
+        float bloom=textureLod(night,uv,3.).r;
+        tint+=vec3(1.28,.82,.41)*smoothstep(.0,.11,edge)*(max(.0,lamp-.016)+.49*bloom);
+      }
+      return tint+vec3(.025,.047,.091)*(.65+.35*d.z);
+    }
     float meshLine(vec2 t,vec2 width){
       vec2 d=abs(fract(t+.5)-.5);
       vec2 stepSize=max(vec2(.0001),fwidth(t));
@@ -104,7 +160,7 @@ function makeCraftGPU(){
     }
     void main(){
       if(shadowPass){color=vec4(1.);return;}
-      vec3 eye=normalize(vec3(0.,0.,5.263)-P);
+      vec3 eye=normalize((lens.x>0.?view*origin+vec3(0.,0.,lens.x):vec3(0.,0.,5.263))-P);
       vec3 n=normalize(N);
       if(dot(eye,n)<0.)n=-n;
       vec3 base=surface.rgb;
@@ -132,6 +188,7 @@ function makeCraftGPU(){
         base=mix(base,wire,side);
       }
       if(type==5.)base*=1.-.32*meshLine(uv*vec2(2.,7.),vec2(.018,.033));
+      if(type==7.)base+=.29*meshLine(uv*vec2(9.,8.),vec2(.053));
       float nl=dot(n,light),sun=exposure(nl);
       float sky=max(0.,dot(n,normalize(vec3(-.48,.69,.66))));
       float earth=max(0.,dot(n,normalize(vec3(.1,-1.,.45))));
@@ -147,7 +204,12 @@ function makeCraftGPU(){
         float flash=pow(max(0.,dot(v,normalize(vec3(-.66,.16,.78)))),8.);
         rgb+=flash*vec3(.07,.18,.37)+vec3(.01,.03,.07);
       }
-      if(type==6.)rgb+=vec3(.035,.35,.55)*pow(max(0.,dot(n,eye)),4.);
+      if(type==6.){
+        if(lens.x>0.){
+          vec3 direction=transpose(view)*reflect(-eye,n);
+          rgb=rgb*.29+glass(direction)*(.72+.24*rim);
+        }else rgb+=vec3(.018,.11,.18)*pow(max(0.,dot(n,eye)),4.);
+      }
       // Protect panel color and thermal blanket seams in direct sunlight.
       vec3 hot=max(rgb-.64,vec3(0.));
       color=vec4(min(rgb,vec3(.64))+.36*(1.-exp(-hot*2.75)),1.);
@@ -162,7 +224,8 @@ function makeCraftGPU(){
   gl.linkProgram(prog);
   if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
   gl.useProgram(prog);
-  const uniform=Object.fromEntries(['view','solar','shadowPass','direct','light','shade'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+  const fields=['view','solar','shadowPass','direct','light','shade','origin','lens','planet','station','night'];
+  const uniform=Object.fromEntries(fields.map(k=>[k,gl.getUniformLocation(prog,k)]));
   const buffer=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   for(const [id,offset,k] of [[0,0,3],[1,3,3],[2,6,2],[3,8,4]]){
@@ -181,9 +244,17 @@ function makeCraftGPU(){
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,target,tex,0);
   gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Unavailable shadow map');
+  gl.uniform1i(uniform.night,1);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(target,gl.createTexture());
+  gl.texImage2D(target,0,gl.R8,1,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array(1));
+  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(target,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.activeTexture(gl.TEXTURE0);
   gl.enable(gl.DEPTH_TEST);
   const matrix=(a,b,c)=>[a[0],b[0],c[0],a[1],b[1],c[1],a[2],b[2],c[2]];
-  let current;
+  let current,lightsVersion;
   tile.addEventListener('webglcontextlost',e=>{e.preventDefault();craftGPU=false;dirty=true});
   tile.addEventListener('webglcontextrestored',()=>{craftGPU=undefined;dirty=true});
   return (mesh,basis,light,sunlit,n)=>{
@@ -196,6 +267,20 @@ function makeCraftGPU(){
     gl.uniformMatrix3fv(uniform.view,false,matrix(basis.right,basis.up,basis.back));
     gl.uniformMatrix3fv(uniform.solar,false,matrix(x,cross(light,x),light));
     gl.uniform3fv(uniform.light,light);
+    gl.uniform3fv(uniform.origin,basis.origin||O);
+    gl.uniform2f(uniform.lens,basis.distance||0,basis.focal||0);
+    const sky=basis.sky;
+    if(sky){
+      if(dawnGrid.image&&lightsVersion!==dawnGrid.version){
+        gl.activeTexture(gl.TEXTURE1);
+        gl.texImage2D(target,0,gl.R8,gl.RED,gl.UNSIGNED_BYTE,dawnGrid.image);
+        gl.generateMipmap(target);
+        gl.activeTexture(gl.TEXTURE0);
+        lightsVersion=dawnGrid.version;
+      }
+      gl.uniformMatrix3fv(uniform.planet,false,matrix(sky.front,sky.east,sky.north));
+      gl.uniform2f(uniform.station,sky.distance/orbitEarthRadius,dawnGrid.image?dawnGrid.west/360:-2);
+    }
     gl.uniform1f(uniform.direct,sunlit);
     if(sunlit>.001){
       gl.bindTexture(target,null);
@@ -218,8 +303,8 @@ function craftOffset({pivot},basis,mag){
   const k=.97*smooth((mag-1)/1.75)/(1-.19*dot(basis.back,pivot));
   return {x:-k*dot(pivot,basis.right),y:k*dot(pivot,basis.up)};
 }
-function paintCraft(o,p,r,source,sunlit){
-  const initial=orbitPose(),basis=craftBasis(o,state.yaw-initial.yaw,state.pitch-initial.pitch);
+function paintCraft(o,p,r,source,sunlit,boarding){
+  const initial=orbitPose(),basis=boarding||craftBasis(o,state.yaw-initial.yaw,state.pitch-initial.pitch);
   const mesh=craftMesh(o);
   if(craftGPU===undefined){
     try{craftGPU=makeCraftGPU()||false}
@@ -236,9 +321,13 @@ function paintCraft(o,p,r,source,sunlit){
       craftCPU={n,canvas,ctx,buffer:ctx.createImageData(n,n),depth:new Float32Array(n*n)};
     }
     const {canvas,ctx,buffer,depth}=craftCPU;
+    if(basis.sky){
+      const near=dawnGrid.image&&{...globeField(dawnGrid),west:dawnGrid.west};
+      basis.reflection=cupolaSurface(basis.sky,{near});
+    }
     rasterCraft(mesh,basis,source,sunlit,n,buffer.data,depth);
     ctx.putImageData(buffer,0,0);raster=canvas;
   }
-  const offset=craftOffset(mesh,basis,visit.mag);
+  const offset=craftOffset(mesh,basis,boarding?lerp(visit.mag,1,boarding.centered):visit.mag);
   pen.drawImage(raster,p.x+r*(offset.x-1),p.y+r*(offset.y-1),r*2,r*2);
 }

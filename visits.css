@@ -39,7 +39,8 @@ main:has(#visit:not([hidden])) #m31-entry,main:is(.guided,.immersive,.in-m31) #v
 #eht-figure figcaption{display:flex;gap:5px 14px;justify-content:center;flex-wrap:wrap;align-items:center;padding-top:9px;font-size:12px;text-shadow:0 1px 6px #000}
 #eht-figure a{pointer-events:auto;color:#b7d2e1;text-decoration:none}
 #eht-figure a:hover{color:var(--a);text-decoration:underline}
-main.eht-mode :is(.tools,#flight,#guide),main.eht-mode:not(.immersive):has(#detail:not([hidden])) #eht-figure{display:none}
+main.eht-mode :is(.tools,#inward,#pilot,#pilot-toggle,#guide),main.eht-mode:not(.immersive):has(#detail:not([hidden])) #eht-figure{display:none}
+main.eht-mode #flight #outward:before{display:none}
 main.worm-mode :is(#guide,#outward),main.worm-mode #flight:after{display:none}
 main.worm-mode #inward{color:var(--a);padding-inline:8px}
 #local-zoom{position:absolute;right:calc(100% + 9px);top:9px;font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;color:#d6fff8;background:#07101cbe;border-radius:10px;padding:4px 6px;pointer-events:none}

@@ -9,8 +9,10 @@
 .flight-card button{border-radius:9px;white-space:nowrap;justify-content:flex-start}
 .flight-card .destination{font-size:14px;font-weight:540;letter-spacing:.01em;gap:10px;height:34px;padding:5px 16px 0 82px;color:#e6f7ff}
 .destination b{font-weight:inherit}
+.destination em{display:none;font-style:normal}
 .flight-card canvas{width:85px;height:57px;left:-2px;top:3px;pointer-events:auto;transition:filter .25s}
-#earth-preview,#jupiter-preview{width:72px;left:4px}
+#earth-preview,#jupiter-preview,#sunrise-preview{width:72px;left:4px}
+#sunrise-card .play-route{color:#ffcf93}
 #preview-pending{position:absolute;top:50%;left:39px;transform:translate(-50%,-50%);color:var(--a)}
 .destination span:after{content:"";display:inline-block;border:solid #9ab4ce;border-width:1px 1px 0 0;transform:rotate(45deg);height:6px;width:6px;margin:0 0 2px 8px}
 .play-route{color:var(--a);gap:7px;font-size:13px;line-height:1.2;margin:0 8px 2px 76px;height:28px;padding:0 6px 5px}
@@ -26,7 +28,7 @@
   .flight-card+.flight-card:before{left:0;right:auto;top:8px;bottom:8px;height:auto;width:1px}
   .flight-card .destination{height:45px;font-size:13px;padding:0 0 0 49px}
   .flight-card canvas,#earth-preview,#jupiter-preview{width:52px;height:36px;left:0;top:5px}
-  #earth-preview,#jupiter-preview{width:46px;left:2px}
+  #earth-preview,#jupiter-preview,#sunrise-preview{width:46px;left:2px}
   #preview-pending{left:22px}
   .destination span:after,.destination b,.play-route span{display:none}
   .play-route{margin:0;position:relative;height:45px;font-size:13px;gap:4px;padding:0 10px;min-width:34px}
@@ -36,20 +38,25 @@
   .play-route i svg{width:12px;margin-left:1px}
   .play-route:hover i{background:#8affec24}
 }
-@media(max-width:685px) and (min-height:541px){
-  #m31-entry{width:calc(100% - 2*var(--pad));max-width:528px}
+@media(max-width:820px) and (min-height:541px){
+  #m31-entry{width:calc(100% - 2*var(--pad));max-width:690px}
+  #m31-entry:has(#sunrise-card[hidden]){max-width:528px}
   .flight-card{flex:1;justify-content:space-between;min-width:0}
   .flight-card .destination{flex:1;font-size:clamp(11px,3.05vw,13px);padding:0 0 0 41px;letter-spacing:0}
-  .flight-card canvas,#earth-preview,#jupiter-preview{left:0;width:41px;height:32px;top:6px}
+  .flight-card canvas,#earth-preview,#jupiter-preview,#sunrise-preview{left:0;width:41px;height:32px;top:6px}
   .flight-card .play-route{justify-content:center;min-width:32px;padding:0 8px}
   .play-route small{display:none}
 }
 @media(max-width:570px) and (min-height:541px){
   .flight-card .destination{height:56px;justify-content:center;padding:31px 0 0 4px;position:relative;min-width:0}
-  .flight-card canvas,#earth-preview,#jupiter-preview{left:50%;transform:translateX(-50%);top:3px;height:32px;width:46px}
-  #earth-preview,#jupiter-preview{width:40px}
+  .flight-card canvas,#earth-preview,#jupiter-preview,#sunrise-preview{left:50%;transform:translateX(-50%);top:3px;height:32px;width:46px}
+  #earth-preview,#jupiter-preview,#sunrise-preview{width:40px}
   #preview-pending{left:50%;top:19px}
   .flight-card .play-route{height:54px;min-width:34px;padding:0 4px}
+}
+@media(max-width:477px) and (min-height:541px),(min-width:571px) and (max-width:650px) and (min-height:541px){
+  #m31-entry:has(#sunrise-card:not([hidden])) :is(#earth-open,#m31-open) span{display:none}
+  #m31-entry:has(#sunrise-card:not([hidden])) .destination em{display:block}
 }
 @media(max-width:350px) and (min-height:541px){
   .flight-card .destination{font-size:10.5px;padding-left:0}
@@ -61,7 +68,7 @@
   .flight-card{justify-content:space-between}
   .flight-card .destination{height:34px;font-size:12px;padding:0 0 0 47px;flex:1}
   .flight-card+.flight-card:before{left:8px;right:8px;top:0;height:1px;width:auto}
-  .flight-card canvas,#earth-preview,#jupiter-preview{width:43px;height:31px;top:2px;left:2px}
+  .flight-card canvas,#earth-preview,#jupiter-preview,#sunrise-preview{width:43px;height:31px;top:2px;left:2px}
   .play-route{height:34px;font-size:12px;padding:0 9px}
   .play-route small{display:none}
   .tools{flex-direction:column;gap:5px;top:42%}
@@ -90,6 +97,9 @@
   .flight-card canvas,#preview-pending{display:none}
   .flight-card .destination{padding:0 0 0 9px;font-size:11px}
   .play-route{padding:0 7px}
+}
+@media(max-height:360px){
+  .flight-card .destination,.flight-card .play-route{height:32px}
 }
 
 /* Keep the map interactive. Only the transport controls capture the pointer. */

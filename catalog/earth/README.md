@@ -13,6 +13,21 @@ Both use north-up, east-positive geographic coordinates with the antimeridian at
 
 The daytime mosaic already includes relief shading. The atlas adds ocean tint, an approximate reflection mask from the color channels and a blue atmospheric rim. Night lights are shown in warm false color with enhanced contrast. Brightness on screen is qualitative. The display adds a small glow around clusters of lights. A signal need not be a city.
 
+## Regional night lights
+
+The ISS Cupola loads one supplemental grid per pass. These follow the 16 sunrises in the bundled orbit replay. Each field covers 24° of longitude and 35° to 51° N. Longitude wraps at the date line. The edges fade into the global night map. Both maps share the 2016 [NASA Black Marble](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) credit above. The extra points of light inside illuminated areas and the simulated cloud texture are illustrative. The view cannot identify individual lights or reproduce weather at the time of a pass.
+
+The builder reads the northern 500 m grayscale GeoTIFFs from NASA, verifies the four source hashes and extracts a band at 240 samples per degree. Each 3 × 3 cell block becomes one RMS brightness at 80 samples per degree, quantized to increments of four with a maximum of 255. Only the derived, single-channel 1,920 × 1,280 numerical grids are shipped. The values represent display brightness.
+
+To regenerate these fields, download the originals outside the public tree and run the builder from the repository root. Its output lists the matching image declarations for `index.html`.
+
+```sh
+for tile in A1 B1 C1 D1; do
+  curl -fsSL "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144897/BlackMarble_2016_${tile}_geo_gray.tif" -o "DIRECTORY/$tile.tif"
+done
+node catalog/earth/build-dawn.mjs DIRECTORY
+```
+
 ## Model clouds
 
 The [NOAA Global Forecast System](https://registry.opendata.aws/noaa-gfs-bdp-pds/) at 00:00 UTC on 15 July 2024 provides two three-hour **forecast** fields valid at 03:00 UTC. This is a single historical forecast. The cloud pattern stays fixed to the rotating Earth. The rendering is an adaptation of NOAA data and does not imply agency endorsement.

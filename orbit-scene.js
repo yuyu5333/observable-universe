@@ -245,7 +245,7 @@ function drawEarthOrbits(c,visible){
 function orbitPasses(o){
   if(o.passes)return o.passes;
   const illuminated=ms=>craftSunlight(orbitAxes(orbitVector(o.data,ms).position),orbitFrame(ms).sun)>=.5;
-  const rises=[];
+  const rises=[],crossings=[];
   let last=illuminated(orbitStart);
   for(let ms=orbitStart+120000;ms<=orbitEnd;ms+=120000){
     const lit=illuminated(ms);
@@ -255,6 +255,9 @@ function orbitPasses(o){
         const t=(a+b)/2;
         if(illuminated(t))b=t;else a=t;
       }
+      // Preserve the exact geometric crossing for the interior replay.
+      // The exterior shortcut stops just after first light for visibility.
+      crossings.push(round((a+b)/2));
       rises.push(min(orbitEnd,round(b+2400)));
     }
     last=lit;
@@ -265,7 +268,7 @@ function orbitPasses(o){
   const {xyz,vel}=orbitSample(o,t),sun=orbitFrame(t).sun;
   const radial=norm(xyz),side=norm(cross(vel,radial));
   const az=Math.atan2(dot(sun,side),dot(sun,cross(radial,side)));
-  return o.passes={rises,az};
+  return o.passes={rises,crossings,az};
 }
 function jumpToDawn(){
   const o=orbiter(visit.body),clock=visit.leo;

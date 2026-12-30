@@ -38,15 +38,23 @@ def extract(archive):
             dec = round(float(row["dec"]), 5)
             if not row["ci"]:
                 missing += 1
-            stars.append([ra, dec, round(ly, 3), mag, float(row["ci"] or 0.5)])
-    stars.sort(key=lambda star: star[2])
+            identity = '|'.join(row[field] for field in ('id', 'hip', 'spect', 'proper'))
+            if not row["ci"]:
+                identity += '|1'
+            stars.append(([ra, dec, round(ly, 3), mag, float(row["ci"] or 0.5)], identity))
+    stars.sort(key=lambda star: star[0][2])
+    points, sources = zip(*stars)
     if len(stars) != 24577 or not all(0 <= ra < 360 and -90 <= dec <= 90 and d > 0
-                                     for ra, dec, d, _, _ in stars):
+                                     for ra, dec, d, _, _ in points):
         raise ValueError("Unexpected catalog size or coordinates")
     print(f"{len(stars)} stars, including {missing} missing B-V values")
-    data = json.dumps([value for star in stars for value in star],
+    data = json.dumps([value for star in points for value in star],
                       separators=(",", ":"), allow_nan=False)
-    return CREDIT + "window.STARS = " + data + ";\n"
+    records = [json.dumps(s) for s in sources]
+    groups = [','.join(records[i:i+16]) for i in range(0, len(records), 16)]
+    return (CREDIT + "window.STARS = " + data + ";\n" +
+            "// HYG ID | HIP | spectrum | proper name | missing B-V flag when applicable\n" +
+            "window.HYG_SOURCES = [\n" + ',\n'.join(groups) + "\n];\n")
 
 
 if __name__ == "__main__":

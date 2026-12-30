@@ -1,0 +1,97 @@
+/* The Cupola is another camera on the ISS. Leave the map handles
+   untouched in the exterior view, including the original dawn shortcut. */
+#visit.in-orbit #orbit-cupola{display:flex;width:100%;height:29px;gap:6px;color:#f8d7ad;font-weight:550;font-size:12px;background:#f3b9800b;border-color:#eeb47738}
+#visit.in-orbit #orbit-cupola:hover{background:#eab67520}
+#orbit-cupola svg{width:16px}
+#visit.in-orbit:has(#orbit-cupola:not([hidden])) #orbit-dawn{bottom:36px}
+@media(max-height:540px),(max-height:740px) and (max-width:570px){
+  #visit.in-orbit #orbit-cupola{height:25px;font-size:11px}
+  #visit.in-orbit:has(#orbit-cupola:not([hidden])) #orbit-dawn{bottom:31px}
+}
+main:has(>#iss-inbound:not([hidden]))>:not(#scene,#points,#sky,.shade,#iss-inbound,#reveal),
+main.immersive #iss-inbound,main.in-cupola>:not(#cupola,#scene){display:none!important}
+#iss-inbound{position:absolute;z-index:6;bottom:max(env(safe-area-inset-bottom),clamp(12px,5vh,52px));left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:clamp(6px,1.4vw,20px);border-radius:38px;padding:9px 10px;white-space:nowrap;background:#06101dd9;border-color:#f6d2a848}
+#iss-inbound div{display:grid;gap:2px;min-width:132px;line-height:1.35}
+#iss-inbound b{font-size:15px;font-weight:550}
+#transfer-place{font-size:12px;color:#b8c8df}
+#iss-inbound button{height:42px;min-width:42px;gap:6px;border-radius:22px;font-size:14px}
+#transfer-pause{background:#ffdaa7;color:#101626}
+#transfer-skip{padding:0 13px;color:#ffdaa7;border:1px solid #f6d2a84d}
+#transfer-skip svg{width:15px}
+#transfer-skip:hover,#transfer-exit:hover{background:#ffdaa71a;color:#fff6ec}
+@media(max-width:450px){
+  #iss-inbound{padding:6px;gap:6px}
+  #iss-inbound div{min-width:96px}
+  #iss-inbound b{font-size:13px}
+  #transfer-place{font-size:10px}
+  #iss-inbound button{min-width:38px;height:38px;font-size:12px;gap:3px}
+  #transfer-skip{padding:0 8px}
+}
+#cupola{position:absolute;inset:0;pointer-events:none;z-index:7;font-variant-numeric:tabular-nums;
+  --amber:#ffcf8a;--edge:clamp(16px,3.6vw,80px);text-shadow:0 2px 9px #03040a;
+  background:linear-gradient(180deg,#01050ba6,transparent 18%,transparent 63%,#01061291 85%,#02050dea)}
+#cupola button{height:42px;min-width:42px;pointer-events:auto;gap:7px;font-size:14px;font-weight:510;border-radius:20px;text-shadow:inherit}
+#cupola button:hover,#cupola button[aria-expanded=true]{color:var(--amber);background:#ffffff10}
+#cupola button:focus-visible,#cupola input:focus-visible{outline-color:var(--amber)}
+.c-top,.c-bottom{position:absolute;left:max(var(--edge),env(safe-area-inset-left));right:max(var(--edge),env(safe-area-inset-right))}
+.c-top,.c-line,.c-read,.c-angles,.c-rail,.c-tag{display:flex;align-items:center}
+.c-top{top:max(env(safe-area-inset-top),clamp(12px,3.4vh,40px));gap:5px}
+#cupola-exit{padding:0 15px 0 12px;border:1px solid #d8e6ff4a;background:#060f1b85;backdrop-filter:blur(10px)}
+.c-name{margin-left:12px;color:#e4e9f3;font-size:14px;letter-spacing:.04em}
+.c-spacing{flex:auto}
+.c-bottom{bottom:max(env(safe-area-inset-bottom),clamp(15px,3.7vh,50px))}
+.c-line{align-items:end;justify-content:space-between;gap:8px;margin-bottom:clamp(22px,4.2vh,52px)}
+.c-tag{text-transform:uppercase;font-size:11px;letter-spacing:.18em;gap:8px;font-weight:600;color:var(--amber)}
+.c-tag:before{content:'';display:block;width:24px;height:1px;background:currentColor}
+.c-caption h1{letter-spacing:-.04em;margin:5px 0 7px;font-size:clamp(28px,3.5vw,53px);line-height:1.08;font-weight:570}
+.c-read{font-size:13px;color:#c2d1e2;gap:12px}
+#cupola-clock{color:#fff}
+#cupola-height:before{content:'·';margin-right:12px}
+.c-side{text-align:center}
+#cupola #cupola-board{color:#ffdcad;border:1px solid #ffe0b95c;background:#131925ec;padding:0 clamp(9px,1.3vw,18px);font-size:clamp(12px,1.1vw,15px)}
+#cupola-board svg{width:15px}
+.c-angles{background:#08132294;backdrop-filter:blur(12px);border:1px solid #f5edda33;border-radius:26px;padding:1px}
+#cupola .c-angles button{padding:0 14px;font-size:13px}
+.c-angles svg{color:#f4d8b3;width:17px}
+.c-side small{display:block;color:#c1cde0;font-size:12px;margin-top:9px}
+.c-rail{gap:clamp(8px,1.25vw,24px)}
+#cupola #cupola-play{background:#f3f6fb;color:#08121b;border-radius:50%;width:43px;height:43px;flex-shrink:0}
+#cupola #cupola-play:hover{background:var(--amber)}
+#cupola-rate{color:var(--amber)}
+.c-scrubber{position:relative;display:flex;flex:1}
+#cupola-time{position:relative;z-index:2;pointer-events:auto;width:100%;min-width:0;height:32px;margin:0;cursor:pointer;appearance:none;-webkit-appearance:none;
+  background:linear-gradient(90deg,var(--amber) var(--progress),#e8efff57 var(--progress)) center /100% 3px no-repeat}
+#cupola-time::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:12px;height:12px;border:1px solid #ffefd1;border-radius:50%;background:#ffce88;box-shadow:0 0 11px #ffb377b0}
+#cupola-time::-moz-range-thumb{width:11px;height:11px;border:1px solid #ffefd1;border-radius:50%;background:#ffce88}
+#cupola #cupola-sun{position:absolute;padding:0 8px;bottom:23px;transform:translateX(-50%);color:var(--amber);font-size:12px;height:32px;gap:5px;white-space:nowrap}
+#cupola-sun svg{width:17px}
+#cupola-sun:after{content:'';width:1px;height:12px;position:absolute;top:calc(100% + 1px);background:var(--amber)}
+#cupola #cupola-next{padding:0 3px 0 9px;white-space:nowrap}
+#cupola-notes{pointer-events:auto;position:absolute;top:80px;right:var(--edge);padding:20px;width:min(345px,calc(100% - 2 * var(--edge)));font-size:14px;z-index:3;max-height:calc(100% - 120px);overflow:auto;text-shadow:none}
+#cupola-notes h2{font-size:18px;margin:0}
+#cupola-notes p{color:#c4d0e2}
+#cupola-notes b{color:#fff}
+#cupola-notes a{color:var(--amber)}
+@media(max-width:600px){
+  .c-tag{font-size:10px;letter-spacing:.11em;gap:5px}.c-tag:before{width:14px}
+  .c-read{font-size:11px;gap:6px}#cupola-height:before{margin-right:6px}
+  .c-line{margin-bottom:37px}
+  .c-caption h1{font-size:clamp(23px,6.6vw,29px)}
+  .c-side small,.c-angles span,#cupola-next span{display:none}
+  #cupola .c-angles button{padding:0}
+  #cupola .c-rail{gap:4px}
+  #cupola #cupola-sun{font-size:11px;gap:3px}
+  .c-top{gap:1px}
+}
+@media(max-width:370px){#cupola-height{display:none}.c-name{margin-left:8px}}
+@media(max-height:540px){
+  .c-caption h1,.c-side small,.c-angles span{display:none}
+  #cupola .c-angles button{padding:0}
+  #cupola button,#cupola #cupola-play{height:35px;min-width:35px}
+  #cupola #cupola-play{width:35px}
+  .c-line{margin-bottom:20px}
+  .c-read{font-size:11px}
+  .c-tag{font-size:10px}
+  #cupola-notes{top:54px;max-height:calc(100% - 65px)}
+}

@@ -213,8 +213,10 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent,
       if(gl.getError()!==gl.NO_ERROR)throw Error('Could not upload '+map.id);
       record.ready=version;
     }
-    if(canvas.width!==n)canvas.width=canvas.height=n;
-    gl.viewport(0,0,n,n);
+    const height=view.screenHeight||n;
+    if(canvas.width!==n)canvas.width=n;
+    if(canvas.height!==height)canvas.height=height;
+    gl.viewport(0,0,n,height);
     gl.uniform1f(span,view.extent||extent);
     for(const [name,location] of axes)gl.uniform3fv(location,view[name]);
     gl.uniform1i(mode,layers.indexOf(layer));

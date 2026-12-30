@@ -7,13 +7,14 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="atlas.css?v=33986d2ed503">
+<link rel="stylesheet" href="atlas.css?v=f7341f9288e0">
 <link rel="stylesheet" href="m31.css?v=bddf46ca03a8">
-<link rel="stylesheet" href="journey.css?v=2be65fc7e7bc">
+<link rel="stylesheet" href="journey.css?v=7c930d99209b">
 <link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
-<link rel="stylesheet" href="visits.css?v=3b09147ddc4c">
-<link rel="stylesheet" href="solar.css?v=b67a7158456f">
+<link rel="stylesheet" href="visits.css?v=94b54a046b03">
+<link rel="stylesheet" href="solar.css?v=3b40821d3b5b">
 <link rel="stylesheet" href="jupiter.css?v=a7699be891df">
+<link rel="stylesheet" href="cupola.css?v=007219575de2">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -61,7 +62,7 @@
       <button id="m31-open" class="destination" aria-label="Explore Andromeda" title="Go directly to the Andromeda disk">
         <i id="preview-pending" data-icon="orbit" aria-hidden="true"></i>
         <canvas id="m31-preview" aria-hidden="true" width="256" height="164"></canvas>
-        <span><b>Explore </b>Andromeda</span>
+        <span><b>Explore </b>Andromeda</span><em>M31</em>
       </button>
       <button id="journey-start" class="play-route" aria-label="Play flight" aria-describedby="journey-length" title="Fly to a red supergiant in Andromeda">
         <i data-icon="play"></i><span>Play flight</span><small id="journey-length"></small>
@@ -70,7 +71,7 @@
     <div class="flight-card">
       <button id="earth-open" class="destination" aria-label="Explore Earth and Moon" title="Go directly to Earth">
         <canvas id="earth-preview" aria-hidden="true" width="192" height="152"></canvas>
-        <span>Earth &amp; Moon</span>
+        <span>Earth &amp; Moon</span><em>Earth</em>
       </button>
       <button id="earth-flight" class="play-route" aria-label="Play Earth flight" aria-describedby="earth-length" title="Fly through the Solar System to Earth">
         <i data-icon="play"></i><span>Play flight</span><small id="earth-length"></small>
@@ -83,6 +84,15 @@
       </button>
       <button id="jupiter-flight" class="play-route" aria-label="Play Jupiter flight" aria-describedby="jupiter-length" title="Fly through Jupiter’s moons to Europa">
         <i data-icon="play"></i><span>Play flight</span><small id="jupiter-length"></small>
+      </button>
+    </div>
+    <div class="flight-card" id="sunrise-card">
+      <button id="sunrise-open" class="destination" aria-label="Watch sunrise inside the ISS Cupola" title="Go directly to the Cupola">
+        <canvas id="sunrise-preview" aria-hidden="true" width="192" height="152"></canvas>
+        <span><b>ISS </b>Sunrise</span>
+      </button>
+      <button id="sunrise-flight" class="play-route" aria-label="Play ISS sunrise flight" aria-describedby="sunrise-length" title="Fly to the ISS and watch the Sun rise over Earth">
+        <i data-icon="play"></i><span>Play flight</span><small id="sunrise-length"></small>
       </button>
     </div>
   </div>
@@ -191,6 +201,7 @@
       </div>
     </div>
     <div id="orbit-note" hidden></div>
+    <button id="orbit-cupola" hidden aria-label="Watch sunrise from the ISS Cupola" title="Watch sunrise from inside the ISS"><i data-icon="eye"></i> Cupola <span>· Watch sunrise</span></button>
     <button id="orbit-dawn" hidden aria-label="Jump to orbital sunrise" title="Pause at the next modeled sunrise in the replay">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M2 9l2 2m18-2-2 2M7 21h10"/></svg>
       <span>Sunrise</span>
@@ -240,14 +251,34 @@
     <div id="metric"></div>
   </div>
   <div class="tour-wrap">
+    <div id="pilot" class="glass" role="group" aria-label="Flight controls" hidden>
+      <div class="pilot-line">
+        <button id="pilot-guide" aria-pressed="true">Guided</button>
+        <button id="pilot-free" aria-pressed="false">Free flight</button>
+        <button id="pilot-close" aria-label="Close flight controls"><i data-icon="close"></i></button>
+      </div>
+      <p id="pilot-hint"></p>
+      <div class="pilot-line" role="group" aria-label="Flight speed">
+        <button id="rate-half" aria-pressed="false">0.5×</button>
+        <button id="rate-1" aria-pressed="true">1×</button>
+        <button id="rate-2" aria-pressed="false">2×</button>
+        <button id="rate-4" aria-pressed="false">4×</button>
+      </div>
+    </div>
     <div id="flight" class="glass" role="group" aria-label="Continuous flight">
+      <div id="course" hidden>
+        <span id="course-title"></span><span id="course-bar"></span>
+        <button id="pilot-lock" hidden aria-keyshortcuts="Enter"><span></span><kbd aria-hidden="true">↵</kbd></button>
+      </div>
       <button id="inward" title="Fly toward the Sun · Hold W" aria-pressed="false"><i data-icon="inward"></i><span>Fly in</span></button>
       <button id="outward" title="Fly toward the horizon · Hold S" aria-pressed="false"><i data-icon="outward"></i><span>Fly out</span></button>
+      <button id="pilot-toggle" aria-expanded="false" aria-controls="pilot" aria-label="Flight controls" title="Flight controls · G"><b>Flight</b><span>1×</span></button>
     </div>
     <button id="m31-next" class="glass">Enter star field</button>
     <button id="back" class="glass" hidden>Back to overview</button>
     <button id="tour" class="glass" aria-pressed="false"><i data-icon="play"></i><span>Start tour</span></button>
   </div>
+  <div id="reticle" hidden aria-hidden="true"><i></i></div>
   <div id="guide"><span><i data-icon="drag"></i>Drag to rotate</span><span><i data-icon="wheel"></i>Scroll or hold W / S to fly</span></div>
   <nav aria-label="Cosmic scales">
     <div id="ruler">
@@ -290,23 +321,73 @@
   <button id="reveal" class="glass" hidden aria-label="Show interface" title="Show interface (I)"><i data-icon="eye"></i></button>
   <div id="status" role="status" hidden></div>
   <div id="survey-state" role="status" hidden>Loading survey data…</div>
+  <section id="iss-inbound" class="glass" hidden aria-label="Flight to the ISS">
+    <button id="transfer-pause" title="Play or pause · Space" aria-label="Pause flight to ISS"></button>
+    <div><b>ISS Sunrise</b><span id="transfer-place"></span></div>
+    <button id="transfer-skip">Skip to ISS<i data-icon="step"></i></button>
+    <button id="transfer-exit" aria-label="Exit flight to ISS" title="Take control here · Esc"><i data-icon="close"></i></button>
+  </section>
+  <section id="cupola" hidden aria-label="ISS Cupola sunrise replay">
+    <div class="c-top">
+      <button id="cupola-exit" title="Return to the ISS exterior · Esc" aria-label="Return to ISS exterior"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h17"/></svg> ISS</button>
+      <span class="c-name">Cupola</span>
+      <div class="c-spacing"></div>
+      <button id="cupola-info" title="About this simulation" aria-label="About this simulation" aria-controls="cupola-notes" aria-expanded="false"><i data-icon="info"></i></button>
+      <button id="cupola-clean" title="Hide controls · I" aria-label="Hide window controls. Tap the scene to restore."><i data-icon="eye"></i></button>
+      <button id="cupola-full" title="Full screen · F" aria-label="Full screen"><i data-icon="full"></i></button>
+    </div>
+    <section id="cupola-notes" class="panel" hidden>
+      <h2>Through the Cupola</h2>
+      <p>Drag to look through the six side windows. Choose <b>Earth</b> to look straight down. Pinch or scroll to zoom. Tap the glass to hide or show the controls.</p>
+      <p><b>Orbit estimate</b> · The replay uses CelesTrak elements and SGP4. Sunrise marks the Sun’s center crossing the limb of a spherical Earth. Atmospheric refraction and the precise station attitude are unknown here.</p>
+      <p><b>Simulated view</b> · The cabin faces the predicted sunrise. NASA’s 2004 surface and 2016 night lights sit below a fixed 2024 cloud forecast. The lighting, stars and window geometry are illustrative.</p>
+      <a href="https://www.nasa.gov/international-space-station/cupola/">NASA Cupola</a> · <a href="https://science.nasa.gov/earth/earth-observatory/sunrise-from-the-station-152259/">Sunrise from orbit</a>
+    </section>
+    <div class="c-bottom">
+      <div class="c-line">
+        <div class="c-caption"><div class="c-tag">ISS <b>·</b> Simulated view</div><h1 id="cupola-title">Orbital sunrise</h1>
+          <div class="c-read"><span id="cupola-date"></span><time id="cupola-clock"></time><span id="cupola-height"></span></div>
+        </div>
+        <button id="cupola-board" aria-label="Skip approach and enter the Cupola" hidden>Enter Cupola<i data-icon="step"></i></button>
+        <div class="c-side" id="cupola-angles">
+          <div class="c-angles" role="group" aria-label="Point the camera">
+            <button id="cupola-aim" title="Look toward sunrise · R" aria-label="Look toward sunrise"><i data-icon="locate"></i><span>Horizon</span></button>
+            <button id="cupola-down" title="Look through the central window" aria-label="Look down at Earth"><i data-icon="orbit"></i><span>Earth</span></button>
+          </div>
+          <small>Drag to look around</small>
+        </div>
+      </div>
+      <div class="c-rail">
+        <button id="cupola-play" title="Play or pause · Space" aria-label="Play sunrise"></button>
+        <button id="cupola-rate" title="Change playback speed">3×</button>
+        <div class="c-scrubber"><input id="cupola-time" type="range" min="0" max="90000" step="10" value="0" aria-label="Time in sunrise replay">
+          <button id="cupola-sun" aria-label="Jump to the sunrise moment" title="Sun at the horizon"><i data-icon="dawn"></i><span></span></button>
+        </div>
+        <button id="cupola-next" title="Watch the next sunrise" aria-label="Watch the next sunrise"><span>Next pass</span><i data-icon="step"></i></button>
+      </div>
+    </div>
+  </section>
 </main>
 <dialog id="manual" class="panel">
   <div class="modal-head"><h2>Explore the Universe Atlas</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
   <article id="controlsPane">
     <p>The atlas opens in orbit around the Milky Way. Press Space or tap Auto-rotate to pause. Choose COSMOS to fly home. Press 7 or choose Observable Universe to see the horizon. Shared views open at rest.</p>
-    <p>On each flight card, choose the image to travel directly or the play button for a guided route. Follow a star in <b>Andromeda</b>, approach Apollo 11 from <b>Earth</b> or cross the clouds of <b>Jupiter</b> on the way to Europa.</p>
-    <p>Pause with Space, drag the timeline or step between chapters. Drag the sky, scroll or press Esc to take control where you are. With reduced motion, use Next chapter to advance at your own pace.</p>
+    <p>On a flight card, choose the image to travel directly or the play button for a guided route. Try <b>ISS Sunrise</b> to fly to Earth and enter the Cupola. The small Sun on the timeline marks the horizon crossing.</p>
+    <p>The <b>Andromeda</b>, <b>Earth</b> and <b>Jupiter</b> flights have chapters. Pause with Space, drag the timeline or step between chapters. Drag the sky, scroll or press Esc to take control where you are.</p>
     <p>Choose <b>Explore Andromeda</b>, then <b>Fly in</b> to travel through a Hubble field to a simulated planetary system. Pick a different source to redirect the flight. Use the thumbnails to visit the star and its fictional planets. Fly out to return to the Local Group.</p>
     <p>Search for <b>LMC</b> or <b>SMC</b> and choose <b>Fly closer</b> to compare two populations of variable stars observed by OGLE. Select the star count for the data notes.</p>
-    <p>Click Fly in to head toward the Sun or Fly out to head toward the cosmic horizon. Click again to pause anywhere. The seven bookmarks are optional. Select an object to see details or fly closer.</p>
+    <h3>Set a course</h3>
+    <p>Select a star in <b>Nearby Stars</b> or a survey galaxy in <b>Cosmic Web</b>. Choose <b>Fly closer</b> to travel there. Try searching for <b>Wolf 359</b> or <b>NGC 2500</b>. From the Galactic Center or M87 you can continue to the central black hole.</p>
+    <p>With no target, <b>Fly in</b> follows the route to the Sun. Choose <b>Fly out</b> to retrace the route or head toward the horizon. Click again to pause.</p>
+    <p>Press G or select the flight speed to open <b>Flight controls</b>. In <b>Free flight</b>, drag to turn and choose <b>Forward</b> or <b>Back</b> to move. Press Space to stop. With labels on, point the crosshair at a target and select its name or press Enter to inspect it. Selecting a destination returns you to guided travel.</p>
     <h3>Explore a destination</h3>
     <p>In the <b>Solar System</b>, select <b>ISS</b> beside Earth to fly to the International Space Station. <b>Explore</b> and the wide-screen shortcuts include the Sun, the eight planets, the Moon, ISS and Tiangong.</p>
     <p>On <b>Earth</b>, choose <b>Surface</b> or <b>Night lights</b> to see each satellite map. <b>Globe</b> adds a model sky. Play a full day or drag the clock to move the sunset. Choose <b>Day ⇄</b> to follow the Moon around Earth.</p>
     <p>On the globe, select the <b>ISS</b> marker to follow the station at the same replay time. Choose <b>Satellites</b> to watch four spacecraft orbit together. Select a point or name to fly alongside it, then drag to inspect it. Change the speed, scrub the UTC clock or choose <b>Sunrise</b> to see the Sun emerge. <b>All orbits</b> keeps the same time.</p>
     <p>Open <b>Map</b> to follow the ground track of the last revolution. Select a colored dot to reach a spacecraft even when it is on the far side of Earth. Turn off <b>Reference lines</b> to see only the current points.</p>
     <p><b>Now</b> uses recent CelesTrak elements to estimate current positions at 1×. It may contact CelesTrak for an update. <b>Replay</b> returns to your previous point on the UTC slider.</p>
+    <p>In an <b>ISS</b> replay, choose <b>Cupola · Watch sunrise</b> or search for <b>ISS sunrise</b>. Drag to look around, choose <b>Earth</b> to look down or press R to face the horizon. Tap the glass to hide the controls. The sunrise marker pauses at the geometric crossing. Select <b>ISS</b> or press Esc to return to the exterior at the same time.</p>
     <p>On <b>Mars</b>, tap a point or drag the globe under the crosshair to read the terrain height. Compare <b>Viking</b> and <b>Elevation</b> at the same spot. In <b>Relief</b>, play one Martian day to see the shadows move.</p>
     <p>On <b>Jupiter</b>, choose <b>Red Spot</b> and <b>Compare</b>. Drag the line to see the storm in enhanced color and at 889 nm. Tap a cloud or drag the globe to read all four Hubble filters under the <b>Probe</b>.</p>
     <p>Choose <b>Moons</b> to follow Jupiter’s four Galilean moons. Pick a moon and choose <b>Locate</b> to center a named feature. On Europa, Ganymede and Callisto, select <b>Close-up</b> to inspect the original map grid. The scale bar shows surface distance near the center.</p>
@@ -321,10 +402,11 @@
       <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
       <dt>Rotate</dt><dd>Drag / arrow keys</dd>
       <dt>Continuous flight</dt><dd>Hold W to fly in or S to fly out. Scroll, pinch or hold + / − for the same route.</dd>
-      <dt>Free flight</dt><dd>Shift + W / S follows the exact line of sight. A / D moves left or right. Q / E moves up or down.</dd>
+      <dt>Flight controls</dt><dd>G to choose a mode · [ and ] for 0.5× to 4×</dd>
+      <dt>Free flight</dt><dd>W / S follows your line of sight. A / D moves left or right. Q / E moves up or down. In guided mode, hold Shift + W / S to fly straight.</dd>
       <dt>Pan</dt><dd>Right-drag / Shift + drag</dd>
       <dt>Search and scale</dt><dd>/ to search · 1–7 to visit bookmarks</dd>
-      <dt>Rotation and reset</dt><dd>Space to rotate · R to reset</dd>
+      <dt>Pause and reset</dt><dd>Space to pause motion or start rotation at rest · R to reset</dd>
     </dl>
     <p>The URL saves your view. Copy it to reopen the same view on any device that can access the atlas.</p>
   </article>
@@ -407,6 +489,8 @@
     <h3>Observable extent</h3>
     <p>In a spatially flat model, the particle horizon has a present-day comoving radius of about 46.1 billion light-years. The surface of last scattering lies about 45.2 billion light-years away in the same coordinates. The universe is about 13.8 billion years old. These distances are so large because space expanded as the light traveled to us. The horizon marks a limit on what we can observe. The universe may extend beyond it. <a href="https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15">MIT distance calculations</a> · <a href="https://www.nasa.gov/science-research/astrophysics/how-big-is-space-we-asked-a-nasa-expert-episode-61/">NASA on cosmic scales</a></p>
     <h3>Catalogs and distance estimates</h3>
+    <p><b class="ev-obs">Catalog data</b> · The nearby field includes 14,184 stars within 320 light-years. Search includes all 24,577 rows. A neutral tint fills 935 missing B−V values. The details panel flags these gaps.</p>
+    <p><b class="ev-sim">Illustrated</b> · The close views simulate stellar surfaces. Galaxy shapes use the catalog class and projected axis ratio where available. Their orientation, color and internal detail are illustrative. The transition to a black hole enlarges the central region for visibility.</p>
     <p><a href="https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT">David Nash / Astronexus · HYG v4.0</a> provides the 24,577 nearby and bright stars in this atlas. The filtered catalog, with converted units and rounded values, retains the <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> license. The map filters stars by distance and uses the B−V color index to estimate their colors.</p>
     <p><a href="https://heasarc.gsfc.nasa.gov/W3Browse/all/twomassrsc.html">2MRS · Huchra et al. (2012)</a>, via HEASARC at NASA’s Goddard Space Flight Center, provides 43,390 galaxies. The atlas estimates their distances from redshifts using H₀ = 70 km/s/Mpc. Individual galaxy motions can skew nearby estimates. The Milky Way obscures parts of the survey near the Galactic plane. The sample thins with distance as fainter galaxies fall below the survey’s detection limit.</p>
     <p>2MASS was a joint project of the University of Massachusetts and IPAC at Caltech, funded by NASA and the U.S. National Science Foundation. Featured objects use approximate right ascensions, declinations and published distances that may differ slightly from catalog values.</p>
@@ -416,6 +500,22 @@
 </dialog>
 <img hidden alt="" id="blue-marble" data-map="catalog/earth/blue-marble-85a248856160.jpg">
 <img hidden alt="" id="black-marble" data-map="catalog/earth/black-marble-5dead02d6f43.jpg">
+<img hidden alt="" id="dawn-0" data-map="catalog/earth/dawn-0-6a6a17e4a724.png" data-west="-114">
+<img hidden alt="" id="dawn-1" data-map="catalog/earth/dawn-1-bd4d17244b3c.png" data-west="-137">
+<img hidden alt="" id="dawn-2" data-map="catalog/earth/dawn-2-4961056b5281.png" data-west="-161">
+<img hidden alt="" id="dawn-3" data-map="catalog/earth/dawn-3-020cb4053928.png" data-west="-184">
+<img hidden alt="" id="dawn-4" data-map="catalog/earth/dawn-4-5f402a2ff420.png" data-west="153">
+<img hidden alt="" id="dawn-5" data-map="catalog/earth/dawn-5-ab9ab242ef52.png" data-west="129">
+<img hidden alt="" id="dawn-6" data-map="catalog/earth/dawn-6-fa3a2c9428e1.png" data-west="106">
+<img hidden alt="" id="dawn-7" data-map="catalog/earth/dawn-7-d8be3af9393a.png" data-west="83">
+<img hidden alt="" id="dawn-8" data-map="catalog/earth/dawn-8-d6c6e07d49f9.png" data-west="60">
+<img hidden alt="" id="dawn-9" data-map="catalog/earth/dawn-9-a312095f87ef.png" data-west="36">
+<img hidden alt="" id="dawn-10" data-map="catalog/earth/dawn-10-bc7fd0e689b2.png" data-west="13">
+<img hidden alt="" id="dawn-11" data-map="catalog/earth/dawn-11-dd8d7e5a9f52.png" data-west="-10">
+<img hidden alt="" id="dawn-12" data-map="catalog/earth/dawn-12-2cab885f57e0.png" data-west="-34">
+<img hidden alt="" id="dawn-13" data-map="catalog/earth/dawn-13-f723487bb618.png" data-west="-57">
+<img hidden alt="" id="dawn-14" data-map="catalog/earth/dawn-14-9f88fd694a91.png" data-west="-80">
+<img hidden alt="" id="dawn-15" data-map="catalog/earth/dawn-15-05b803402b2e.png" data-west="-103">
 <img hidden alt="" id="gfs" data-map="catalog/earth/gfs-8cf3423c5cfb.png">
 <img hidden alt="" id="mdis" data-map="catalog/mercury/mdis-8ed8014bfc26.jpg">
 <img hidden alt="" id="viking" data-map="catalog/mars/viking-33f5c66b0faa.jpg">
@@ -442,19 +542,19 @@
 <script src="web-field.js?v=c32eb88e9f9f"></script>
 <script src="interstellar.js?v=ad1a26274c91"></script>
 <script src="disks.js?v=e0246c30c0f1"></script>
-<script src="nebulae.js?v=554acb02c411"></script>
-<script src="clouds.js?v=74a8286123c0"></script>
+<script src="nebulae.js?v=46ff7d2ad525"></script>
+<script src="clouds.js?v=60f5596df20b"></script>
 <script src="planets.js?v=0c3a55c8c72d"></script>
-<script src="atlas.js?v=376257785dd8"></script>
-<script src="navigation.js?v=e32e2b8a1cb0"></script>
-<script src="scene.js?v=e8ab65f82af8"></script>
+<script src="atlas.js?v=522726b8c1ba"></script>
+<script src="navigation.js?v=a49f15817fe3"></script>
+<script src="scene.js?v=5d42ae723d06"></script>
 <script src="exoworlds.js?v=351fadc5a1f5"></script>
-<script src="m31.js?v=7e25af349a19"></script>
+<script src="m31.js?v=1536f6a11323"></script>
 <script src="group.js?v=ad67f69f0b9d"></script>
 <script src="m31-view.js?v=8ea0db15b85a"></script>
 <script src="m31-ui.js?v=7a9fc39fee05"></script>
-<script src="journey.js?v=fc9da3271f10"></script>
-<script src="globe.js?v=ee8c9b00eb8c"></script>
+<script src="journey.js?v=480c906053df"></script>
+<script src="globe.js?v=95ecd39d53be"></script>
 <script src="sun.js?v=54cb8db10f49"></script>
 <script src="mercury.js?v=79f73d154112"></script>
 <script src="moon.js?v=4ed7b993a62f"></script>
@@ -475,27 +575,33 @@
 <script src="catalog/orbits/elements.js?v=f8a40c21e155"></script>
 <script src="orbits.js?v=b97f377285a7"></script>
 <script src="orbit-now.js?v=2ab3adaf42c2"></script>
-<script src="orbit-scene.js?v=e5ee95235a2d"></script>
+<script src="orbit-scene.js?v=d522b006d74a"></script>
+<script src="cupola.js?v=df4ad8a09989"></script>
+<script src="cupola-sky.js?v=4560c211398a"></script>
+<script src="cupola-gl.js?v=167200923679"></script>
+<script src="cupola-frame.js?v=f9cd32a5a4ce"></script>
 <script src="orbit-map.js?v=5f8af8b29dc2"></script>
-<script src="spacecraft.js?v=608c93cf10cf"></script>
-<script src="craft-renderer.js?v=ebe6f8869f8a"></script>
+<script src="spacecraft.js?v=f6cdd8835a3c"></script>
+<script src="craft-renderer.js?v=2c9daa7f3f97"></script>
 <script src="multiples.js?v=9bd51dda36a5"></script>
 <script src="proxima.js?v=572c6f1f39f0"></script>
 <script src="ellis.js?v=9a75b65a516e"></script>
 <script src="lensing.js?v=b51c1b3d09f5"></script>
-<script src="gravity.js?v=58ff1f2296b1"></script>
+<script src="gravity.js?v=5cbca9822b89"></script>
 <script src="solar.js?v=649f766315fd"></script>
 <script src="jovian-visit.js?v=31ea6feaa6dd"></script>
-<script src="visits.js?v=d45d56180924"></script>
-<script src="earth-flight.js?v=c91a0ee7b48c"></script>
+<script src="visits.js?v=002cae579951"></script>
+<script src="earth-flight.js?v=51e2a2a7f9b4"></script>
 <script src="jupiter-flight.js?v=bdbd6b5d2eb7"></script>
-<script src="controls.js?v=7eb5cbda8f7d"></script>
+<script src="survey-targets.js?v=362c86cdc97e"></script>
+<script src="pilot.js?v=1f8726041c5d"></script>
+<script src="controls.js?v=ecb5f1f4c2fe"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>
 <script data-survey="catalog/m31-surface/m31-dust.js?v=f2b31a7c2a26"></script>
-<script data-survey="catalog/stars/star-data.js?v=4e27dfae15ec"></script>
-<script data-survey="catalog/galaxy-data.js?v=92389495e713"></script>
+<script data-survey="catalog/stars/star-data.js?v=4cd4b9e97dcd"></script>
+<script data-survey="catalog/galaxy-data.js?v=104647c71f49"></script>
 <script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
 <script data-terrain="catalog/saturn/profile.js?v=ee45fd3b9321"></script>
 <script data-terrain="catalog/moon/apollo-11.js?v=5839711330c3"></script>

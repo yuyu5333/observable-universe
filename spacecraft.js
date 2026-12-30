@@ -4,6 +4,7 @@
 function craftMesh(o){
   if(o.mesh)return o.mesh;
   const X=[1,0,0],Y=[0,1,0],Z=[0,0,1],axes=[X,Y,Z],vtx=[];
+  let cupola;
   // RGB and surface finish. Panels use local coordinates for the cell grid.
   const shell=[229,232,240,1],al=[171,186,201,1],joint=[97,111,131,1],
     dark=[29,36,49,0],rim=[225,204,159,1],gold=[230,159,64,2],ink=[8,16,27,0],
@@ -80,6 +81,143 @@ function craftMesh(o){
       tube(add(p,axis,-1.4*r),add(p,axis,1.4*r),r*1.65,joint,r*1.65,8);
     }
   }
+  // Nominal metres. The local -Z face of Tranquility points toward Earth.
+  // Window frames, seals and shutters move in the same mesh as the station.
+  // The shutter angles are fixed for a clear approach to all seven panes.
+  function observationDome(port){
+    const trim=[156,164,174,1],seal=[22,26,33,0],blanket=[180,183,189,2];
+    const guard=[104,113,123,7],handle=[248,181,59,1],lug=[70,78,88,1];
+    const zAt=d=>add(port,Z,-d);
+    const band=(a,b,r,m,end=r,n=48)=>tube(zAt(a),zAt(b),r,m,end,n);
+    band(-.85,0,1.42,blanket,1.46,24);
+    band(-.135,-.021,1.462,lug,1.475,36);
+    band(-.039,.025,1.48,al,1.46,36);
+    band(.023,.06,1.46,seal,1.42,36);
+    band(.048,.90,1.42,trim,.70,6);
+    band(.898,.922,.698,joint,.676,6);
+    const slopeRun=.72*cos(PI/6);
+    for(let k=0;k<6;k++){
+      const a=(k+.5)*PI/3,t=[-sin(a),cos(a),0],r=[cos(a),sin(a),0];
+      const slope=norm(add(mul(r,-slopeRun),Z,-.852)),n=cross(slope,t);
+      const center=add(zAt(.474),r,1.06*cos(PI/6));
+      const at=(x,y,z)=>add(add(add(center,t,x),slope,y),n,z);
+      // Nested chamfered trapezoids. The narrow end meets the nadir bezel.
+      const cut=(x,y,z)=>at(x*(1-.34*y),y,z);
+      function outline(w,h,z){
+        const c=.065;
+        return [[-w+c,-h],[w-c,-h],[w,-h+c],[w,h-c],[w-c,h],[-w+c,h],[-w,h-c],[-w,-h+c]]
+          .map(([x,y])=>cut(x,y,z));
+      }
+      let edge=outline(.421,.447,.001);
+      function bevel(w,h,z,m){
+        const next=outline(w,h,z);
+        for(let j=0;j<8;j++){
+          const i=(j+1)%8,A=edge[j],B=edge[i],C=next[i],D=next[j];
+          const normal=norm(cross(add(B,A,-1),add(D,A,-1)));
+          for(const p of [A,B,C,A,C,D])vertex(p,normal,dot(p,t),dot(p,slope),m);
+        }
+        edge=next;
+      }
+      bevel(.408,.435,.026,lug);
+      bevel(.385,.402,.039,al);
+      bevel(.36,.383,.039,trim);
+      bevel(.343,.364,.03,seal);
+      bevel(.324,.34,.029,dark);
+      for(let j=0;j<8;j++){
+        for(const p of [at(0,0,.029),edge[j],edge[(j+1)%8]])vertex(p,n,dot(p,t),dot(p,slope),glass);
+      }
+      for(const s of [-1,1]){
+        for(let j=-2;j<=2;j++){
+          const p=cut(.376*s,j*.143,.0395);
+          tube(p,add(p,n,.009),.013,j===0?rim:lug,.011,6,true);
+          face(add(p,n,.01),mul(t,.015),mul(slope,.014),al,n);
+        }
+        // Side shutter hinge and two straps run back to the shoulder.
+        box(at(s*.29,-.475,.05),[.115,.105,.12],lug,[t,slope,n]);
+        tube(at(s*.254,-.506,.111),at(s*.365,-.506,.111),.039,al,.039,8);
+      }
+      const pivot=at(0,-.506,.111),out=norm(add(mul(r,.94),Z,.34));
+      const inner=cross(t,out),frame=[t,out,inner];
+      const wing=(x,y,z)=>add(add(add(pivot,t,x),out,y),inner,z);
+      // Recess the gridded face behind a narrow raised edge.
+      box(wing(0,.462,0),[.974,.885,.056],joint,frame);
+      box(wing(0,.462,.026),[.918,.835,.026],guard,frame);
+      for(const s of [-1,1]){
+        box(wing(s*.465,.462,.042),[.028,.875,.029],trim,frame);
+        box(wing(0,.462+s*.423,.042),[.944,.026,.027],trim,frame);
+        box(wing(s*.335,.083,.055),[.064,.18,.044],rim,frame);
+      }
+      // Short EVA rails along the outer cylindrical adapter.
+      const post=(x,d)=>add(add(zAt(-.24),t,x),r,d);
+      for(const s of [-1,1]){
+        strut(post(s*.425,1.36),post(s*.425,1.565),.035,joint);
+        strut(post(s*.425,1.565),post(s*.355,1.628),.024,handle);
+      }
+      strut(post(-.355,1.628),post(.355,1.628),.024,handle);
+    }
+    // Concentric retaining rings and rubber seal around the 80 cm aperture.
+    band(.921,.941,.576,seal,.56);
+    band(.94,.96,.55,al,.526);
+    band(.958,.964,.507,lug);
+    band(.963,.973,.485,trim);
+    band(.972,.981,.45,dark,.44);
+    band(.98,.986,.423,seal);
+    const optic=zAt(.992);
+    tube(zAt(.985),optic,.4,glass,.4,64);
+    tube(zAt(.986),zAt(.999),.416,al,.409,64,true);
+    for(let k=0;k<30;k++){
+      const a=k*PI/15,bolt=add(zAt(.96),[cos(a),sin(a),0],.488);
+      tube(bolt,add(bolt,Z,-.02),.017,seal,.016,6);
+      tube(add(bolt,Z,-.02),add(bolt,Z,-.027),.011,k%5?al:rim,.011,6);
+    }
+    // Open round cover. Its hinge spans the gap between two side lights.
+    const along=norm([-1,0,-.91]),inward=cross(along,Y);
+    const hinge=add(zAt(1.032),X,-.625);
+    const lid=(x,y,z)=>add(add(add(hinge,Y,x),along,y),inward,z);
+    for(const s of [-1,1]){
+      const l=add(zAt(.922),[-.595,.098*s,0]);
+      box(l,[.131,.074,.182],trim);
+      strut(l,add(hinge,Y,.098*s),.043,lug);
+      box(lid(.098*s,.094,0),[.067,.19,.068],rim,[Y,along,inward]);
+    }
+    tube(lid(-.155,0,0),lid(.155,0,0),.042,joint,.042,12);
+    const disk=(a,b,r,m)=>tube(lid(0,.567,a),lid(0,.567,b),r,m,r,44);
+    disk(-.043,.035,.505,lug);
+    disk(.034,.045,.478,trim);
+    disk(.044,.05,.443,dark);
+    for(let k=-4;k<=4;k++){
+      const u=k*.094,h=sqrt(.451**2-u*u);
+      strut(lid(u,.567-h,.058),lid(u,.567+h,.058),.008,trim);
+      strut(lid(-h,.567+u,.058),lid(h,.567+u,.058),.008,trim);
+    }
+    return optic;
+  }
+  function tranquility(){
+    const a=[-8.2,-5,-3],b=[-2.9,-5,-3];
+    module(a,b,2.02);
+    for(const t of [.149,.641,.683]){
+      collar(a,b,2.058,joint,t,.014);
+      collar(a,b,2.072,al,t+.01,.007);
+    }
+    // Panel seams, cable ties and offset handrails on the visible hull.
+    for(const angle of [-.78,-.43,0,.43,.78]){
+      const radial=[0,sin(angle),-cos(angle)],y=cross(radial,X);
+      const hull=(x,r)=>[x,-5+radial[1]*r,-3+radial[2]*r];
+      box(hull(-5.55,2.019),[4.71,.03,.026],joint,[X,y,radial]);
+      if(!angle)continue;
+      for(const x of [-4.61,-3.78]){
+        box(hull(x,2.049),[.16,.137,.092],joint,[X,y,radial]);
+        strut(hull(x,2.06),hull(x,2.19),.029,al);
+      }
+      strut(hull(-4.61,2.19),hull(-3.78,2.19),.025,gold);
+      for(let k=0;k<3;k++){
+        const p=hull(-3.57-k*.18,2.025);
+        box(add(p,y,.178),[.118,.218,.046],k===1?joint:foil,[X,y,radial]);
+      }
+    }
+    const port=[-6.4,-5,-5.31];
+    return observationDome(port);
+  }
   if(o.id==='iss'){
     // Integrated truss, eight twin blankets, rollout panels and radiator banks.
     box([0,0,0],[94,1.85,1.72],al);
@@ -139,22 +277,7 @@ function craftMesh(o){
     module([0,-13,-3],[0,-8,-3],1.98,al);
     module([0,-24.7,-3],[0,-15,-3],2.08,foil);
     module([0,-34,-3],[0,-26.5,-3],1.87);
-    module([-8.2,-5,-3],[-2.9,-5,-3],2.02);
-    module([2.7,-7,-3],[10,-7,-3],1.82,al);
-    // Cupola on the Earth-facing side of Tranquility. Set six windows
-    // into the inclined facets, surrounding the round nadir window.
-    const port=[-6.4,-5,-5.31];
-    tube([-6.4,-5,-4.46],port,1.42,foil,1.47,18);
-    tube(port,add(port,Z,-.81),1.42,shell,.72,6);
-    for(let k=0;k<6;k++){
-      const a=(k+.5)*PI/3,tangent=[-sin(a),cos(a),0],radial=[cos(a),sin(a),0];
-      const slope=norm(add(mul(radial,-.61),Z,-.81));
-      const n=cross(slope,tangent),center=add(add(port,radial,.935),Z,-.4);
-      face(add(center,n,.016),mul(tangent,.82),mul(slope,.81),joint,n);
-      face(add(center,n,.026),mul(tangent,.66),mul(slope,.64),glass,n);
-    }
-    tube(add(port,Z,-.81),add(port,Z,-.9),.55,joint,.55,18);
-    tube(add(port,Z,-.9),add(port,Z,-.93),.46,glass,.46,18);
+    cupola=tranquility();
     module([0,-19,-.3],[0,-19,2.8],1.12);
     module([0,15.4,0],[0,15.4,2.8],1.28);
     tube([0,-19,-1.36],[0,-19,-.19],1.16,al);
@@ -349,7 +472,8 @@ function craftMesh(o){
   // Center the deployed span at first. At higher magnification aim for
   // the payload, especially on the asymmetric Landsat spacecraft.
   const target={iss:[0,0,-2.7],tiangong:[0,-2,0],hubble:[0,1.25,0],'landsat-9':[0,.08,1.24]}[o.id];
-  return o.mesh={vertices:new Float32Array(vtx),pivot:mul(add(target,offset,-1),1/extent)};
+  const local=p=>mul(add(p,offset,-1),1/extent);
+  return o.mesh={vertices:new Float32Array(vtx),pivot:local(target),cupola:cupola&&local(cupola),metersPerUnit:extent};
 }
 function craftBasis(o,yaw,pitch){
   const [h,v,r]=({iss:[-.39,.54,.52],tiangong:[.18,.64,-.48],hubble:[.52,.66,-.78],'landsat-9':[-.5,.46,.49]})[o.id];
