@@ -1,0 +1,99 @@
+test.mjs
+  s_47f679b77beba2::t_3afd09e67bf319 10-14,3528-3585
+moon.js
+  s_47f679b77beba2::t_3afd09e67bf319 89-99,103-124,126,129-137,139-150,153,210-212,218,258-263
+catalog/moon/README.md
+  s_47f679b77beba2::t_3afd09e67bf319 29-32
+catalog/moon/build-overview.mjs
+  s_47f679b77beba2::t_3afd09e67bf319 1-29
+earth-flight.js
+  s_47f679b77beba2::t_3afd09e67bf319 71-73,75,77
+visits.js
+  s_47f679b77beba2::t_3afd09e67bf319 386
+  s_383f8fc5e0ba2a::t_cc367e812cd3dd 145,387-389
+index.html
+  s_47f679b77beba2::t_3afd09e67bf319 437-438
+  s_47f679b77beba2::t_346eb7d095ffd7 460,489-490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7161c7cfeefd6204c604a169224fb4f7c38ae701",
+  "prompts": {},
+  "sessions": {
+    "s_383f8fc5e0ba2a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277c2-80ae-79b0-85d5-8a87195a994f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    },
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0b20d2030bda94": 45,
+    "t_0faa8c07e4a370": 44,
+    "t_1a05f1e019fb6a": 44,
+    "t_1fdbc49213c1c1": 45,
+    "t_3281a594173218": 44,
+    "t_341d72e3a43b4b": 44,
+    "t_36908991b57bd2": 45,
+    "t_385af8ba9dd73f": 45,
+    "t_3a3dfa124d34fe": 44,
+    "t_3afd09e67bf319": 45,
+    "t_408dafac5cd405": 44,
+    "t_418bcb758f2a23": 44,
+    "t_504eb629ba1c87": 45,
+    "t_5dce1e26f8d989": 45,
+    "t_5e29de20357f41": 45,
+    "t_5ed536ad5822b0": 44,
+    "t_798576fab7ea59": 44,
+    "t_7aeef7896cc92b": 44,
+    "t_83b5889e9efdd1": 44,
+    "t_83cf4c775d1061": 44,
+    "t_8462457d7198b2": 45,
+    "t_85c0f4b29bb1b3": 44,
+    "t_8d3e87c4503cca": 44,
+    "t_90483b524fc41a": 45,
+    "t_92409f13ccbe31": 44,
+    "t_945357041ecc50": 45,
+    "t_956021a6353cca": 45,
+    "t_98dce84d60e39f": 45,
+    "t_998b727f3db40b": 44,
+    "t_9a7d015534ebd6": 44,
+    "t_9b27b1cd636dfe": 45,
+    "t_9eed15c12bb1cf": 44,
+    "t_a08915ab03984d": 44,
+    "t_a3421486100996": 44,
+    "t_a97fcc701ee356": 44,
+    "t_abda05f1118ffe": 45,
+    "t_ad9745266cac01": 44,
+    "t_b5aa8bc78b724b": 44,
+    "t_bc81a3373221b1": 45,
+    "t_c0bd1ce8c0965e": 45,
+    "t_c13be92270ad68": 44,
+    "t_c18a525088688a": 44,
+    "t_cde9a4a13798de": 44,
+    "t_d847ed219ecc0f": 44,
+    "t_d8d6491fb41ae9": 44,
+    "t_db08129d93ceb5": 44,
+    "t_dbe28560720564": 44,
+    "t_dd581856cb2b62": 45,
+    "t_e112c87fa909df": 44,
+    "t_e70718c75667f3": 44,
+    "t_ea96f4df952059": 44,
+    "t_f4f5b1b14e2b24": 44,
+    "t_f9177e9e8392d9": 44,
+    "t_fa2d29ce781d71": 44,
+    "t_fa996482e12a66": 44,
+    "t_fee48adec9c5db": 44
+  }
+}
