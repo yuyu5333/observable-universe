@@ -519,9 +519,35 @@ function checkAtlas() {
     assert(jupiterRay(equator,.95,0));
     close(jupiterRay(equator,.5,0).west,330,'west longitude decreases to the right');
     close(jupiterRay(equator,-.5,0).west,30,'positive west toward the left');
-    assert(jupiterRay(equator,0,.93).lat>79.8,'northern blank cap');
+    assert(jupiterRay(equator,0,.93).lat>79.8,'northern unmeasured cap');
     const flat=jupiterSampler(equator,'color-flat',field,.002);
-    assert(flat(0,.93)[0]<80,'uncovered cells are marked');
+    for(const sign of [1,-1]){
+      const y=sign*.93;
+      const color=[...flat(0,y)];
+      assert(color[0]>200&&color[0]>color[1]&&color[1]>color[2],'extend OPAL display colors across both poles');
+      const polar={east:[1,0,0],front:[0,-sign,0],north:[0,0,sign],sun:[0,0,1]};
+      const lit=jupiterSampler(polar,'color',field,.001);
+      const dark=jupiterSampler({...polar,sun:[0,0,-1]},'color',field,.001);
+      assert(lit(0,0)[0]>190&&dark(0,0)[0]<12,'polar pixels follow sunlight on both hemispheres');
+      const methane=jupiterSampler(polar,'methane-flat',field,.001);
+      const [r,g,b]=methane(.04,.03);
+      assert(r===g&&g===b&&r>150,'no colored polar patch in the methane band');
+      const a=sign===1?0:field.h-1;
+      for(const x of [0,140,903,1799]){
+        const k=(a*field.w+x)*4;
+        assert.deepEqual([...samples.slice(k,k+4)],[0,0,0,0],'no extrapolation in the measurements');
+        for(let i=0;i<4;i++)assert.equal(field.data[k+i],field.data[a*field.w*4+i],'longitude converges at the pole');
+      }
+      const ring=a+sign*5;
+      for(let i=0;i<4;i++){
+        const levels=Array.from({length:field.w},(_,x)=>field.data[4*(ring*field.w+x)+i]);
+        assert(max(...levels)-min(...levels)<=4,'fade radial streaks within one degree of the pole');
+      }
+      for(const u of [0,.05,.5,.97]){
+        const edge=.5-sign*79.8/180;
+        for(let i=0;i<4;i++)assert(abs(globeSample(field,u,edge-1e-7,i,4)-globeSample(field,u,edge+1e-7,i,4))<.1);
+      }
+    }
     // A continuous value exactly halfway between two bytes may round in
     // either direction on opposite sides of the meridian.
     const left=[...flat(-1e-8,0)],right=[...flat(1e-8,0)];
@@ -771,11 +797,35 @@ function checkAtlas() {
     }
     close(transitLight(shadowed,0,0,1),1);
     {
-      const data=new Uint8ClampedArray(24*24*4).fill(255),field={w:24,h:24,data};
-      for(const i of [0,1,23,47,2*24+9,24*23+6,24*11+1])data.fill(3,i*4,i*4+3);
-      maskMoonGaps(field);
-      for(const i of [0,1,23,47,24*23+6])assert.equal(data[4*i+3],0,'edge-connected polar gap');
-      for(const i of [2*24+9,24*11+1])assert.equal(data[4*i+3],255,'an isolated black surface stays visible');
+      // Source masks must detect gaps even if JPEG filtering made them
+      // non-black, including holes separated from the outermost row.
+      for(const [id,hemispheres] of [['io',[]],['europa',[1]],['ganymede',[0,1]],['callisto',[0,1]]]){
+        const w=1024,h=512,data=new Uint8ClampedArray(w*h*4).fill(143);
+        for(let i=3;i<data.length;i+=4)data[i]=255;
+        const field={w,h,data};
+        const pixel=(x,y)=>[...data.subarray(4*(y*w+x),4*(y*w+x+1))];
+        const dark=4*(83*w+129);
+        data.fill(0,dark,dark+3);
+        maskMoonGaps(field,id);
+        assert.deepEqual(pixel(129,83),[0,0,0,255],'preserve measured dark terrain');
+        assert.deepEqual(pixel(500,280),[143,143,143,255],'leave the equator untouched');
+        for(const side of [0,1]){
+          let missing=0;
+          for(let d=0;d<85;d++)for(let x=0;x<w;x++){
+            const i=4*((side?h-d-1:d)*w+x);
+            if(!data[i+3])missing++;
+          }
+          assert.equal(missing>100,hemispheres.includes(side),id+' polar coverage '+side);
+        }
+        if(id==='europa'){
+          assert.deepEqual(pixel(512,511),[143,143,143,0],'keep the missing flag behind a continuous surface');
+          const south={north:[0,0,-1],east:[1,0,0],front:[0,1,0],sun:[0,0,1]};
+          const sample=galileanSampler(south,'europa-flat',field,.001);
+          assert.deepEqual([...sample(0,0)],[143,143,143,255],'no hatch in a missing region');
+          const night=galileanSampler({...south,sun:[0,0,-1]},id,field,.001);
+          assert(night(0,0)[0]<10,'light the entire moon');
+        }
+      }
     }
     for(const o of galileans){
       const field={w:2,h:2,data:new Uint8ClampedArray([110,120,140,255,140,150,165,255,134,99,150,255,114,115,189,255])};
@@ -1973,6 +2023,16 @@ function checkAtlas() {
     location.hash='#visit=jupiter&map=bad&split=-4&probe=1';restore();updateHud(0);
     assert.equal(visit.map,'color');assert.equal(visit.split,50);
     assert(visit.inspect&&visitHash().includes('&probe=1'));
+    for(const lat of [-86,86]){
+      Object.assign(state,globePose(jupiterAim({west:86,lat},jupiterFrame(visit.time))));
+      updateHud(0);
+      assert.equal($('#opal-units').textContent,'No coverage');
+      assert($('#opal-bands').hidden,'no simulated I/F readings');
+      assert.match($('#opal-caption').textContent,/inferred/i);
+      assert.match($('#english').textContent,/INFERRED/);
+    }
+    Object.assign(state,jupiterPose('jupiter',0));updateHud(0);
+    assert(!$('#opal-bands').hidden&&!$('#english').textContent.includes('INFERRED'));
     opalMap.failed=true;delete opalMap.samples;delete opalMap.field;updateHud(0);
     assert($('#opal-readings').hidden&&$('#opal-layers').hidden);
     assert($('#english').textContent.includes('UNAVAILABLE'));
@@ -2263,7 +2323,15 @@ function checkAtlas() {
         assert.equal(enhanced(-.71,.34)[0],180,'outside the tile the global map remains');
         assert.equal(tileMix(.1,.5),1);assert.equal(tileMix(.5,1),0);
         assert(tileMix(.05,.5)>0&&tileMix(.05,.5)<1,'feather the edge');
+        const original={yaw:state.yaw,pitch:state.pitch,orbit:state.orbit};
+        plain.data.forEach((_,i)=>{if(i%4===3)plain.data[i]=0});
+        Object.assign(state,globePose(surfaceNormal(frame,{lat:-88,lon:50})));
+        updateHud(0);
+        assert.match($('#moon-caption').textContent,/inferred/i);
+        assert.match($('#english').textContent,/INFERRED/);
+        Object.assign(state,original);plain.data.fill(180);
         updateHud(0);assert(!$('#moon-close').hidden);
+        assert(!$('#moon-caption').textContent.includes('Inferred'));
         const hostSpan=fieldRadius(),old=visit.mag;
         $('#moon-close').onclick();
         const a=anim;
@@ -2935,6 +3003,23 @@ function checkAtlas() {
       else if(w>570)assert(box.left>=330||box.top>=174,'no overlap with the image selector');
     }
   }
+  closeSearch();
+  const explore=$('#explore');
+  assert.equal(typeof explore.onclick,'function','a visible shortcut opens the existing finder');
+  let focused=0;
+  const oldFocus=search.focus;
+  search.focus=()=>{focused++;search.onfocus()};
+  explore.onclick({detail:1});
+  assert.equal(focused,0,'pointer browsing must not summon a touch keyboard');
+  assert(!matches.hidden&&search['aria-expanded']==='true'&&explore['aria-expanded']==='true');
+  assert.deepEqual(results.slice(0,5).map(o=>o.id),['moon','sgr-a','wormhole','sirius','alpha-centauri']);
+  explore.onclick({detail:1});
+  assert(matches.hidden&&explore['aria-expanded']==='false'&&search['aria-expanded']==='false');
+  explore.onclick({detail:0});
+  assert(focused===1&&!matches.hidden,'keyboard users can immediately navigate suggestions');
+  search.onkeydown({key:'Escape'});
+  assert(matches.hidden);
+  search.focus=oldFocus;
   search.value='';listMatches();
   for(const id of ['moon','sirius','alpha-centauri','sgr-a','m87-star','wormhole','andromeda','scale-6','triple-transit','great-red-spot']){
     assert(results.includes(byId(id)),'discover a destination without knowing its name · '+id);
@@ -2946,9 +3031,11 @@ function checkAtlas() {
     ['Proxima d','proxima-d'],['Alpha Centauri AB','alpha-centauri-ab'],['Apollo 11','apollo-11'],
     ["Chang'e 4",'change-4'],['Chang’e 6','change-6']]){
     search.value=query;listMatches();
+    assert(explore.hidden&&!$('#clear').hidden);
     assert.equal(results[0]?.id,id,'lead with the best match for '+query);
   }
   closeSearch();
+  assert(!explore.hidden&&$('#clear').hidden);
   const theory=byId('wormhole');
   assert(theory&&theory.kind==='Hypothesis'&&!('ra' in theory||'ly' in theory),'no invented wormhole coordinates');
   assert(!namesByScene.flat().includes(theory.id));

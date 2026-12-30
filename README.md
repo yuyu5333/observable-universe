@@ -6,7 +6,7 @@ The atlas opens in a slow orbit around the **Milky Way**. Drag to take control, 
 
 ## A few places to start
 
-Open the search box to browse destinations, or follow a link below. The information button beside each name opens the measurements, assumptions and sources.
+Choose **Explore** beside the search box to browse black holes, the hypothetical wormhole and multiple star systems. The information button beside each name opens the measurements, assumptions and sources.
 
 | Destination | Try this |
 | --- | --- |
@@ -70,9 +70,9 @@ Inside a planetary system, select a thumbnail to visit its host star or one of t
 
 **Mars.** Compare the [USGS Viking mosaic and NASA MOLA terrain](catalog/mars/README.md) at the same location. The crosshair reads an averaged ⅛° cell relative to the Martian areoid. The three markers point to geographic centers. **Relief** exaggerates slopes and simulates sunlight over one Martian day. Turn off **Simulated structures** for the flat elevation scale and colorized mosaic.
 
-**Jupiter.** [Hubble OPAL maps](catalog/jupiter/README.md) from 19 January 2015 supply enhanced color, a methane absorption band and four reflectance readings for each mapped cell. **Light** adds simulated sunlight. The Great Red Spot bookmark follows the storm in this particular map.
+**Jupiter.** [Hubble OPAL maps](catalog/jupiter/README.md) from 19 January 2015 supply enhanced color, a methane absorption band and four reflectance readings for each mapped cell. Beyond ±79.8° the colors are inferred and the probe shows **No coverage**. **Light** adds simulated sunlight. The Great Red Spot bookmark follows the storm in this particular map.
 
-**Jupiter’s moons.** The [JPL Horizons tracks](catalog/jupiter/README.md#orbits-and-shadows) run from 19 January to 5 February 2015. **True sizes** removes the enlargement in the orbital view. **Transit** models the shadows of Europa, Callisto and Io on 24 January. The clouds come from five days earlier. Select a time button to return to the view from Earth. The [USGS surface mosaics](catalog/jupiter/README.md#four-moons) combine Galileo and Voyager imagery at varying resolutions.
+**Jupiter’s moons.** The [JPL Horizons tracks](catalog/jupiter/README.md#orbits-and-shadows) run from 19 January to 5 February 2015. **True sizes** removes the enlargement in the orbital view. **Transit** models the shadows of Europa, Callisto and Io on 24 January. The clouds come from five days earlier. Select a time button to return to the view from Earth. The [USGS surface mosaics](catalog/jupiter/README.md#four-moons) combine Galileo and Voyager imagery at varying resolutions. **Inferred color** identifies polar gaps filled from nearby pixels.
 
 **Saturn.** The [Voyager 2 profile](catalog/saturn/README.md) contains 14,101 optical depth estimates with published limits. **Zoom plot** expands a 2,000 km interval. Arrow keys move the focused slider by 5 km. The rendering repeats one stellar occultation profile around the planet with simulated color, shadows and atmospheric bands. Turn off **Simulated structures** to view the measurements alone.
 

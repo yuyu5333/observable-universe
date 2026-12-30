@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="atlas.css?v=1a1357f4c356">
+<link rel="stylesheet" href="atlas.css?v=33986d2ed503">
 <link rel="stylesheet" href="m31.css?v=bddf46ca03a8">
 <link rel="stylesheet" href="journey.css?v=2be65fc7e7bc">
 <link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
-<link rel="stylesheet" href="visits.css?v=ca3420279143">
+<link rel="stylesheet" href="visits.css?v=ff2f0ebb5df3">
 <link rel="stylesheet" href="solar.css?v=dce8381c6543">
 <link rel="stylesheet" href="jupiter.css?v=a7699be891df">
 </head>
@@ -31,8 +31,9 @@
     </button>
     <section id="finder">
       <div class="searchbox glass"><i data-icon="search"></i>
-        <input id="search" autocomplete="off" placeholder="Search or explore destinations" aria-label="Search stars, galaxies, and more" role="combobox" aria-controls="results" aria-autocomplete="list" aria-expanded="false" spellcheck="false">
+        <input id="search" autocomplete="off" placeholder="Search the sky" aria-label="Search stars, galaxies, and more" role="combobox" aria-controls="results" aria-autocomplete="list" aria-expanded="false" spellcheck="false">
         <kbd>/</kbd>
+        <button id="explore" aria-haspopup="listbox" aria-controls="results" aria-expanded="false" title="Browse destinations"><span>Explore</span></button>
         <button id="clear" hidden aria-label="Clear search"><i data-icon="close"></i></button>
       </div>
       <div class="panel" id="matches" hidden>
@@ -296,9 +297,9 @@
     <p>Over Pwyll crater on Europa, toggle <b>E6</b> to compare Galileo’s sixth orbit with the regional mosaic at the same location. Choose <b>Step back</b> to see the rays around the impact.</p>
     <p>Choose <b>Transit</b> to replay three shadows crossing Jupiter. The time buttons restore the view from Earth. Upper labels identify moons and lower labels identify their shadows. Tap a label to follow that moon.</p>
     <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile.</p>
-    <p>Tap the search box to browse. Choose <b>Moon</b> to visit three landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
+    <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit three landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
     <p>Play the orbit of <b>Sirius</b>, or try <b>Alpha Centauri</b>. Choose AB for the close pair, then C and Planets to follow Proxima Centauri to its two modeled planets. Local clocks show elapsed model time.</p>
-    <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, search for <b>Wormhole</b> and choose Cross throat.</p>
+    <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, open <b>Wormhole</b> from <b>Explore</b> and choose Cross throat.</p>
     <p>Most local views allow up to 3.25× magnification. Ganymede and Callisto allow 22× and Europa allows 72×. Fly out to undo magnification and rejoin the atlas, or choose Back to overview.</p>
     <dl class="keys">
       <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
@@ -339,8 +340,8 @@
     </div>
     <h3>Jupiter</h3>
     <div id="jupiter-evidence">
-      <p><b class="ev-obs">Observed</b> · On 19 January 2015, Hubble’s WFC3/UVIS camera followed Jupiter through most of a rotation. The <a href="https://archive.stsci.edu/hlsp/opal/opal-jupiter-cycle-22">OPAL team</a> combined multiple exposures into a map for each filter. Stripes mark unmapped poles.</p>
-      <p><b class="ev-inf">Derived</b> · Color combines the 631, 502 and 395 nm filters with enhanced contrast. At <a href="https://science.nasa.gov/photojournal/jupiter-clouds-in-depth/">889 nm</a> methane absorbs light. High clouds and haze can look bright. The probe shows I/F, a dimensionless measure of reflected light, averaged over a 0.2° cell using the <a href="https://archive.stsci.edu/hlsps/opal/cycle22/jupiter/hlsp_opal_hst_wfc3-uvis_jupiter-2015_all_v2_readme.txt">revised calibration</a>. The mosaics may retain seams and fringes.</p>
+      <p><b class="ev-obs">Observed</b> · On 19 January 2015, Hubble’s WFC3/UVIS camera followed Jupiter through most of a rotation. The <a href="https://archive.stsci.edu/hlsp/opal/opal-jupiter-cycle-22">OPAL team</a> combined multiple exposures into a map for each filter. The maps cover latitudes between 79.8° S and 79.8° N.</p>
+      <p><b class="ev-inf">Derived</b> · Color combines the 631, 502 and 395 nm filters with enhanced contrast. At <a href="https://science.nasa.gov/photojournal/jupiter-clouds-in-depth/">889 nm</a> methane absorbs light. High clouds and haze can look bright. The probe shows I/F, a dimensionless measure of reflected light, averaged over a 0.2° cell using the <a href="https://archive.stsci.edu/hlsps/opal/cycle22/jupiter/hlsp_opal_hst_wfc3-uvis_jupiter-2015_all_v2_readme.txt">revised calibration</a>. The mosaics may retain seams and fringes. Polar colors in both views are inferred from nearby latitudes. The probe shows <b>No coverage</b> there.</p>
       <p><b class="ev-sim">Simulated</b> · The oblate globe turns with a <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/jupiterfact.html">9.925-hour period</a>. Lighting and starting orientation are illustrative. Turn off <b>Light</b> to see the maps without added shading. The storm bookmark refers to this 2015 map in System III west longitude and planetographic latitude.</p>
       <p>NASA/ESA Hubble · <a href="https://doi.org/10.17909/T9G593">OPAL</a> GO-13937 · A. Simon, M. Wong and G. Orton · MAST at STScI, operated by AURA for NASA under contract NAS 5-26555.</p>
     </div>
@@ -352,8 +353,8 @@
       <p><b class="ev-sim">Simulated</b> · Shadows follow the geometry of the Sun, moons and Jupiter’s flattened globe. The count tracks shadow centers striking Jupiter, including any that rotate out of view. The Sun has uniform brightness. Weather, exact contact times and the spacecraft’s perspective are outside this model.</p>
     </div>
     <div id="jovian-surfaces">
-      <p><b class="ev-obs">Observed</b> · USGS mosaics from NASA’s Galileo and Voyager missions cover <a href="https://astrogeology.usgs.gov/search/map/io_galileo_ssi_global_color_merge_mosaic_1km">Io</a> in false color, <a href="https://astrogeology.usgs.gov/search/map/europa_voyager_galileo_ssi_global_mosaic_500m">Europa</a>, <a href="https://astrogeology.usgs.gov/search/map/ganymede_voyager_galileo_ssi_color_global_mosaic_1_4km">Ganymede</a> and <a href="https://astrogeology.usgs.gov/search/map/callisto_galileo_voyager_global_mosaic_1km">Callisto</a>. Image resolution and illumination vary. Stripes flag likely polar gaps.</p>
-      <p><b class="ev-inf">Derived</b> · The close-ups use the original USGS grids around Pwyll (500 m), Galileo Regio (1.44 km) and Valhalla (1 km). Grid spacing describes the map. The spacecraft images can be coarser. The scale bar uses each moon’s mean radius.</p>
+      <p><b class="ev-obs">Observed</b> · USGS mosaics from NASA’s Galileo and Voyager missions cover <a href="https://astrogeology.usgs.gov/search/map/io_galileo_ssi_global_color_merge_mosaic_1km">Io</a> in false color, <a href="https://astrogeology.usgs.gov/search/map/europa_voyager_galileo_ssi_global_mosaic_500m">Europa</a>, <a href="https://astrogeology.usgs.gov/search/map/ganymede_voyager_galileo_ssi_color_global_mosaic_1_4km">Ganymede</a> and <a href="https://astrogeology.usgs.gov/search/map/callisto_galileo_voyager_global_mosaic_1km">Callisto</a>. Image resolution and illumination vary.</p>
+      <p><b class="ev-inf">Derived</b> · Where the USGS maps have polar gaps, the globe blends nearby colors. <b>Inferred color</b> marks these areas at the center of the view. The close-ups use the original USGS grids around Pwyll (500 m), Galileo Regio (1.44 km) and Valhalla (1 km). Grid spacing describes the map. The spacecraft images can be coarser. The scale bar uses each moon’s mean radius.</p>
       <p><b class="ev-obs">Observed</b> · Over Pwyll, <b>E6</b> shows a narrow strip from <a href="https://science.nasa.gov/photojournal/pj-pwyll-crater-on-europa-2/">Galileo’s sixth orbit</a> in February 1997. The <a href="https://stac.astrogeology.usgs.gov/docs/data/jupiter/europa/galileo_sequence_mosaics/">USGS E6ESCRATER01 mosaic</a> uses a 242 m grid. We stretch the contrast and taper the edges. Lighting and alignment can differ between maps. The marker locates the catalog coordinates.</p>
       <p><b class="ev-sim">Simulated</b> · The moons rotate synchronously with their zero meridian facing Jupiter. Positions use west longitude and a spherical surface. Turn off <b>Light</b> to remove the added sunlight. The source mosaics retain shadows and seams. See the <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/joviansatfact.html">NASA satellite tables</a> for mean sizes and orbital elements.</p>
     </div>
@@ -426,12 +427,12 @@
 <script src="navigation.js?v=e32e2b8a1cb0"></script>
 <script src="scene.js?v=f75eb950834a"></script>
 <script src="exoworlds.js?v=351fadc5a1f5"></script>
-<script src="m31.js?v=3fe2cc93865f"></script>
+<script src="m31.js?v=7e25af349a19"></script>
 <script src="group.js?v=ad67f69f0b9d"></script>
 <script src="m31-view.js?v=8ea0db15b85a"></script>
 <script src="m31-ui.js?v=7a9fc39fee05"></script>
 <script src="journey.js?v=fc9da3271f10"></script>
-<script src="globe.js?v=117954a7bf8a"></script>
+<script src="globe.js?v=20dea522064c"></script>
 <script src="sun.js?v=54cb8db10f49"></script>
 <script src="mercury.js?v=79f73d154112"></script>
 <script src="moon.js?v=e6ccfeb6a135"></script>
@@ -440,10 +441,11 @@
 <script src="saturn.js?v=e58de4b993aa"></script>
 <script src="mars.js?v=2f855883e853"></script>
 <script src="catalog/jupiter/horizons.js?v=445ee60d13a6"></script>
-<script src="jupiter.js?v=2632d482fee2"></script>
-<script src="jupiter-globe.js?v=a37a69a06dd4"></script>
+<script src="jupiter.js?v=4606f9dc5d5d"></script>
+<script src="jupiter-globe.js?v=35244520d703"></script>
 <script src="jovian.js?v=c05e9bb85a2a"></script>
-<script src="jovian-maps.js?v=694f6eeaa22e"></script>
+<script src="catalog/jupiter/coverage.js?v=24bd7baff96f"></script>
+<script src="jovian-maps.js?v=16107ae6d02b"></script>
 <script src="jovian-scene.js?v=ca73a967bf3d"></script>
 <script src="earth-globe.js?v=a27cff9f9c95"></script>
 <script src="earth.js?v=3f8766822394"></script>
@@ -452,12 +454,12 @@
 <script src="ellis.js?v=9a75b65a516e"></script>
 <script src="lensing.js?v=b51c1b3d09f5"></script>
 <script src="gravity.js?v=58ff1f2296b1"></script>
-<script src="solar.js?v=40d5567e95f6"></script>
-<script src="jovian-visit.js?v=7883a09011d2"></script>
+<script src="solar.js?v=35d8f5854325"></script>
+<script src="jovian-visit.js?v=31ea6feaa6dd"></script>
 <script src="visits.js?v=c1262840ca9f"></script>
 <script src="earth-flight.js?v=ad33e210fde4"></script>
 <script src="jupiter-flight.js?v=bdbd6b5d2eb7"></script>
-<script src="controls.js?v=05ae960d3f04"></script>
+<script src="controls.js?v=f42ac7d7cb84"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>

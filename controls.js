@@ -1,5 +1,6 @@
 'use strict';
 const search=$('#search'),detail=$('#detail'),matches=$('#matches'),options=$('#options'),manual=$('#manual');
+const exploreButton=$('#explore');
 let lastHud=-1,results=[],cursor=0,saveTimer,tourTimer,notice;
 const held=new Set();
 let cruise=0, pendingZoom=0, straight=false, pressedFlight=null;
@@ -403,6 +404,7 @@ $('main').addEventListener('wheel',e=>{
 function closeSearch(){
   const shown=!matches.hidden;
   matches.hidden=true;search.setAttribute('aria-expanded','false');search.removeAttribute('aria-activedescendant');search.blur();
+  exploreButton.hidden=false;exploreButton.setAttribute('aria-expanded','false');
   search.value='';$('#clear').hidden=true;$('kbd').hidden=false;
   if(shown)solarHud();
 }
@@ -412,7 +414,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.target.closest('#options,#layers'))closeOptions();
 });
 const simplify=s=>s.toLowerCase().replace(/[\s'’\-−·]/g,'');
-const featured=['moon','sgr-a','triple-transit','sirius','alpha-centauri','wormhole','m87-star',
+const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','triple-transit','m87-star',
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function searchSymbol(o){
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
@@ -430,6 +432,7 @@ function listMatches(){
   results=q?catalog.filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):featured.map(byId);
   if(q)results=m31Search(q).concat(results);
   cursor=0;matches.hidden=false;search.setAttribute('aria-expanded','true');
+  exploreButton.hidden=!!q;exploreButton.setAttribute('aria-expanded','true');
   solarHud();
   $('#caption').textContent=q?results.length+' result'+(results.length===1?'':'s'):'Explore destinations';
   $('#clear').hidden=!q;$('kbd').hidden=!!q;
@@ -453,6 +456,20 @@ function highlight(n){
   search.setAttribute('aria-activedescendant','match-'+cursor);
 }
 search.onfocus=search.oninput=listMatches;
+// Touch users can browse without a software keyboard covering the list.
+// Keyboard activation hands navigation to the existing combobox.
+exploreButton.onclick=e=>{
+  if(!matches.hidden)closeSearch();
+  else if(e.detail===0)search.focus();
+  else listMatches();
+};
+exploreButton.onkeydown=e=>{
+  if(e.key==='Tab'||e.key==='Escape'){
+    if(!matches.hidden){e.stopPropagation();closeSearch()}
+  }else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();e.stopPropagation();search.focus();
+  }
+};
 search.onkeydown=e=>{
   if(e.isComposing)return;
   if(e.key==='Escape'||e.key==='Tab'){closeSearch();return}

@@ -53,7 +53,8 @@ function solarHud(){
   const nearby=solarRegion();
   solarPicker($('#solar-dock'),nearby&&matches.hidden&&W>=1150&&H>540);
   const box=$('#search');
-  const hint=nearby?'Explore planets or search':'Search or explore destinations';
+  const compact=W<360||W>570&&W<940||H<=540&&W<=570;
+  const hint=compact?'Search':m31.active?'Search by ID':nearby?'Search planets':'Search the sky';
   if(box.placeholder!==hint)box.placeholder=hint;
 }
 function illustratedBody(o){

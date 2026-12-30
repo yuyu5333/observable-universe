@@ -28,6 +28,74 @@ function globeSample(map,u,v,channel=0,stride=1){
   return lerp(lerp(data[a],data[b],x-i),lerp(data[a+r],data[b+r],x-i),y-j);
 }
 
+// Work in a polar disk so both sides of the meridian and all longitudes
+// at the pole are neighbors. Interpolate only display colors. OPAL keeps
+// its measurements separately and the moons keep coverage in alpha.
+function extendPolarColors({w,h,data},[northRows,southRows],channels=4){
+  const size=128;
+  for(const south of [false,true]){
+    const rows=south?southRows:northRows;
+    if(!rows)continue;
+    const span=rows+8;
+    const grid={w:size,h:size,data:new Float32Array(size*size*4)};
+    const weight=new Uint32Array(size*size);
+    const missing=(i,d)=>channels===4?d<rows:!data[i+3];
+    for(const fill of [false,true]){
+      for(let x=0;x<w;x++){
+        const angle=(x+.5)*TAU/w,dx=cos(angle)/(2*span),dy=sin(angle)/(2*span);
+        for(let d=0;d<(fill?rows:span);d++){
+          const y=south?h-1-d:d,i=4*(y*w+x);
+          if(missing(i,d)!==fill)continue;
+          const u=.5+d*dx,v=.5+d*dy;
+          if(fill){
+            for(let c=0;c<channels;c++)data[i+c]=round(globeSample(grid,u,v,c,4));
+          }else{
+            // Keep JPEG edge ringing out of the inferred colors.
+            if(channels===3&&(
+              d<2||!data[i-8*w+3]||!data[i+8*w+3]||
+              !data[4*(y*w+(x+w-2)%w)+3]||!data[4*(y*w+(x+2)%w)+3]
+            ))continue;
+            const j=floor(v*size)*size+floor(u*size);
+            for(let c=0;c<channels;c++)grid.data[j*4+c]+=data[i+c];
+            weight[j]++;
+          }
+        }
+      }
+      if(!fill)fillPolarGrid(grid,weight);
+    }
+  }
+}
+
+// Seed holes from a progressively coarser grid, then diffuse local
+// colors inward. Known cells stay fixed through all relaxation steps.
+function fillPolarGrid(grid,weight){
+  const {w,data}=grid;
+  const n=w/2,coarse={w:n,h:n,data:new Float32Array(w*w)},count=new Uint32Array(n*n);
+  for(let i=0;i<w*w;i++)if(weight[i]){
+    const j=(floor(i/w)>>1)*n+((i%w)>>1);
+    for(let c=0;c<4;c++){
+      data[4*i+c]/=weight[i];
+      coarse.data[4*j+c]+=data[4*i+c];
+    }
+    count[j]++;
+  }
+  if(w<=2){
+    if(count[0])for(let i=0;i<4;i++)if(!weight[i]){
+      for(let c=0;c<4;c++)data[4*i+c]=coarse.data[c]/count[0];
+    }
+    return;
+  }
+  fillPolarGrid(coarse,count);
+  for(let i=0;i<w*w;i++)if(!weight[i]){
+    for(let c=0;c<4;c++)data[4*i+c]=globeSample(coarse,(i%w+.5)/w,(floor(i/w)+.5)/w,c,4);
+  }
+  for(let pass=0;pass<6;pass++){
+    for(let i=w+1;i<w*(w-1)-1;i++)if(!weight[i]&&i%w&&i%w!==w-1){
+      for(let j=4*i;j<4*i+4;j++)data[j]=.25*(data[j-4]+data[j+4]+data[j-4*w]+data[j+4*w]);
+    }
+  }
+}
+
 function globeSource(map,limit){
   if(map.width<=limit)return map.image;
   const c=document.createElement('canvas');

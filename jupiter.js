@@ -3,11 +3,12 @@
 // thousandths of I/F separately from the display contrast curves.
 const opalMap={id:'opal',w:1800,h:900};
 const opalLimits=[[559,1555],[392,1039],[229,1868],[17,442]];
+const opalRows=51,opalEdge=90-180*opalRows/opalMap.h;
 function opalValues(samples,west,lat){
-  if(!samples||abs(lat)>=79.8)return null;
+  if(!samples||abs(lat)>=opalEdge)return null;
   const turn=-west/360;
   const x=floor((turn-floor(turn))*opalMap.w)%opalMap.w;
-  const y=clamp(floor((90-lat)*5),51,848);
+  const y=clamp(floor((90-lat)*5),opalRows,opalMap.h-1-opalRows);
   const k=4*(y*opalMap.w+x);
   return [samples[k],samples[k+1],samples[k+2],samples[k+3]];
 }
@@ -24,7 +25,7 @@ function opalDecoder(){
     if(!Number.isInteger(rows)||!rows||row+rows>h*4)throw Error('Invalid OPAL strip');
     for(let i=0;i<rows;i++,row++){
       const band=floor(row/h),y=row%h,start=i*2*w*stride;
-      if(y>=51&&y<849){
+      if(y>=opalRows&&y<h-opalRows){
         let q=0;
         for(let x=0,k=4*y*w+band;x<w;x++,k+=4){
           const a=start+x*stride;
@@ -43,7 +44,10 @@ function opalDecoder(){
         low=Infinity;high=-Infinity;
       }
     }
-    return row===4*h?{samples,field:{w,h,data}}:null;
+    if(row!==4*h)return null;
+    const field={w,h,data};
+    extendPolarColors(field,[opalRows,opalRows]);
+    return {samples,field};
   };
 }
 
@@ -123,8 +127,7 @@ function jupiterProbe(c){
   if(visit.body===redSpot.id&&abs(q.west-redSpot.west)<.001&&abs(q.lat-redSpot.lat)<.001)return redSpot;
   return q;
 }
-function opalReadout(){
-  const {west,lat}=jupiterProbe(getCam());
+function opalReadout({west,lat}){
   const values=opalValues(opalMap.samples,west,lat);
   const coords=abs(lat).toFixed(1)+'° '+(lat<0?'S':'N')+' · '+(west>=359.95?0:west).toFixed(1)+'° W';
   const position=$('#opal-position');
@@ -175,11 +178,15 @@ function jupiterHud(panel){
     range.setAttribute('aria-valuetext',visit.split+'% toward the methane side');
   }
   $('#opal-readings').hidden=!read;
-  if(read)opalReadout();
+  const probe=ready&&jupiterProbe(getCam());
+  const inferred=ready&&abs(probe.lat)>=opalEdge;
+  if(read)opalReadout(probe);
   const caption=!ready?failed?'OPAL unavailable · Illustration':'Loading Hubble maps · Illustration':
+    inferred?'Inferred from nearby latitudes':
+    abs(probe.lat)>28?(visit.map==='methane'?'889 nm':'Hubble OPAL')+' · Inferred poles':
     visit.map==='methane'?'889 nm · High clouds appear bright':compare?'Drag the line to compare the maps':
     read?'Tap a cloud to center the probe':'Hubble OPAL · Enhanced color';
   if($('#opal-caption').textContent!==caption)$('#opal-caption').textContent=caption;
-  const en=!ready?failed?'Map unavailable':'Loading maps':opalLighting()?'Simulated light':'Hubble OPAL';
+  const en=!ready?failed?'Map unavailable':'Loading maps':inferred?'Inferred poles':opalLighting()?'Simulated light':'Hubble OPAL';
   return {name:body.name,en,source:body===jupiter?'5.2 AU from Sun':'Jupiter',note:ready?'19 Jan 2015':'Illustration'};
 }

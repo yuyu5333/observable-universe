@@ -57,24 +57,19 @@ function jupiterSampler(view,layer,field,pixel){
   const out=new Uint8ClampedArray(4),q={};
   return (x,y)=>{
     if(!jupiterRay(view,x,y,q)){out.fill(0);return out}
-    if(abs(q.lat)>=79.8){
-      const hatch=sin((x+y)*166)>0?12:0;
-      out[0]=22+hatch;out[1]=29+hatch;out[2]=43+hatch;
+    const u=1-q.west/360,v=.5-q.lat/180;
+    const day=lit?smooth((q.light+.055)/.18):1;
+    const flux=lit&&view.occluders?transitLight(view,x,y,q.z):1;
+    const intensity=lit?(.028+(.15+.90*sqrt(max(0,q.light))*pow(max(.001,q.facing),.115))*day)*flux:1;
+    const haze=lit?pow(1-clamp(q.facing),2.9)*(.03+.26*day)*flux:0;
+    const methane=mode%3===1||mode%3===2&&x>=view.probe;
+    if(methane){
+      const v889=globeSample(field,u,v,3,4)*intensity;
+      out[0]=out[1]=out[2]=v889;
     }else{
-      const u=1-q.west/360,v=clamp(.5-q.lat/180,51.5/900,848.5/900);
-      const day=lit?smooth((q.light+.055)/.18):1;
-      const flux=lit&&view.occluders?transitLight(view,x,y,q.z):1;
-      const intensity=lit?(.028+(.15+.90*sqrt(max(0,q.light))*pow(max(.001,q.facing),.115))*day)*flux:1;
-      const haze=lit?pow(1-clamp(q.facing),2.9)*(.03+.26*day)*flux:0;
-      const methane=mode%3===1||mode%3===2&&x>=view.probe;
-      if(methane){
-        const v889=globeSample(field,u,v,3,4)*intensity;
-        out[0]=out[1]=out[2]=v889;
-      }else{
-        out[0]=globeSample(field,u,v,0,4)*intensity+206*haze;
-        out[1]=globeSample(field,u,v,1,4)*intensity+220*haze;
-        out[2]=globeSample(field,u,v,2,4)*intensity+248*haze;
-      }
+      out[0]=globeSample(field,u,v,0,4)*intensity+206*haze;
+      out[1]=globeSample(field,u,v,1,4)*intensity+220*haze;
+      out[2]=globeSample(field,u,v,2,4)*intensity+248*haze;
     }
     out[3]=255*clamp(q.det/(2*pixel));
     return out;
@@ -122,11 +117,16 @@ function makeJupiterGPU(contextChanged){
       float det=b*b-a*(dot(point,point)+k*d*d-1.);
       vec3 p=vec3(point,(sqrt(max(0.,det))-b)/a);
       vec3 normal=normalize(p+k*dot(p,north)*north);
-      float u=atan(dot(p,east),dot(p,front))/(2.*pi);
+      vec2 plane=vec2(dot(p,east),dot(p,front));
+      float u=dot(plane,plane)<1e-12?0.:atan(plane.x,plane.y)/(2.*pi);
       float v=.5-asin(clamp(dot(normal,north),-1.,1.))/pi;
-      vec2 uv=vec2(u,clamp(v,51.5/900.,848.5/900.));
+      vec2 uv=vec2(u,v);
       vec2 dx=dFdx(uv),dy=dFdy(uv);
       dx.x-=round(dx.x);dy.x-=round(dy.x);
+      // Longitude is singular at a pole. Keep its mip footprint inside the cap.
+      if(min(v,1.-v)<.05){
+        dx.x=clamp(dx.x,-.01,.01);dy.x=clamp(dy.x,-.01,.01);
+      }
       vec4 bands=textureGrad(opal,uv,dx,dy);
       bool gas=mode%3==1||(mode%3==2&&point.x>=probe);
       vec3 color=gas?bands.aaa:bands.rgb;
@@ -137,10 +137,6 @@ function makeJupiterGPU(contextChanged){
         color*=.028+(.15+.90*sqrt(max(0.,light))*pow(max(.001,mu),.115))*day;
         if(!gas)color+=vec3(206.,220.,248.)/255.*pow(1.-mu,2.9)*(.03+.26*day);
         if(moonCount>0)color*=sunlight(p);
-      }
-      if(v<=51./900.||v>=849./900.){
-        float hatch=sin((point.x+point.y)*166.)>0.?12.:0.;
-        color=(vec3(22.,29.,43.)+hatch)/255.;
       }
       float alpha=clamp(det/(2.*length(dFdx(point))),0.,1.);
       finalColor=vec4(min(color,vec3(1.))*alpha,alpha);

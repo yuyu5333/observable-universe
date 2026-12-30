@@ -164,7 +164,7 @@ function m31Frame(active){
   displayFlight(cruise);
   $('#route').hidden=$('#provenance').hidden=!active;
   $('nav').hidden=active;$('#back').hidden=true;
-  $('#search').placeholder=active?'Search the atlas or a source ID':'Search or explore destinations';
+  solarHud();
   hot=[];dirty=true;
 }
 function m31SetRadius(r){

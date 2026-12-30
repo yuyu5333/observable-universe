@@ -34,6 +34,15 @@ header>*{pointer-events:auto}
 input::placeholder{color:#94a1b7}
 kbd{min-width:21px;line-height:21px;text-align:center;font-size:13px;color:#9cabc1;border:1px solid var(--stroke);border-radius:5px}
 #clear{height:34px;min-width:25px}
+#explore{flex:none;position:relative;height:100%;margin-right:-8px;padding:0 9px 0 14px;gap:9px;color:var(--a);font-size:14px;font-weight:550}
+#explore::before{content:"";position:absolute;left:0;width:1px;height:53%;background:var(--stroke)}
+#explore::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#explore[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#explore:is(:hover,:focus-visible){color:#defffc}
+@media(max-height:540px) and (max-width:570px){
+ #explore{width:34px;padding:0 3px 0 10px}
+ #explore span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
 .menus{display:flex;align-items:center;gap:13px}
 .menus button:not(#layers),.modal-head button{color:#cbd9ed;width:34px;height:40px}
 .menus button:hover{color:var(--a)!important}

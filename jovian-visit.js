@@ -232,7 +232,8 @@ function satelliteHud(body,moon){
     const [left,top,span]=tile.uv;
     native=tileMix((u-left)/span,(mapY-top)/(2*span))===1;
   }
-  const note=moon===galileans[1]&&pwyllPass.failed&&visit.mag>22?'E6 unavailable':
+  const inferred=ready&&!native&&!inFrame&&globeSample(satelliteField(moon),u,mapY,3,4)<127.5;
+  const note=inferred?'Inferred color':moon===galileans[1]&&pwyllPass.failed&&visit.mag>22?'E6 unavailable':
     inFrame&&visit.jove.pass?(galileoBlend()<1?'E6 · Blended':'E6 · 242 m grid'):
     native?'USGS · '+tile.pitch+' grid':site&&tile?.failed?'Global map only':fallback?'Overview only':moon.credit;
   set('#moon-caption',ready?note:failed?'No map':'Loading…');
@@ -240,7 +241,7 @@ function satelliteHud(body,moon){
   $('#moon-landmark').setAttribute('aria-pressed',site);
   $('#surface-light').setAttribute('aria-pressed',lit);
   $('#surface-light').hidden=!flags.model||!ready;
-  return {name:body.name,en:ready?lit?'Simulated light':inFrame&&visit.jove.pass?'Galileo · Orbit 6':'USGS · Mosaic':failed?'No map':'Loading map',
+  return {name:body.name,en:ready?inferred?'Inferred color':lit?'Simulated light':inFrame&&visit.jove.pass?'Galileo · Orbit 6':'USGS · Mosaic':failed?'No map':'Loading map',
     source:body===moon?moon.metric:moon.name,note:body===moon?'Semimajor axis':'Feature center'};
 }
 
