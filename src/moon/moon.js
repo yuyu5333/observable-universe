@@ -158,7 +158,7 @@ function lunarHeights(site){
   const source=window.LOLA?.[site.id];
   if(!source){
     if(site.requested)return;
-    const url=$('script[data-terrain*="/'+site.id+'.js"]')?.dataset?.terrain;
+    const url=$('script[data-terrain*="/moon/'+site.id+'.js"]')?.dataset?.terrain;
     if(!url)return;
     site.requested=true;
     const script=document.createElement('script');

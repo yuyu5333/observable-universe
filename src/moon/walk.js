@@ -1,0 +1,244 @@
+'use strict';
+const walkLimit=360,walkSeconds=6.8;
+const walkEntry={id:'moonwalk',host:'earth',stage:0,name:'Moonwalk',kind:'Surface',
+  en:'Land on the Moon',aliases:['Walk on the Moon','Lunar surface','Lunar landing','Moon walk','First person',
+    'Lunar flight','Moon map','Fly over the Moon','Eagle','Tranquility Base']};
+const roverEntry={id:'yutu-2',host:'earth',stage:0,name:'Yutu 2',kind:'Rover',
+  en:'Chang’e 4 · Lunar far side',aliases:['Jade Rabbit','Chang’e 4 rover','Yutu-2','Lunar rover','Drive']};
+catalog.push(walkEntry,roverEntry);
+const walkStops={
+  'apollo-11':[
+    {name:'Eagle',x:0,z:0,h:3.15,r:2.47,blurb:'Armstrong and Aldrin landed here in July 1969. This reconstruction includes the ascent stage that carried them back to orbit.'},
+    {name:'Laser reflector',x:-5.36,z:12.93,h:.35,r:.7,blurb:'A mirror array reflects laser pulses toward Earth. At the mean Earth–Moon distance a pulse makes the round trip in about 2.56 seconds.'},
+    {name:'Little West',x:56,z:-5,h:0,r:0,blurb:'Walk east to the rim and look back toward Eagle. Neil Armstrong photographed this crater near the end of the first moonwalk.'}
+  ],
+  'change-4':[
+    {name:'Chang’e 4',x:0,z:0,h:1.73,r:1.78,blurb:'The first spacecraft to land softly on the lunar far side arrived here in January 2019. Queqiao relayed signals around the Moon.'},
+    {name:'Yutu 2',x:2.65,z:4.95,h:1,r:1.66,blurb:'The six-wheeled rover rolled down twin ramps. Look for the wheel tracks leading away from the lander. Its position and tracks here are illustrative.'},
+    {name:'Shallow hollow',x:-15,z:35,h:0,r:0,blurb:'This low point lies southwest of the landing site. Follow the slope on the stereo map. The small pits and stones are simulated.'}
+  ],
+  'change-6':[
+    {name:'Chang’e 6',x:0,z:0,h:2.27,r:1.85,blurb:'In June 2024 Chang’e 6 returned the first samples from the far side of the Moon. The model shows the craft before the ascent stage departed.'},
+    {name:'Camera rover',x:-3.6,z:4.7,h:.27,r:.52,blurb:'A small mobile camera photographed the lander and its ascent stage. Its position here is illustrative. Turn around for a similar view.'},
+    {name:'Northern basin',x:54,z:-81,h:0,r:0,blurb:'A depression northeast of the spacecraft appears in the stereo terrain. Walk across it and compare your height to the landing site.'}
+  ]
+};
+const moonSpawns=[[5,12.7,.085],[.84,10.5,-.043],[-2.4,10.65,-.025]];
+function moonSpawnYaw(i){
+  const [x,z]=moonSpawns[i];
+  return Math.atan2(-x,z)+(i===1?.162:i===2?-.058:.047);
+}
+function walkModel(ground,mesh){
+  const site=ground.site,a=site.lon*RAD,b=site.lat*RAD;
+  const earth=norm([-sin(a),cos(a)*cos(b)-1737.4/384400,sin(b)*cos(a)]);
+  const index=lunarSites.indexOf(site);
+  const [x,z,tilt]=moonSpawns[index],yaw=moonSpawnYaw(index);
+  const spots=walkStops[site.id].map(o=>({...o}));
+  const rover=index===1?Object.assign(spots[1],{heading:PI,speed:0,range:0,roll:0,
+    track:[],trail:[[spots[1].x,spots[1].z]],revision:0}):null;
+  const obstacles=spots.filter(p=>p.r>0);
+  // Leave room between the landing pads to approach the experiment deck.
+  const leg=index===0?4.12:2.26;
+  for(let k=0;k<4;k++){
+    const angle=PI/2*k+(index===0?0:PI/4);
+    obstacles.push({x:cos(angle)*leg,z:sin(angle)*leg,r:index===0?.85:.64});
+    if(index===0)obstacles.push({x:cos(angle)*3.052,z:sin(angle)*3.052,r:.862});
+  }
+  // Clearance for the low ends of the arrays, deployment ramps and scoop.
+  if(index!==0)for(const side of [-1,1]){
+    for(const x of index===1?[1.79,2.53,3.29]:[1.85,2.56,3.26,3.97])
+      obstacles.push({x:x*side,z:.24,r:index===1?.866:.95});
+  }
+  if(index===1)for(const z of [1.65,2.41,3.14])obstacles.push({x:0,z,r:1.047});
+  if(index===2)for(const [x,z] of [[1.78,2.14],[2.26,2.48],[2.68,2.83],[2.74,2.34]])
+    obstacles.push({x,z,r:.556});
+  const s={ground,mesh,site,earth,spots,obstacles,index,spawn:{x,z,tilt,yaw},
+    x,z,tilt,yaw,air:0,vy:0,pace:0,stride:0,distance:0,prints:[],trail:[[x,z]],foot:1,
+    drop:0,lifting:false,keys:new Set(),stick:[0,0],drag:null,look:null,zoom:1,light:0,
+    target:0,edge:false,elapsed:0,clean:false,seen:new Set(),info:'',hint:0,rover,driving:false};
+  walkSun(s,0);
+  return s;
+}
+function walkSun(s,index){
+  // Hour angle measured east of the meridian. This is a lighting study,
+  // independent of the date or the orientation of the hardware.
+  s.light=index;
+  const line=[1.19,.46,-1.26][index],b=(s.world?.point.lat??s.site.lat)*RAD;
+  s.sun=[sin(line),cos(line)*cos(b),cos(line)*sin(b)];
+}
+function walkJump(s){
+  if(walkRemote(s)||s.vy||s.air||s.drop||s.info)return false;
+  s.vy=1.78;
+  return true;
+}
+function walkBound(s,p=s,previous){
+  const driver=p!==s,margin=driver?.79:0;
+  const blocks=driver?[...s.obstacles.filter(o=>o!==p),{x:s.x,z:s.z,r:p.r-margin}]:s.obstacles;
+  const limit=!driver&&s.world&&moonField.grid?Infinity:walkLimit;
+  const clear=(x,z)=>hypot(x,z)<=limit+.00001&&
+    blocks.every(o=>hypot(x-o.x,z-o.z)>=o.r+margin-.00001);
+  for(let pass=0;pass<5;pass++){
+    let changed=false;
+    for(const o of blocks){
+      const a=p.x-o.x,b=p.z-o.z,radius=o.r+margin;
+      if(a*a+b*b>=(radius-.000001)**2)continue;
+      const r=hypot(a,b);
+      p.x=o.x+(r?a/r:0)*radius;
+      p.z=o.z+(r?b/r:1)*radius;changed=true;
+    }
+    const d=hypot(p.x,p.z);
+    if(d>limit){p.x*=limit/d;p.z*=limit/d;changed=true}
+    if(!changed)break;
+  }
+  // Resolve a bad bookmark inside overlapping keep-out areas. During a
+  // walk we already have a known clear point at the previous simulation step.
+  if(!clear(p.x,p.z)){
+    if(previous&&clear(...previous))[p.x,p.z]=previous;
+    else search:for(let radius=.09;radius<10;radius+=.18)for(let i=0;i<24;i++){
+      const x=p.x+radius*sin(i*PI/12),z=p.z+radius*cos(i*PI/12);
+      if(clear(x,z)){p.x=x;p.z=z;break search}
+    }
+  }
+  s.edge=hypot(p.x,p.z)>=limit-.01;
+}
+function walkPrint(s){
+  const side=s.foot*.114,a=moonGroundYaw(s);
+  s.prints.push({x:s.x+side*cos(a),z:s.z+side*sin(a),yaw:a+s.foot*.056});
+  s.foot*=-1;
+  if(s.prints.length>144)s.prints.shift();
+  s.printVersion=(s.printVersion||0)+1;
+}
+function walkStep(s,dt,side,forward,fast=false){
+  const speed=(fast?3.65:1.67)/max(1,hypot(side,forward));
+  const x=s.x,z=s.z,dx=side*cos(s.yaw)+forward*sin(s.yaw),dz=side*sin(s.yaw)-forward*cos(s.yaw);
+  const wasAirborne=s.air>0||s.vy>0;
+  const y0=walkFloor(s.mesh,x,z)+s.air;
+  if(s.world&&moonField.grid&&(side||forward)){
+    const origin=s.world.origin;
+    const next=moonAdvance(moonFrom(origin,x,z),s.yaw,side*dt*speed,forward*dt*speed);
+    [s.x,s.z]=moonLocal(origin,next.point);
+    s.yaw=next.yaw;
+  }else{s.x+=dx*dt*speed;s.z+=dz*dt*speed}
+  walkBound(s,s,[x,z]);
+  const d=hypot(s.x-x,s.z-z);
+  s.distance+=d;
+  s.pace=d/max(.0001,dt);
+  if(d>1e-6){
+    const yaw=moonGroundYaw(s);
+    s.strafe=((s.x-x)*cos(yaw)+(s.z-z)*sin(yaw))/d;
+    s.forward=((s.x-x)*sin(yaw)-(s.z-z)*cos(yaw))/d;
+  }
+  if(wasAirborne){
+    s.air=max(0,y0+s.vy*dt-.81*dt*dt-walkFloor(s.mesh,s.x,s.z));
+    s.vy=s.air?s.vy-1.62*dt:0;
+    if(!s.air){walkPrint(s);s.stride=0}
+  }else{
+    s.stride+=d;
+    const length=fast?1.05:.69;
+    if(s.stride>=length){s.stride%=length;walkPrint(s)}
+  }
+  const end=s.trail[s.trail.length-1];
+  if(hypot(s.x-end[0],s.z-end[1])>1.75){
+    s.trail.push([s.x,s.z]);if(s.trail.length>360)s.trail.shift();
+  }
+  if(d>0||s.edge)moonFollow(s);
+}
+function walkRemote(s){return s?.driving||s?.portrait}
+function walkCenter(s){return walkRemote(s)?s.spots[1]:s}
+function driveRover(s,dt,side,throttle,fast){
+  const r=s.rover,x=r.x,z=r.z;
+  // These speeds compress a traverse into an interactive visit.
+  const turn=clamp(side,-1,1)*dt*1.28;
+  const target=clamp(throttle,-1,1)*(fast?3.32:1.95);
+  r.speed+=clamp(target-r.speed,-dt*6,dt*6);
+  r.heading=shortAngle(r.heading+turn);
+  s.yaw=shortAngle(s.yaw+turn);
+  r.x+=sin(r.heading)*r.speed*dt;r.z-=cos(r.heading)*r.speed*dt;
+  walkBound(s,r,[x,z]);
+  const d=hypot(r.x-x,r.z-z);
+  r.range+=d;r.roll+=Math.sign(r.speed)*d/.182;
+  if(turn||d)r.revision++;
+  const tail=r.track.at(-1)||r.trail[0];
+  const u=tail.x??tail[0],v=tail.z??tail[1];
+  const count=floor(hypot(r.x-u,r.z-v)/.115);
+  if(count){
+    for(let i=1;i<=count;i++)r.track.push({x:lerp(u,r.x,i/count),z:lerp(v,r.z,i/count),heading:r.heading});
+    if(r.track.length>600)r.track.splice(0,r.track.length-600);
+    s.printVersion=(s.printVersion||0)+1;
+  }
+  const prev=r.trail.at(-1);
+  if(hypot(r.x-prev[0],r.z-prev[1])>.98){
+    r.trail.push([r.x,r.z]);if(r.trail.length>500)r.trail.shift();
+  }
+}
+function walkCamera(s,w,h){
+  const t=smooth(s.drop),height=exp(6.55*t)-1;
+  const offset=.43*height;
+  const x=s.x-offset*sin(s.yaw),z=s.z+offset*cos(s.yaw);
+  const bob=still||s.air||s.drop?0:.034*s.pace/2*sin(s.distance*TAU/.74);
+  const y=(moonAirspace(s)?0:walkFloor(s.mesh,x,z))+1.66+s.air+height+bob+(s.flight?.height||0);
+  let tilt=lerp(s.tilt,-1.18,smooth(1.8*t)),yaw=s.yaw;
+  let focal=min(.895*h,.855*w)*s.zoom;
+  // Bending over puts the visor in front of the pressure suit. Keep
+  // remote cameras and the ranging instrument independent of this pose.
+  const onFoot=!walkRemote(s)&&!s.echo&&!s.drop&&!s.flight;
+  const bend=onFoot?smooth((-tilt-.46)/1.06):0;
+  const lean=onFoot?.318*smooth((-tilt-.08)/.38)+.11*bend:0;
+  const gear=onFoot&&tilt<-.46;
+  tilt-=.046*bend;
+  const groundYaw=yaw-(s.world?.twist||0);
+  const eye=s.driving?roverPose(s).camera:s.portrait?miniCamera(s):
+    [x+lean*sin(groundYaw),y-.098*bend,z-lean*cos(groundYaw)];
+  if(s.portrait)focal=min(.898*h,.468*w)*s.zoom;
+  if(s.echo){
+    // Frame the experiment beside the timing panel from the visitor's
+    // actual position. Closing the panel restores the original lens.
+    const [u,v,q]=add(walkReflector(s),eye,-1);
+    const land=w>h,range=hypot(u,v,q);
+    const lens=range*min(w*.46,h*(land?.58:.34));
+    focal=clamp(lens,min(.89*h,.85*w),min(6.3*h,6*w));
+    tilt=Math.atan2(v,hypot(u,q));
+    const angle=land?Math.atan(min(193,w*.245)/(focal*cos(tilt))):0;
+    yaw=Math.atan2(u,-q)-angle;
+    tilt=Math.atan2(v,hypot(u,q)*cos(angle))-(land?0:Math.atan(.282*h/focal));
+  }
+  const forward=[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
+  const right=[cos(yaw),0,sin(yaw)],up=cross(right,forward);
+  function project(p){
+    const delta=add(p,eye,-1),depth=dot(forward,delta);
+    const a=focal/max(.01,depth);
+    return {x:w*.5+a*dot(right,delta),y:h*.5-a*dot(up,delta),depth};
+  }
+  return {eye,forward,right,up,focal,project,w,h,height,gear};
+}
+function walkAim(s,id){
+  let delta;
+  if(id==='earth'){
+    if(s.earth[1]<=0)return;
+    if(s.earthFocus){
+      const p=s.earthFocus;
+      s.earthFocus=null;
+      s.look={from:s.yaw,lower:s.tilt,zoom:s.zoom,dy:shortAngle(p.yaw-s.yaw),tilt:p.tilt,to:p.zoom,time:0};
+      if(still)walkPan(s,1);
+      return;
+    }
+    s.earthFocus={yaw:s.yaw,tilt:s.tilt,zoom:s.zoom};
+    delta=s.earth;
+  }else{
+    s.earthFocus=null;
+    const o=walkStop(s,id);
+    if(!o)return;
+    s.target=id;
+    const eye=walkCamera(s,1,1).eye;
+    delta=[o.x-eye[0],walkFloor(s.mesh,o.x,o.z)+o.h-eye[1],o.z-eye[2]];
+  }
+  const yaw=Math.atan2(delta[0],-delta[2]),tilt=Math.atan2(delta[1],hypot(delta[0],delta[2]));
+  s.look={from:s.yaw,lower:s.tilt,zoom:s.zoom,dy:shortAngle(yaw-s.yaw),tilt,to:id==='earth'?5:1,time:0};
+  if(still)walkPan(s,1);
+}
+function walkPan(s,dt){
+  const a=s.look;
+  const f=smooth((a.time+=dt)/.85);
+  s.yaw=a.from+a.dy*f;s.tilt=lerp(a.lower,a.tilt,f);s.zoom=lerp(a.zoom,a.to,f);
+  if(f>=1)s.look=null;
+}

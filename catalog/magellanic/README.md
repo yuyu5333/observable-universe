@@ -24,7 +24,7 @@ The identification files can change when the survey revises an entry. Their exac
 
 **Observed.** The archive supplies the sky directions and classifications. The sample uses circular fields of view. A star’s presence in a field does not establish galaxy membership. Projection, foreground variables, survey coverage and selection affect the apparent patterns. This sample includes only two classes of stars.
 
-**Inferred.** Each measured ray intersects a plane perpendicular to the adopted center direction. The distances match the [atlas landmarks](../../landmarks-sources.md). The field diameters follow the approximate extents in [NASA’s universe glossary](https://science.nasa.gov/universe/glossary/).
+**Inferred.** Each measured ray intersects a plane perpendicular to the adopted center direction. The distances match the [atlas landmarks](../landmarks/landmarks-sources.md). The field diameters follow the approximate extents in [NASA’s universe glossary](https://science.nasa.gov/universe/glossary/).
 
 | Field | Center RA | Center Dec | Adopted distance | Field radius |
 | --- | ---: | ---: | ---: | ---: |

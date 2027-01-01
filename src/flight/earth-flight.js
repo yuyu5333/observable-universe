@@ -154,10 +154,10 @@ function quickSolarVisitFrame(now){
   earthFlightPose(time,anim.solarRoute);
   dirty=true;
   if(time===anim.ms){
-    const {nextVisit,playOrbit,enterCupola}=anim;
+    const {nextVisit,playOrbit,enterCupola,land}=anim;
     anim=null;goal=level;
     if(visit.leo&&!still&&playOrbit!==false)setVisitPlaying(true);
-    arriveAtVisit(nextVisit,enterCupola);
+    arriveAtVisit(nextVisit,enterCupola,land);
   }
 }
 $('#earth-open').onclick=()=>openVisit('earth');

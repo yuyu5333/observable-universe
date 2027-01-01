@@ -1,10 +1,8 @@
 'use strict';
 // Original, schematic meshes. Axes, equipment and wing angles are for
 // inspection, independent of the observed orbital elements. Build on demand.
-function craftMesh(o){
-  if(o.mesh)return o.mesh;
+function craftKit(){
   const X=[1,0,0],Y=[0,1,0],Z=[0,0,1],axes=[X,Y,Z],vtx=[];
-  let cupola;
   // RGB and surface finish. Panels use local coordinates for the cell grid.
   const shell=[229,232,240,1],al=[171,186,201,1],joint=[97,111,131,1],
     dark=[29,36,49,0],rim=[225,204,159,1],gold=[230,159,64,2],ink=[8,16,27,0],
@@ -81,6 +79,14 @@ function craftMesh(o){
       tube(add(p,axis,-1.4*r),add(p,axis,1.4*r),r*1.65,joint,r*1.65,8);
     }
   }
+  return {X,Y,Z,axes,vtx,shell,al,joint,dark,rim,gold,ink,cells,copper,white,blue,amber,
+    glass,foil,vertex,face,box,tube,strut,collar,module,wingFrame,panel,dish,arm};
+}
+function craftMesh(o){
+  if(o.mesh)return o.mesh;
+  let cupola;
+  const {X,Y,Z,axes,vtx,shell,al,joint,dark,rim,gold,ink,cells,copper,white,blue,amber,
+    glass,foil,vertex,face,box,tube,strut,collar,module,wingFrame,panel,dish,arm}=craftKit();
   // Nominal metres. The local -Z face of Tranquility points toward Earth.
   // Window frames, seals and shutters move in the same mesh as the station.
   // The shutter angles are fixed for a clear approach to all seven panes.

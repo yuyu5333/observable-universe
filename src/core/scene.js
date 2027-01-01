@@ -567,6 +567,7 @@ function paintGalaxies(c,visibility){
   }
 }
 function render(){
+  if(visit.walk){dirty=false;renderWalk(visit.walk);return}
   surveyLayer=null;
   frameAtlas();
   dirty=false;gpu.begin(W,H,DPR);pen.clearRect(0,0,W,H);

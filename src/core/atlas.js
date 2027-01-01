@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  camera:'<path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/><path d="M18 10h.5"/>',
+  walk:'<path d="m13 4 .2-.2m1.2 1.1a1.8 1.8 0 1 1 0-3.6 1.8 1.8 0 0 1 0 3.6ZM6 12l1.5-4L12 7l4 4h3m-7-4-1.6 7 4.6 2 1.2 5.5m-6-8L8.8 18 5 21M4 7l1-2 3 .3"/>',
   replay:'<path d="M3 3v6h6M3.2 9a9 9 0 1 1 .5 7"/>',
   dawn:'<path d="M2 17h20M6 17a6 6 0 0 1 12 0M12 4v3M2 9l2 2m18-2-2 2M7 21h10"/>',
   satellite:'<g transform="rotate(-35 12 12)"><rect x="9" y="8" width="6" height="8" rx="1.3"/><path d="M1 9h6v6H1zM17 9h6v6h-6zM7 12h2m6 0h2M4 9v6m16-6v6M10 6q2-3 4 0m-2 10v3"/></g>',

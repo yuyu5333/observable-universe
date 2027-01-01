@@ -24,6 +24,7 @@ function visitDestination(){
   if(!host&&nucleusOf(focus)&&detailPower()>1.45)return nucleusOf(focus);
   if(!host||visit.observation)return null;
   if(host===earth&&visit.body===orbitGroup.id)return orbiters[0];
+  if(host===earth&&siteById(visit.body)&&flags.model&&!pilot.free)return walkEntry;
   if(host===earth&&visit.body==='iss'&&flags.model&&!visit.leo.fresh&&!visit.leo.requesting)return cupolaEntry;
   if(host===jupiter){
     if(visit.body===galileanSystem.id)return galileans[0];
@@ -92,6 +93,7 @@ function visitPose(body){
 // Moon and two approaches a landing site. A takeover can stop in between.
 const lunarLeg=id=>siteById(id)?2:id==='moon'?1:0;
 function resetVisit(body='',time=0,h=null){
+  if(visit.walk||visit.loadingWalk)endWalk(false);
   visit.cupola=null;
   visit.body=body;visit.time=Number.isFinite(time)&&time>=0&&time<=1?time:0;
   visit.playing=false;visit.scrubbing=false;visit.transition=null;
@@ -155,7 +157,9 @@ function restoreVisit(h){
     h=new URLSearchParams(h);h.set('visit','cupola');h.set('board','1');
   }
   const windowView=h.get('visit')==='cupola';
-  const id=windowView?'iss':h.get('visit');
+  const onFoot=h.get('visit')==='moonwalk'||h.get('view')==='surface'&&h.get('visit')==='moon';
+  const rover=h.get('visit')==='yutu-2';
+  const id=windowView?'iss':rover?'change-4':onFoot?'apollo-11':h.get('visit');
   const host=Object.keys(visitHosts).find(key=>visitHosts[key].includes(id));
   if(!host&&id){
     const target=flightTarget(byId(id));
@@ -180,9 +184,11 @@ function restoreVisit(h){
     shift:mul(add(worldPosition(focus),targetAt(scales[level]),-1),1/scales[level])};
   if(visit.leo&&!still&&!h.has('utc')&&h.get('play')!=='0')visit.playing=true;
   if(windowView||h.get('view')==='cupola')stepInside(h);
+  if(onFoot||rover||h.get('view')==='surface')landAtSite(h);
   return true;
 }
 function openVisit(body,observed=false,localZoom){
+  if(body==='moonwalk'||body==='yutu-2'){requestWalk(body==='yutu-2');return}
   if(moonView(body)){loadLunarMaps();retryLunarMaps()}
   if(body==='cupola'){watchSunrise();return}
   const id=Object.keys(visitHosts).find(key=>visitHosts[key].includes(body));
@@ -347,6 +353,8 @@ function visitHud(){
   if(panel.link!==dest){panel.link=dest;displayFlight(cruise)}
   const sites=$('#lunar-sites');
   sites.hidden=host!==earth||!moonView(visit.body);
+  $('#walk-enter').hidden=sites.hidden||!flags.model;
+  $('#walk-enter span').textContent=siteById(visit.body)?'Land here':'Land at Apollo 11';
   const inOrbit=host===earth&&!!visit.leo;
   const onEarth=host===earth&&sites.hidden&&!inOrbit;
   panel.classList.toggle('in-orbit',inOrbit);
@@ -446,6 +454,7 @@ function adjustVisitClock(){
   stopTour();setSpin(false);dismiss();
 }
 function initVisitControls(){
+  initWalk();
   initCupola();
   initEarthControls();
   initOrbitControls();

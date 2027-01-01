@@ -161,8 +161,13 @@ function watchSunrise(){
     anim.departing=true;
   }
 }
-function arriveAtVisit(next,enter){
+function arriveAtVisit(next,enter,land){
   if(next)openVisit(next);
+  if(land){
+    if(anim)anim.land=land;
+    else if(visit.body===land||land==='yutu-2'&&visit.body==='change-4')landAtSite(null,land==='yutu-2');
+    return;
+  }
   if(enter){
     if(visit.leo){
       if(visit.leo.fresh||visit.leo.requesting)visit.leo=readOrbitClock();

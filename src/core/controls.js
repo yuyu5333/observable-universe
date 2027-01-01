@@ -27,7 +27,7 @@ function displayFlight(direction){
       continue;
     }
     const subject=next&&d<0&&!on;
-    const target=subject&&({'alpha-centauri-c':'Proxima','alpha-centauri-a':'Star A','proxima-b':'Proxima b',proxima:'Planets','galilean-moons':'Moons','galileo-regio':'Regio','sgr-a':'Sgr A*',cupola:'Cupola'})[next.id];
+    const target=subject&&({'alpha-centauri-c':'Proxima','alpha-centauri-a':'Star A','proxima-b':'Proxima b',proxima:'Planets','galilean-moons':'Moons','galileo-regio':'Regio','sgr-a':'Sgr A*',cupola:'Cupola',moonwalk:'Land'})[next.id];
     if(!on&&d>0&&parent){
       const short={'galactic-center':'Center','alpha-centauri':'Trio','alpha-centauri-ab':'Pair',
         'alpha-centauri-c':'Star C',proxima:'Planets','galilean-moons':'Moons',satellites:'Orbits'};
@@ -177,12 +177,13 @@ function save(){
   if(!atlasStarted)return;
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
+    if(visit.walk?.lifting||visit.walk?.retryPosition||visit.loadingWalk)return;
     // At a distant target, rounding the log radius and pan independently
     // would move a paused camera sideways when a shared URL reopens.
     const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift]
       .map((x,i)=>pilot.free||focus&&i!==1&&i!==2?+x.toPrecision(14):+x.toFixed(5));
     const hash=m31.active?m31Hash():'v='+nums.join(',')+orbitHash()+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'')+variableHash()+visitHash()+pilotHash();
-    try{history.replaceState(null,'','#'+hash)}catch{}
+    try{history.replaceState(null,'','#'+hash+walkHash())}catch{}
   },200);
 }
 function restore(){
@@ -224,6 +225,7 @@ function restore(){
       state.zoom=scaleAt(level)*arrivalZoom(focus,lens.id)/scales[focus.stage];
     if(visitHosts[focus?.id])resetVisit(visitHosts[focus.id].includes(h.get('body'))?h.get('body'):focus.id,Number(h.get('phase')),h);
     if(h.get('view')==='cupola'&&!h.has('id'))stepInside(h);
+    if(h.get('view')==='surface'&&!h.has('id'))landAtSite(h);
     const sel=byId(h.get('id'));
     selected=null;detail.hidden=true;
     if(sel)showDetail(sel);
@@ -441,7 +443,7 @@ $('#info').onclick=()=>{
   if(stage)selectObject(stage);else openManual(true);
 };
 function zoom(n){
-  if(!n)return;
+  if(!n||visit.walk||visit.loadingWalk)return;
   if(visit.cupola){cupolaZoom(n);return}
   queueAfterSurvey();
   if(journey.active||cruise||pressedFlight||held.has('w')||held.has('s'))haltFlight({keepOrbit:true});
@@ -468,6 +470,7 @@ for(const [button,d] of [[$('#plus'),-1],[$('#minus'),1]]){
   button.onclick=e=>{if(e.detail===0)zoom(d*.54)};
 }
 $('main').addEventListener('wheel',e=>{
+  if(visit.walk||visit.loadingWalk)return;
   if(e.target.closest('.panel,header,nav'))return;
   e.preventDefault();zoom(clamp(e.deltaY*(e.deltaMode===1?.095:e.ctrlKey?.021:.0045),-.81,.81));
 },{passive:false});
@@ -485,7 +488,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.target.closest('#options,#layers'))closeOptions();
 });
 const simplify=s=>s.toLowerCase().replace(/[\s'’\-−·]/g,'');
-const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','satellites','cupola','triple-transit','m87-star',
+const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','satellites','cupola','triple-transit','m87-star',
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
@@ -494,6 +497,7 @@ function suggestedObjects(){
   return [...new Set([...local,...standard])];
 }
 function searchSymbol(o){
+  if(o===walkEntry||o===roverEntry)return icon('walk');
   if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
@@ -726,8 +730,9 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
   }
 };
 window.addEventListener('keydown',e=>{
-  if(!atlasStarted||manual.open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(visit.walk||visit.loadingWalk){walkKey(e,k);return}
   if(visit.cupola){cupolaKey(e,k);return}
   if(anim?.enterCupola){
     if(k===' '&&!e.target.closest('button')){
@@ -769,10 +774,12 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>{
+  if(visit.walk){if(visit.walk.keys.delete(e.key.toLowerCase())){dirty=true;save()}return}
   if(held.delete(e.key.toLowerCase())){dirty=true;save()}
   straight=e.shiftKey;
 });
 function suspendFlight(){
+  if(visit.walk){releaseWalk(visit.walk);save();return}
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   else haltFlight();
@@ -795,6 +802,12 @@ function flyKeys(dt){
 let last=0,lastSave=0,lastOrbit=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
+  if(visit.walk){
+    if(!document.hidden)advanceWalk(visit.walk,dt);
+    if(dirty)render();
+    requestAnimationFrame(tick);
+    return;
+  }
   advanceVisit(dt);
   if(anim?.enterCupola&&!anim.paused)anim.frameTime=now;
   if(anim?.paused){/* Keep the current frame until the transfer resumes. */}
@@ -842,11 +855,11 @@ function tick(now){
       level=levelAt(exp(lerp(Math.log(scaleAt(anim.level)),Math.log(scaleAt(anim.i)),f)));
     }
     if(f>=1){
-      const {home,nextVisit:next,playOrbit,enterCupola}=anim;
+      const {home,nextVisit:next,playOrbit,enterCupola,land}=anim;
       if(anim.retreat)focus=null;
       state=s;level=goal;anim=null;
       if(playOrbit&&visit.leo&&!still)setVisitPlaying(true);
-      if(next||enterCupola)arriveAtVisit(next,enterCupola);
+      if(next||enterCupola||land)arriveAtVisit(next,enterCupola,land);
       else if(home){
         setSpin(!still);
         // Keep custom layer choices shareable. A default home visit
@@ -904,6 +917,7 @@ window.addEventListener('resize',resize);
 motionQuery.addEventListener?.('change',e=>{
   still=e.matches;
   if(!still)return;
+  if(visit.walk)skipWalkFlight();
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   if(touring){stopTour();stopMove()}
@@ -925,6 +939,7 @@ function launchAtlas(){
   followFlightLink();
 }
 function applyLink(){
+  if($('#walk-picker').open)$('#walk-picker').close();
   haltFlight();stopMove();stopTour();setSpin(false);dismiss();clearTimeout(saveTimer);
   restore();resize();followFlightLink();
 }
@@ -1002,7 +1017,7 @@ function launchLocalVisit(){
   const catalogs=linkCatalogs(h);
   if(catalogs.missing)return;
   const id=h.get('visit'),host=h.get('near'),course=h.get('course');
-  const local=id?id==='cupola'||Object.values(visitHosts).some(ids=>ids.includes(id)):
+  const local=id?id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
   if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
@@ -1018,15 +1033,16 @@ window.addEventListener('DOMContentLoaded',()=>{
   const files=$$('script[data-survey]');
   if(!files.length){finishSurveys();return}
   const needed=linkCatalogs(new URLSearchParams(location.hash.slice(1)));
-  const priority=file=>Number(needed.stars&&file.dataset.survey.startsWith('catalog/stars/')||
-    needed.galaxies&&file.dataset.survey.startsWith('catalog/galaxy-data'));
+  const linkSource=file=>file.dataset.survey.match(/\/(star|galaxy)-data\.js(?:\?|$)/)?.[1];
+  const priority=file=>Number(needed.stars&&linkSource(file)==='star'||
+    needed.galaxies&&linkSource(file)==='galaxy');
   files.sort((a,b)=>priority(b)-priority(a));
   const loads=files.map(file=>new Promise(resolve=>{
     const script=document.createElement('script');
     script.src=file.dataset.survey;
     script.onload=script.onerror=()=>{
       dirty=true;resolve();
-      if(/^catalog\/(stars\/|galaxy-data)/.test(file.dataset.survey))catalogArrived();
+      if(linkSource(file))catalogArrived();
     };
     document.head.append(script);
   }));

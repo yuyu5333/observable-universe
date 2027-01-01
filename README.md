@@ -15,6 +15,7 @@ Choose **Explore** beside the search box to browse black holes, the hypothetical
 | **ISS Sunrise** | Watch the Sun cross Earth’s limb in a [simulated Cupola](catalog/orbits/README.md#sunrise-through-the-cupola). Drag to look around the cabin. Choose **Earth** to look straight down, **Horizon** to turn back or **Next pass** to watch another sunrise. |
 | [Satellites](https://yuyu5333.github.io/observable-universe/#visit=satellites) | Choose a marker or a name to follow the [ISS](https://yuyu5333.github.io/observable-universe/#visit=iss), [Tiangong](https://yuyu5333.github.io/observable-universe/#visit=tiangong), [Hubble](https://yuyu5333.github.io/observable-universe/#visit=hubble) or [Landsat 9](https://yuyu5333.github.io/observable-universe/#visit=landsat-9). Drag to inspect the spacecraft. Try [sunrise over Earth](https://yuyu5333.github.io/observable-universe/#visit=tiangong&utc=2026-12-30T07:50:07Z). |
 | [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
+| [Moonwalk](#walk-on-the-moon) | Land in first person, time a laser echo at Apollo 11, drive Yutu 2 at Chang’e 4 or frame a portrait of Chang’e 6 from its camera rover. |
 | [Mars](https://yuyu5333.github.io/observable-universe/#visit=mars) | Fly over [Valles Marineris](https://yuyu5333.github.io/observable-universe/#visit=valles-marineris). Compare [Olympus Mons](https://yuyu5333.github.io/observable-universe/#visit=olympus-mons&map=height) with [Hellas Planitia](https://yuyu5333.github.io/observable-universe/#visit=hellas-planitia&map=height) and tap the globe to sample the terrain. |
 | [Jupiter](https://yuyu5333.github.io/observable-universe/#visit=great-red-spot&map=compare) | Slide across the Great Red Spot to see it through Hubble’s 889 nm filter. Tap a cloud to read all four bands. |
 | [Galilean moons](https://yuyu5333.github.io/observable-universe/#visit=galilean-moons) | Play the orbits. Open the [triple transit](https://yuyu5333.github.io/observable-universe/#visit=triple-transit) and tap a shadow to meet the moon that cast it. |
@@ -34,6 +35,24 @@ On Earth, choose **Satellites** to play a day in low Earth orbit. Select the spe
 **Now** switches to a current estimate at 1×. **Replay** returns to the dated flight.
 
 The other local clocks show elapsed model time or a date and time in UT for Jupiter’s moons. A saved link restores the chosen phase at rest. Most local views allow 3.25× magnification at a fixed atlas radius. On Europa, Ganymede and Callisto, choose **Locate** and **Close-up** to reach a more detailed map. Manual zoom reaches 72× on Europa and 22× on Ganymede and Callisto. **Fly out** reverses the zoom and rejoins the wider atlas. Choose **Back to overview** to return directly.
+
+## Walk on the Moon
+
+Choose **Moonwalk** on the Milky Way screen. Pick **Start on surface** for immediate exploration or **Fly in** to watch the approach and descent. From lunar orbit, select a landing site and choose **Land here**. If your device requests reduced motion, landing is immediate.
+
+- **Apollo 11** · Choose **Laser echo** to walk to the reflector. Send a pulse, then compare a measured 1969 round trip with a calculation at the mean Earth–Moon distance. Press **T** to find Earth in the sky.
+- **Chang’e 4** · Choose **Drive Yutu 2**. Drive and reverse with **W/S**, steer with **A/D** and drag to pan the mast camera. Look back to see your simulated astronaut and the tracks you made. Press **V** to go back on foot.
+- **Chang’e 6** · Press **V** for the miniature rover’s low camera. Drag to compose a portrait of the lander and press **Space** for the shutter.
+
+On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run and press **Space** to jump. Look down to see your boots. Press **M** to compare an orbital photograph with the terrain, tap to set a destination and select **Walk to pin**. Steer to take over. Press **E** to inspect a marker, **L** to change the light, **C** to take a local PNG photo or **H** for help. Choose **Orbit** to return.
+
+**Travel between sites.** At Apollo 11, open **Moon map** (**N**), choose **Chang’e 4** and select **Fly there**. The route covers about 3,934 km of lunar surface. Pause with **Space**, or steer to take control. **Land here** brings you down at your current coordinates, where you can continue on foot.
+
+**Choose a destination.** Tap anywhere on the map or press **Tab** to focus it. Use the arrow keys to move the pin and hold **Shift** for finer adjustments. **Enter** starts the trip. Close the map with **Esc** to keep your current course.
+
+**Fly manually.** Press **G** to take off or land. Fly with **WASD**, use **Q / E** to descend or climb, and adjust the speed with **− / +**. Hold **Shift** for a boost. Press **Space** for hands-free cruise. Choose **Face target** on the Moon map for a bearing to follow on foot or in flight.
+
+The three 360 m field maps use LROC stereo terrain. Your walk can continue past every map edge onto the global LOLA grid, which has about 1.9 km spacing at the equator. Local detail between surveys, flight speeds, lighting, equipment, astronauts and rover routes are simulated. The [field guide](catalog/walk/README.md) describes the data, limitations and controls.
 
 ## Four flights from the Milky Way
 
@@ -139,10 +158,18 @@ One perspective camera navigates a shared light-year coordinate system. The targ
 - **Nearby Stars** uses 14,184 stars within 320 light-years from the [HYG v4.0 extract](catalog/stars/source.md). Search includes all 24,577 entries. The colors approximate B−V. The atlas flags missing values and simulates the surfaces.
 - **Milky Way** and **Local Group** combine selected sky coordinates and distances with procedural galaxy illustrations. Our model draws inspiration from [NASA’s Spitzer-based Milky Way illustration](https://science.nasa.gov/resource/the-milky-way-galaxy/). A central bar connects two prominent arms, with fainter branches and a short spur near the Sun. The spiral curves, dust lanes, brightness, colors and individual simulated clusters are illustrative. The opening camera orbits the disk normal while the landmarks stay fixed. Galaxy sizes are enlarged for visibility.
 - **Close views** of nebulae, clusters and quasar interiors are artistic interpretations. Local views use a mix of measured maps and modeled surfaces. Open each object’s information panel for its sources and assumptions. The date on the Jupiter system clock applies only to the local satellite geometry.
-- **Nearby Galaxies** and **Cosmic Web** show subsets of the [2MRS extract](catalog/galaxy-source.md). Its 43,390 estimated distances use a low-redshift Hubble approximation. The gap near the Milky Way reflects survey selection. Close views use broad catalog classifications and approximate projected sizes. Their internal features are simulated.
+- **Nearby Galaxies** and **Cosmic Web** show subsets of the [2MRS extract](catalog/galaxies/galaxy-source.md). Its 43,390 estimated distances use a low-redshift Hubble approximation. The gap near the Milky Way reflects survey selection. Close views use broad catalog classifications and approximate projected sizes. Their internal features are simulated.
 - **Observable Universe** marks the particle horizon and last scattering at approximate present-day comoving radii of 46.1 and 45.2 billion light-years. Each distance applies in all directions. The field of view smoothly reframes the web as you fly out. Filaments trace deformed edges between synthetic voids, with depth fading and illustrative colors inspired by [ESA’s example from Illustris](https://www.esa.int/media/simulation-of-the-cosmic-web). The highlighted galaxies and quasars use approximate measured directions and inferred distances. The background stars are decorative.
 
-For details, see [landmarks and distance methods](landmarks-sources.md), [MIT's cosmology calculations](https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15) and [NASA's overview of cosmic structure](https://science.nasa.gov/universe/galaxies/large-scale-structures/). Use **Layers** to hide the background or simulated structures. Search accepts named landmarks and identifiers from HYG, 2MRS and the M31 fields.
+For details, see [landmarks and distance methods](catalog/landmarks/landmarks-sources.md), [MIT's cosmology calculations](https://web.mit.edu/8.286/www/quiz22/q3sols-euf22.pdf#page=15) and [NASA's overview of cosmic structure](https://science.nasa.gov/universe/galaxies/large-scale-structures/). Use **Layers** to hide the background or simulated structures. Search accepts named landmarks and identifiers from HYG, 2MRS and the M31 fields.
+
+## Project layout
+
+- [src/core](src/core) contains the atlas, camera, rendering loop and controls. [src/flight](src/flight) holds guided journeys and free flight.
+- [src/galaxies](src/galaxies), [src/stars](src/stars) and [src/gravity](src/gravity) cover galaxies, stellar systems and compact objects.
+- [src/solar](src/solar), [src/earth](src/earth), [src/moon](src/moon) and [src/jupiter](src/jupiter) hold the Solar System views and lunar exploration.
+- [src/orbits](src/orbits) contains satellite motion and spacecraft meshes. [src/cupola](src/cupola) renders the station interior and orbital sunrise.
+- [catalog](catalog) holds the data, source notes and tools that regenerate the assets. Each feature keeps its styles beside its scripts. The root HTML defines their load order.
 
 ## Run locally
 
@@ -150,7 +177,9 @@ For a portable offline file, run `node build.mjs` and open `dist/index.html`. No
 
 WebGL renders luminous volumes. When WebGL is unavailable, Canvas projects the same disk coordinates onto thin luminous layers, retains the 3D point fields and supports both WISE bands. Canvas samples the largest point clouds and gravitational lens views more sparsely to keep navigation responsive.
 
-After editing the JavaScript or CSS, run `node build.mjs --stamp` to refresh the content-based asset URLs in the root page, then run `node test.mjs`. Only modified assets get new URLs. The standalone build embeds the files and needs no network access.
+After editing the JavaScript or CSS, run `node build.mjs --stamp` to refresh the content-based asset URLs in the root page. Only modified assets get new URLs. The standalone build embeds the files and needs no network access.
+
+Run `node test.mjs` after moving files. It checks the spelling and case of the page’s asset paths and relative documentation links before exercising navigation and rendering.
 
 ## Data credits
 

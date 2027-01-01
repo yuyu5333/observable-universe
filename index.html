@@ -7,14 +7,16 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="atlas.css?v=f7341f9288e0">
-<link rel="stylesheet" href="m31.css?v=bddf46ca03a8">
-<link rel="stylesheet" href="journey.css?v=7c930d99209b">
-<link rel="stylesheet" href="group.css?v=ac2fa53f2a31">
-<link rel="stylesheet" href="visits.css?v=94b54a046b03">
-<link rel="stylesheet" href="solar.css?v=3b40821d3b5b">
-<link rel="stylesheet" href="jupiter.css?v=a7699be891df">
-<link rel="stylesheet" href="cupola.css?v=007219575de2">
+<link rel="stylesheet" href="src/core/atlas.css?v=f7341f9288e0">
+<link rel="stylesheet" href="src/galaxies/m31.css?v=bddf46ca03a8">
+<link rel="stylesheet" href="src/flight/journey.css?v=7c930d99209b">
+<link rel="stylesheet" href="src/galaxies/group.css?v=ac2fa53f2a31">
+<link rel="stylesheet" href="src/core/visits.css?v=94b54a046b03">
+<link rel="stylesheet" href="src/solar/solar.css?v=3b40821d3b5b">
+<link rel="stylesheet" href="src/jupiter/jupiter.css?v=a7699be891df">
+<link rel="stylesheet" href="src/cupola/cupola.css?v=007219575de2">
+<link rel="stylesheet" href="src/moon/walk.css?v=0d66ff5af260">
+<link rel="stylesheet" href="src/moon/moon-nav.css?v=d1cf92730092">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -95,6 +97,9 @@
         <i data-icon="play"></i><span>Play flight</span><small id="sunrise-length"></small>
       </button>
     </div>
+    <button id="walk-pick" aria-haspopup="dialog" aria-controls="walk-picker" aria-label="Moonwalk · Choose a landing site">
+      <i data-icon="walk"></i><span>Moonwalk</span><small>Choose a landing site</small><i data-icon="step"></i>
+    </button>
   </div>
   <figure id="eht-figure" hidden>
     <img hidden id="eht-sgr-a" alt="Event Horizon Telescope reconstruction of Sagittarius A*" data-map="catalog/eht/sgr-a-9588fabe12de.jpg">
@@ -207,6 +212,7 @@
       <span>Sunrise</span>
     </button>
     <div id="lunar-sites" role="group" aria-label="Lunar landing sites" hidden></div>
+    <button id="walk-enter" hidden title="Explore on foot in first person"><i data-icon="walk"></i><span>Land here</span><small>Moonwalk</small><i data-icon="inward"></i></button>
     <div id="orbit-map" class="glass" role="group" aria-label="Ground tracks" hidden>
       <div id="orbit-map-title"><span>Ground tracks</span><span id="orbit-map-range">Last orbit</span></div>
       <div id="orbit-map-pins">
@@ -327,6 +333,155 @@
     <button id="transfer-skip">Skip to ISS<i data-icon="step"></i></button>
     <button id="transfer-exit" aria-label="Exit flight to ISS" title="Take control here · Esc"><i data-icon="close"></i></button>
   </section>
+  <div id="walk-load" class="glass" role="status" hidden>
+    <span>Reading lunar terrain…</span><button id="walk-cancel">Cancel</button>
+  </div>
+  <section id="walk" aria-label="Moonwalk" hidden>
+    <canvas id="walk-sky" aria-hidden="true"></canvas>
+    <canvas id="walk-world" aria-hidden="true"></canvas>
+    <canvas id="walk-glass" tabindex="0" role="application" aria-label="Lunar surface. Move with WASD and look with the arrow keys. G to take off or land. N for the Moon map. H for controls."></canvas>
+    <div id="walk-console">
+      <div id="walk-top">
+        <button id="walk-orbit" title="Return to orbit · Esc"><i data-icon="orbit"></i><span>Orbit</span></button>
+        <div id="walk-site"><b></b><small></small></div>
+        <div id="walk-tools">
+          <button id="walk-light" aria-label="Change sunlight" title="Change simulated sunlight · L"><i data-icon="dawn"></i><span>Morning</span></button>
+          <button id="walk-shot" title="Take a photo · C" aria-label="Take a photo"><i data-icon="camera"></i></button>
+          <button id="walk-clean" title="Hide controls · I" aria-label="Hide surface controls"><i data-icon="eye"></i></button>
+          <button id="walk-help" title="Controls and sources · H" aria-label="Moonwalk controls and sources"><i data-icon="help"></i></button>
+          <button id="walk-full" title="Full screen · F" aria-label="Full screen"><i data-icon="full"></i></button>
+        </div>
+      </div>
+      <div id="moon-go" role="group" aria-label="Lunar navigation" hidden>
+        <button id="moon-map" title="Choose a destination · N"><i data-icon="orbit"></i>Moon map</button>
+        <button id="moon-lift" title="Take off or land · G"><i data-icon="inward"></i><span>Take off</span></button>
+      </div>
+      <div id="moon-course" hidden>
+        <button id="moon-aim" title="Face destination"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1 21 22 12 17 3 22Z"/></svg><span></span></button>
+        <button id="moon-clear" aria-label="Clear destination"><i data-icon="close"></i></button>
+      </div>
+      <section id="moon-deck" aria-label="Lunar flight" hidden>
+        <div id="moon-readings"><span id="moon-stage"></span><b id="moon-height" title="Altitude above terrain"></b><b id="moon-speed" title="Ground speed"></b></div>
+        <div id="moon-progress" hidden><i></i></div>
+        <div id="moon-manual">
+          <div id="moon-throttle">
+            <button id="moon-slower" title="Slower · −" aria-label="Slower"><i data-icon="minus"></i></button>
+            <b id="moon-pace" title="Selected speed"></b>
+            <button id="moon-faster" title="Faster · +" aria-label="Faster"><i data-icon="plus"></i></button>
+          </div>
+          <button id="moon-cruise" title="Fly forward or hover · Space">Cruise</button>
+          <button id="moon-lower" title="Descend · Q" aria-label="Descend"><i data-icon="outward"></i></button>
+          <button id="moon-higher" title="Climb · E" aria-label="Climb"><i data-icon="inward"></i></button>
+        </div>
+        <div id="moon-auto" hidden>
+          <button id="moon-pause" title="Pause or resume · Space">Pause</button>
+          <button id="moon-rate" title="Playback speed">1×</button>
+          <button id="moon-pilot" title="Switch to manual flight · Esc">Take control</button>
+        </div>
+        <small id="moon-keys">WASD fly · Drag to look · Q / E altitude · + / − speed</small>
+      </section>
+      <button id="walk-pin" hidden><i></i><span></span><b></b></button>
+      <div id="walk-live" aria-live="polite" hidden></div>
+      <button id="walk-stroll" hidden><span></span><i data-icon="close"></i></button>
+      <div id="walk-descent" hidden>
+        <div><small>SIMULATED DESCENT</small><b></b></div>
+        <button id="walk-skip"><span>Touch down</span><i data-icon="step"></i></button>
+      </div>
+      <div id="walk-bottom">
+        <button id="walk-map" aria-label="Open field map" title="Field map · M">
+          <canvas id="walk-dial" width="220" height="220" aria-hidden="true"></canvas>
+          <span><small>Field map</small><b></b></span>
+        </button>
+        <div id="walk-instructions"><span><kbd>WASD</kbd> Walk</span><span>Drag to look</span><span><kbd>Shift</kbd> Run</span></div>
+        <div id="walk-actions">
+          <button id="walk-ranging" title="Walk to the reflector and time a laser echo" hidden>Laser echo</button>
+          <button id="walk-earth" title="Look at Earth · T"><i data-icon="orbit"></i><span>Earth</span></button>
+          <button id="walk-drive" hidden>Drive Yutu 2</button>
+          <button id="walk-zoom" aria-label="Toggle magnification" title="Magnify · Z"><i data-icon="search"></i><span>1×</span></button>
+          <button id="walk-jump" title="Jump · Space"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-6 6 6-6 6 6M4 20h16"/></svg><span>Jump</span></button>
+        </div>
+      </div>
+      <div id="walk-stick" role="group" aria-label="Drag to walk"><i></i></div>
+      <section id="walk-card" hidden aria-label="Moon photo preview">
+        <canvas id="walk-print" aria-label="Simulated view from the lunar surface"></canvas>
+        <div>
+          <button id="walk-retake">Back</button>
+          <button id="walk-caption" aria-pressed="true">Caption</button>
+          <a id="walk-download" download>Save PNG</a>
+        </div>
+        <small id="walk-file" role="status"></small>
+      </section>
+      <aside id="walk-sheet" hidden>
+        <header><h2 id="walk-heading"></h2><button id="walk-dismiss" aria-label="Close panel"><i data-icon="close"></i></button></header>
+        <div id="moon-planner" hidden>
+          <canvas id="moon-chart" width="960" height="480" tabindex="0" role="application" aria-label="Moon map. Move the pin with the arrow keys. Hold Shift for small steps. Press Enter to fly."></canvas>
+          <div id="moon-legend"><span>You</span><span>Destination</span><span>Tap or use arrows</span></div>
+          <div id="moon-sites">
+            <button id="moon-site-0">Apollo 11<small></small></button>
+            <button id="moon-site-1">Chang’e 4<small></small></button>
+            <button id="moon-site-2">Chang’e 6<small></small></button>
+          </div>
+          <div id="moon-plan" aria-live="polite" aria-atomic="true"><b></b><span></span></div>
+          <div id="moon-launch"><button id="moon-face">Face target</button><button id="moon-go-to">Fly there</button></div>
+          <small id="moon-data" role="status"></small>
+        </div>
+        <div id="walk-guide" hidden>
+          <div id="walk-map-options">
+            <button id="walk-photo" aria-pressed="true">LROC photo</button>
+            <button id="walk-relief" aria-pressed="false">Relief</button>
+            <button id="walk-wide" aria-pressed="false">Wide</button>
+          </div>
+          <canvas id="walk-chart" width="600" height="366" tabindex="0" aria-label="North-up survey map. Click to set a waypoint or move the pin with the arrow keys."></canvas>
+          <div id="walk-elevation"></div>
+          <small id="walk-tip">Tap the map to mark a destination.</small>
+          <div id="walk-mark" hidden>
+            <div id="walk-mark-reading"></div>
+            <button id="walk-mark-go">Walk to pin</button>
+            <button id="walk-mark-clear" aria-label="Clear waypoint"><i data-icon="close"></i></button>
+          </div>
+          <div id="walk-stops"></div>
+          <button id="walk-reset"><i data-icon="replay"></i> Back to landing site</button>
+        </div>
+        <div id="walk-notes" hidden>
+          <p><b>Moon map · N</b> Choose a landing site or tap the map. With the map in focus, move the pin with the arrow keys. Hold <b>Shift</b> for smaller steps. Press <b>Enter</b> to fly or choose <b>Face target</b> to walk there.</p>
+          <p><b>Face target</b> sets a bearing. Tap the arrow to align again. If you follow this heading in <b>Cruise</b>, you will hover over the destination until you choose to land.</p>
+          <p><b>Take off · G</b> Fly with <b>WASD</b>. Climb with <b>E</b>, descend with <b>Q</b>, adjust speed with <b>+ / −</b> and hold <b>Shift</b> to boost. Press <b>G</b> to land where you are.</p>
+          <p>On a guided flight, use <b>Space</b> to pause. Press <b>Esc</b> or steer to take control. In manual flight, <b>Space</b> toggles cruise. Open a shared flight link to hover at that point.</p>
+          <p id="walk-reflector-note" hidden>Choose <b>Laser echo</b> to walk to the reflector. Send a pulse from Earth to replay a measured round trip, then select <b>Mean distance</b> to compare it with a calculation.</p>
+          <p id="walk-camera-note" hidden>Press <b>V</b> to use the low camera on the miniature rover. Drag to compose a portrait of Chang’e 6. The viewpoint is a reconstruction.</p>
+          <p>Press <b>C</b> to take a photo from any viewpoint. The PNG stays on your device.</p>
+          <p id="walk-rover-note" hidden><b>Yutu 2</b> · Press <b>V</b> to switch between your boots and the rover camera. Use <b>W / S</b> to drive and reverse, <b>A / D</b> to steer, and <b>Space</b> to face forward. The route is yours. Speed is accelerated for exploration.</p>
+          <p>Drag or use the arrow keys to look. Walk with <b>WASD</b> or the thumb stick. Hold <b>Shift</b> to run. Press <b>Space</b> to jump.</p>
+          <p>Press <b>M</b> for the field map. Mark a spot on the orbital photo or the relief map and choose <b>Walk to pin</b>. Steer to take over. Map elevations are relative to a sphere of radius 1,737.4 km.</p>
+          <p>Tap an arrow to face a landmark. Select its diamond or press <b>E</b> to inspect. Scroll or pinch to magnify. Press <b>L</b> to change the light, <b>R</b> to return to the lander and <b>I</b> to hide the controls. Tap the view to restore them.</p>
+          <p id="walk-resolution"></p>
+          <p id="walk-sky-note"></p>
+          <p><b>Star field</b> · HYG v4 positions with a fixed, approximate J2000 lunar orientation. Star brightness is enhanced. The lighting is a local simulation.</p>
+          <p><b>Simulation</b> · Flight speeds, sunlight, equipment, rocks, tracks and fine relief are illustrative. Yutu 2 stays within 360 m of the lander. On foot you can keep going around the Moon.</p>
+          <a id="walk-source" target="_blank" rel="noopener noreferrer">LROC stereo data ↗</a>
+          <a href="https://science.nasa.gov/svs/cgi-moon-kit/" target="_blank" rel="noopener noreferrer">Global LOLA elevation ↗</a>
+        </div>
+        <div id="walk-object" hidden>
+          <p id="walk-range"></p><p id="walk-story"></p>
+          <div id="walk-laser" hidden>
+            <div class="echo-modes" role="group" aria-label="Laser ranging example">
+              <button id="walk-record" aria-pressed="true">1969 echo</button>
+              <button id="walk-mean" aria-pressed="false">Mean distance</button>
+            </div>
+            <div id="walk-baseline" aria-hidden="true"><i></i><i></i><em></em></div>
+            <div class="echo-route"><span>Earth</span><span id="walk-echo-state" role="status"></span><span>Moon</span></div>
+            <b id="walk-duration">0.000 s</b>
+            <p id="walk-echo-note"></p>
+            <button id="walk-pulse">Send pulse from Earth</button>
+            <a href="https://www.nasa.gov/wp-content/uploads/static/apollo50th/pdf/A11_MissionReport.pdf#page=219" target="_blank" rel="noopener noreferrer">Apollo 11 mission report §11.5 ↗</a>
+          </div>
+          <button id="walk-link" hidden>Drive Yutu 2<i data-icon="step"></i></button>
+          <button id="walk-route" hidden>Walk closer</button>
+          <button id="walk-next">Next stop<i data-icon="step"></i></button>
+        </div>
+      </aside>
+    </div>
+  </section>
   <section id="cupola" hidden aria-label="ISS Cupola sunrise replay">
     <div class="c-top">
       <button id="cupola-exit" title="Return to the ISS exterior · Esc" aria-label="Return to ISS exterior"><svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h17"/></svg> ISS</button>
@@ -368,6 +523,34 @@
     </div>
   </section>
 </main>
+<dialog id="walk-picker" class="panel" aria-labelledby="walk-title">
+  <div class="modal-head">
+    <h2 id="walk-title">Moonwalk</h2>
+    <button id="walk-leave" aria-label="Close site chooser"><i data-icon="close"></i></button>
+  </div>
+  <p>Choose where to start. Walk or fly between all three landing sites.</p>
+  <div id="walk-sites">
+    <button id="land-apollo-11" aria-label="Land at Apollo 11">
+      <img alt="" data-map="catalog/walk/preview-apollo-11-85ad365a5f2e.jpg" width="468" height="288">
+      <span><small>Near side · 1969</small><b>Apollo 11</b><em>Time a laser echo</em></span>
+    </button>
+    <button id="land-change-4" aria-label="Land at Chang’e 4">
+      <img alt="" data-map="catalog/walk/preview-change-4-6d9780181ba6.jpg" width="468" height="288">
+      <span><small>Far side · 2019</small><b>Chang’e 4</b><em>Drive Yutu 2</em></span>
+    </button>
+    <button id="land-change-6" aria-label="Land at Chang’e 6">
+      <img alt="" data-map="catalog/walk/preview-change-6-529324cf8070.jpg" width="468" height="288">
+      <span><small>Far side · 2024</small><b>Chang’e 6</b><em>Use the rover camera</em></span>
+    </button>
+  </div>
+  <div id="walk-arrival">
+    <div role="group" aria-label="Arrival">
+      <button id="walk-now" aria-pressed="true">Start on surface</button>
+      <button id="walk-fly" aria-pressed="false">Fly in</button>
+    </div>
+    <small>LROC terrain · Simulated equipment</small>
+  </div>
+</dialog>
 <dialog id="manual" class="panel">
   <div class="modal-head"><h2>Explore the Universe Atlas</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div class="tabs"><button id="controlsTab">Controls</button><button id="sourcesTab">Data and scale</button></div>
@@ -395,6 +578,8 @@
     <p>Choose <b>Transit</b> to replay three shadows crossing Jupiter. The time buttons restore the view from Earth. Upper labels identify moons and lower labels identify their shadows. Tap a label to follow that moon.</p>
     <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile.</p>
     <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit three landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
+    <p>Choose <b>Moonwalk</b> on the Milky Way or <b>Land here</b> at a lunar site. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
+    <p>Open <b>Moon map</b> with <b>N</b> and pick any point on the Moon. Choose <b>Fly there</b> for a guided trip. Steer to take control, adjust speed with <b>+ / −</b> and press <b>G</b> to land or take off.</p>
     <p>Play the orbit of <b>Sirius</b>, or try <b>Alpha Centauri</b>. Choose AB for the close pair, then C and Planets to follow Proxima Centauri to its two modeled planets. Local clocks show elapsed model time.</p>
     <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, open <b>Wormhole</b> from <b>Explore</b> and choose Cross throat.</p>
     <p>Most local views allow up to 3.25× magnification. Ganymede and Callisto allow 22× and Europa allows 72×. Fly out to undo magnification and rejoin the atlas, or choose Back to overview.</p>
@@ -433,7 +618,10 @@
     <p><b class="ev-inf">Estimated</b> · <b>Now</b> accepts elements up to 48 hours old. Maneuvers and drag can shift the true position. Neither mode uses live telemetry.</p>
     <p><b class="ev-sim">Illustrated</b> · Spacecraft are enlarged. Attitude, equipment, lighting and sunrise are approximate. The Earth maps and clouds come from the earlier dates above. The close-up adds simulated detail within the cloud cover.</p>
     <h3>Moon</h3>
-    <p><b class="ev-obs">Observed</b> · <a href="https://science.nasa.gov/svs/cgi-moon-kit/">NASA Goddard and the LROC and LOLA teams</a> provide the color mosaic and elevation grids. At the three landing sites, terrain samples are spaced 1/16° apart. A ring marks the published coordinates. Individual landers are too small to resolve.</p>
+    <p><b class="ev-obs">Observed</b> · In Moonwalk, the LROC field maps use orbital photos from NASA, Goddard and Arizona State University. The photographs and each landing may be years apart.</p>
+    <p><b class="ev-inf">Inferred</b> · The ground follows elevations derived from LROC stereo pairs at <a href="https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_APOLLO11">Apollo 11</a> (2 m), <a href="https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_CHANGE4">Chang’e 4</a> (5 m) and <a href="https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_CHANGE6">Chang’e 6</a> (4 m). These intervals give grid spacing. Individual footprints and stones are below that scale.</p>
+    <p><b class="ev-sim">Simulated</b> · The descent, local surface detail, hardware, shadows, suit and rover trips are reconstructions. The Chang’e missions were uncrewed. The visitor is fictional.</p>
+    <p><b class="ev-obs">Observed</b> · The orbital globe uses a color mosaic and elevation grids from <a href="https://science.nasa.gov/svs/cgi-moon-kit/">NASA Goddard and the LROC and LOLA teams</a>. Its regional terrain samples are spaced 1/16° apart. A ring marks the published coordinates. Individual landers are too small to resolve from this view.</p>
     <p><b class="ev-sim">Simulated</b> · A circular orbit keeps the near side facing Earth. The model enlarges sizes, spacing and relief. The Sun angle is independent of the landing date.</p>
     <h3>Mars</h3>
     <div id="mars-evidence">
@@ -536,76 +724,108 @@
 <img hidden alt="" id="opal" data-map="catalog/jupiter/opal-2015b-dac135984953.png">
 <img hidden alt="" id="lroc" data-map="catalog/moon/lroc-ed4c3949a89e.jpg"
   data-lunar-overview="u8zMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM3N3d3N3d3d3d3d3d3d3dzMzMzMzMvLu7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7y7y8y8y8u7u7u7u7u7u7u7u7u7u7u8u7u7u7u7u7u8vMy7y7u7y7u7u7u8y7u7u7u7u7y8zMzNzd3N3d3d3dzMzMzMzMzMzMzMzMzMzMzMzMu7u7u8vMy7zLzMy7zMy7u8vMzMzMzMzMzMzMzMzMzLy7u7u7u7u7u7u7y8zMzMzMzLy7u7vLzMzMvMy7u7u7u7u7u7u7u6qqqpmqqqqqqru7q6q7u7uqqrq7u7urqru7u7u7u7u7u7u7u7urqqqquququ7u7u7u7u7u7u7u7u7u7u7u7u7u7qrurqqqqqru7u8vMzMzMzMzMzMzMzMzMzMzMzMzMvLu7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7uru6qqqrvMvLurqqq7u6u7maq6u7u7u7u7u6uqqqqqqqqrqru7u7u7uqu7qqqqu7u7u7u7u7u7u7u7u6q7u7u7y7u7u7uqqqqqqqqqqqu7uru7uru7u6qqqqq6u7u7u8zMzMzMzKu7u6u7u7u7u7u7u7uqqqqqqaqqu7uruquqqqqqqqqZqqqqqruru7u7u7u7zMy8u7y7u6u6qqqpqqqqqqqqqqqqqqq6u8zLzLu7u7u7u6u6u7u7q7u7qru7u7u7u7u8u6uqqqqqqrq7qru7qqqquqqqqqqqqqqqqqqqmaqqqqqqqruququ7u7uru6qru7uqqqqqqqqqmpqqqqqqqqqamZmZmZmpuszLzMzM7d7ezczNvLuru6uamZmZmZmZqqqqqqrLvLu7y93Nu7u7u6qqqqq6u7u7u7u7u6uqqqqqq6qqqqqqu7u7y8zMvMy7u7uru7urqqqqu6u6u6uqqqqqqqqqqququ7vMzMy8u7uruququ7u7u7ury8zMvKqqqqqaqpmZmamqu7u7zLvczMzMzLy7qqqaqZmZqaqqqpmZmZmZutzNzMzMvLu7u7u7qqqqqru7u7u7u7u7u6qqmZmZmam6q6q6u7vczcy8u7u7u7u7qqqqqpmZqqqqqqqpuqqqqrq7u7u7zMzMzLu7u7u6u7u7u7u7zLy7q7qqqqqquqqZmZmqqqqqu7vMu7y7u7uqqruqqqqqmpmqmZmZmZmImJm67d3Mu7u7u7u7zMzMu8vM3M27u7u7qrq7qqqaqZmZqru7y7u7u8u7zMy8u6urqqqqqqqaqZmZqpqpmpmpqqq7y7u8u7vMy7y7uru7y8zMzLy7u7u7u7u7uquqqpmZqaqqqqqpqbq7u7u7vLu7u6qqmpmZmZmZmZmpmZmZmZmYmaqqqqqamZmpqqq7zMy8u7u7u7u7u7yrqrq7u6qamaqqusvMvMu8u7u7u6u6q6qqmqmqqqqqqqqqmpmZqqqqqqqqurvMu6uqu7u7u7u7zMzMvLu7u7rLu7u7qpqqqqqqu6qqqqq6u7y7qqqrqqqqqpqZmZmJmZmZqbqrqpqZmYiZmZmZqqqaqqqqu6u6u8zMvLuqu8vMzMzMzLvLq7q7u7vMvLu7u6uqqquqqqqqmpmZqaqqqqqqq6qqqqmqqpqpqqm6q6qqqruquru7y8zMzMzc3s3Mu7u7u7urqqqquru7uquqqru7u6uqqqqZqqqamamZmaqqqqqqqqqqqpqZmZmZmZmqmZqZmbqrqqq7u7vLzMzMzcvMvLvMzczc7d3dzN3MvLu7q7qqqqqqmpmZqZmpuquaqqqqqqq6u6qqu6uqqqq6q6qquru7u7vLvLu73O3Oq6q6q6q7qqqqu6qqu6uqqqqqqrqqqqqqqqqqqqqqqqqamamqqqqqqru7u6qqmpmqqqmqqqqqq7qrqru7zMzMzMzMzLvLvLu77P7v7u7d3c3MvKuqqpmZmZmZmZmqmqqqmqmqqqqqq6qqq6uqqbu7u7u7u7u7qqq7u7q7vLu7u7uZmJmqqaq6zMy8usu8u7u7q7q7u7u7q6q6q6q7q5qJmJmZqqqZqqqqqqq6q6qqqqqrmaqqqru7y7y7u7uqqru7zMy8qrrLzLzL7e7u7u7dzbyrqpmZmZmJiIiImamqqqqqqqu6u6q6u7u8u6q6zLzL3M3Mu7u7u7q6u7qrqruqqqqqqqqqqru7u7u7q6qqqqu6u8vMzLvMu6u6u7q8qquamamqqqqpqaqqqrq7q6qqmqqZmaqqqsvczbu7qqqqmomYqqq6u7u7zMzL7e7u7968u7uaiJmZmYmIiIiZmZmpqqq7q7q7u8vMzN3NzMzczc3czczdzLzMu9yrqrqru6qqmpqpqrq7u7u7u6q6u6mqu6q6vLurqrqru7uqqqqqmpmqmqmqqaqpu7qquru7u6uqmqmqurvL7f7ezMy7qpqZmZmZmam7qqrLu7vMzMzMzKuqqqqZqpqZiIiImZmZqqqqqqq6u7zM3d3ezdzdzLvczNzd3e7NvLu7u6qqu7u7qqq6q5qZqaqqmqqqqqqZqqq6u6q7q7urmauqqaqamZmZmaqamJmZqaqquqq7u7vLrLqauru7u8vc3czMzLurqqqqmpmqqqmququ6qqq7zLyrq6qpiYiZiJiZmZmImZmpqqq6u8vc3d3u3u7eze3N3N3d3d3e3d3Mu7u7qqq6u8y8u7u7uszLvKqqmqqqqququruqqqqqqqqZqauZmZmZmZmZmZmImYiZqaqrqru7u7u7q7q7u6uqu8zMzMy8u6uqqpqZmZmZiZiqqZqZqbrcvKqZmYiYmYmYmZiaiIiZmarLu6u7zO3d7v7u7+7d7e3u7t7d3c3d3czMy7u7qqq6zLurqqq7u7u7qquqqqqqqqq7q7u7qrqrmpmpmZmZmZmYmYmYmIiZmYiZmaqqu7q7u7q6q6qqu6rLzLy7u8urqpmqmYmImZmJmYmYiIiZmaqqmZmJiJiZiZiZmYiIiJiZqqq6y93t3d3N3e7u7t7d7e7u7t7dzc3MvLu7u6uqu6qqqqq7u6u7q6qqqqmqqrq7q7rMvLqrqqqqmZmZmaqZiZmZmamIiJmJiJmZqampuqqrq7q7u7u7u8zMu7uququZmZmIiIiImJmZeHaHeJiJmZmJiJmYqZmIiJiIiIiYmaqZqdvdzby7zN3d3e3u/+/u7u7d7d3NzMy8u7u7q6q7qqqqqrq7qrqqqpmZmKqru7uquru7q7q7u6qqmZmqqpmIiJmZmKmZmImYqauZqqmpqrq7uququ7ururu7qqqqqpmImXiIeHd4iXZnZnV4iIiIiJiImYioioh4iIipqpmqu8zczMvMu6u7y8zM3e7e7e7t3u3d3e7e3czMvLu7q7uamaq6qpqquqqqqZmZq6q6vLqrmZmZmaqpqqq6u7uqmZmZmZqJiamIiJiamaqZqburqqq7m5mqu6qqqqqqqqqpmYiIeIh3dmdVVVVlZWZ4ZmZ3h3h3d4iId4iImKmaqbrLzNyry7y7q7q7u7u63d3d3e3e3e7e7u7NzLy7ururmpmpqqqaqbqauquZqpqZuruqqpmZmZmZmZmaqrvbq5qZmZiJiJiZmZmIiLmamampu6yaqZqZmpmqqruamaqpmZmZiIh4d3ZmVVVVZmZWVVZEVXaHiHd3h4iIiYiZmYmZqrrLzby7u6qKqbq7u7uqu8vM3N3u3d7dzczMy7u7u5qZmpmpqpqqmpmZmZmZmampqqqZmZqpmZiJmJmpyru7qpmqmYiYqZmYmniImZmJiZmpqpqZeIiZiZmZqquqiZmZiIiIiHd4h2ZmZmVVZVVVVlRVZmZ3d2Z2dnd3dneHiIipu8vMuru6u6qJqbqreWeYqrrM3N3d3d3du8u7u6urqpmZmZmZqpmYiZmZmZqaiZiqmYiZypqpmaqamaq6y82bmZmamZmZmYmIiYiIiJiJiJiaiYiIeIiIiIiZmZqZiYiId2dlZXaHaHZXVVVVVWZWVWVmZmZ3Z2ZnVWVVZWV3h6i6u7yqu6mpqpmZqnpVdXeIucvM3M3Mq8y8q6q7qpqZiYiZmZmpqZmamZmpmZmImJqIiYipmqqpmaqqqqqpq6mqqaqaqZqZmYmImIiIiIiImJmZeYiIeGdmV4eYmYh4d2dmVVVVVHV4d2Z3VlWGeIh3d2ZWZnZnZmZlVlVVVVV4l6m6u7qqqaqqmZiaeVV1d4i6y8zMzdytysysu7uqmYmYiJmZmZiZiZmZmamamYmYiYiZqJmZqbqaiZmpmqmaqZqaqpqpmoiIiYiIiYmJiYiHmYmIeIeIV0REdYiIeXdXVWZmZmV2iIp3h2aJiHh3d4eXZ2ZmZmZWZlVVVVVVVXaHiqqru2mHqpqqqomYmXmZuru7zMzc3czMzLusqqqZmYmZqpqJiJmZiJmZmZiJmJl4h6qpqrqqqpmYmZiYmYmZmpmqmaqZiYiZqomIiIiHiJmZmZqZeHhXQ0RkdndmVmVVVZh3d5mIeHdndoeqeFZ2d6hZdWdmZlZmZmZVVVVVd5iKqYm6epiqmbmbiJiru8u8q7vMzMvtzczMzKuqqpmamZi6mZmIiIiImZmZmZmYiJmJqaq7qqmpmZmImIiompipiZiZmZmqiZmZiYiYiYiIiImZuYl4d2hFVFVFVVU0M0RUdoeXmXiHd2d3VnWHNHOHmImIZ4dmdod3ZlVVVnWHmJmZiqipqpmYqpqImamruqq6u8zMzd3NvMu7q6q6mpmpqpqZiIiJiZmZmZmZmZmZmZi6u7ypqqmZmZqZqIiJmZiaqbuKiJiYqbmKiJmIh4iHiKuJh4h3VVRVVVVFVTQzM1RlmIiYeGZ2aFUzU1VWZ2aXmYhodmaXiXdmZndmhpiZmZmJmImZh6iqmIiYmaqqqqmqy8zuzczMy7u7u7urqqqqmoiKiIeYiZmqqqmZmKmpmcvNu7qamZmqy6yZiYmIiKmqmpmImIi5momYmImIiYiYmph4d2hEREREVFRFRTNEVHWIiJh4ZmdGVEVjVUVUhniIiXdmdnd3Z3d3Z2aHmJmZmZqIZ5eImZqYiKmYqaqrmam7zMzMy8zLzLvMu6u7u6qZmZmIiIiZmauaiJmZq7yquqrLy6uqmqu7rJqZmZmZqaqamYiYmbmZmZmZmJmZiYiYiGiHVjVERDRERERURXWGl4iJZ0REdjUzMzNWRERUh4iIeGZoZneHd2ZmhniIiZiZunhmh4ipmZiZmImpqqqauru8y7zKvNvevLu7vN27q5mqmYmIiIiIqZmIqqmqqpmqusu8q5qqqqqqmZmZqqqpmZmZiZmamYmaqpqaiIiIiJl3VmY1MzMzNEMzRERFZXd4h4c1MzQzIjIzQ0RkRERkd5iId3iHh4lndmeHd5iIiImqiIdnh6mZmamJiJmZuqqaqqvLy7vMzLzLu8vMzLqqqqmqmZlniJmqmYiIqbu7qrq6zM2amqqamqqaqqmrmqmZuqrKq4mZmarLu5qIiomYmmdmZjQzMzIzMzNENDNDdndohjYzRDQiIjM0Q0NDRFRnh4h3h5l5eGZmZ2hmd3eHmIl3d2eHiXaYmYmZmZqqmqqqu7rMu7u7u7u7zMu8qququ7uaqomJiJiZiZmpqqqqu7vMzKuqmZqpqaqqu7qrqpmpqrqaiam8u7urmomJeId4d2dWNDNDMzMzM0MzMyNkZmaGNjMzIyIiMjNDREREVIaHiIiImId3Z2Z3eHd3Z4eIiIeIaHdolamZqbqqqpqpqbu7ury7u7u8qrq7zLuqqqqaqqqqmYmIiKmZmZmpqqq6u8yqqZqamqqZmrq7vMyrmqmqmamZqZmZu7uaiYiId2dnZ2ZmNjMiIzMjMzMzM2VmVnZGIyIiIiIjM0MzQ1RlZXeXiIh3d1dVZXdnd3eHh5mJd5mJl3iIqaqrmbqqq6qZuru6vKu7u6uqqqq7mpmZqamZqrqrq5mZmZmpmZmqmbrLvLu6qpqamaqqu8zLu6qamaqZmYiJmJi6qpmIqIl4d3dnZnVHMiIzMyIzMzMjZGZmVTQjIiIyMiMzQzNDRGVmhmeIaYd4V1VlZXZmd4iImXl3qYiXiYiIuqqqmZqaqqq6zMzMzLvLu5qrqruqmYmYqaq6ury7qqqZmpmpmaqqyty8u7uqqqqqqarLzM27qqqYmZqIiJeImamZiXiYiIh3d2dVMzMjIjIiM0MjMzNTVVVHIzMzIiIiMjJDM0RUdmZldpmIh3dnRVVlZ0VleIiIh4iYmZmJiIiZqqqqqpqZqqq6vO3dzLurqqqqqquZmZmpm6qqqqqqqpqqmZiZqqrK7L3LzKyqqqm6qsvdzLyrqpiZmoh4iZiYqYh4mKmJiYd4ZlUzQiQiMiMzMyMyM1NERUQzMyMiIiIyMkM0Q1RVVWWHiEdTdmZFVVVVRHWJeIeImJmpi4iJiIiYmKmrqqq6mrrc7s27zLuquruquqqZq5mJmaqqqqqqq7qamZmpqsvM3c28q5qqq7u6y8zMu6qZmYmZmYh4iIiId3eZmYiIiHloRUMiIyIiMzMzIzIzM0RUNSIzMzIiIjMzMzNDRFVVVXZpNDNDZVY0VFVEZZeoiYmYmaqKmIh3iJiombuqqpm6y+3vvbvcvLuqrKqqqaqqqpmZmamZqqqquqyZmqmqq8zbu7urqrmryru7u7uqqqmqiZipm4h4iIh3d4iYmYmIiGhFJCIyIyMzIyIiMjMzM0MjMkMzIyMiMjMzMzJFVWdVdVhDM0NURDNkVVRmlZmZiIiou5qIiIiImJmpqqqpqqq67N67y8vNvKq6q5qpmqqbqqqZqpqamLrLu6uaqby6y7qruqq6u6qqu7u7u6qqqqqamZmaiImYiYh4l5iYiHiIRjQSIjJENDIkIiIyMzMzMyMyQzMiIyIiIzIzM0NVZkRlNjIzMzNEQ3VXdXiIipmImJmqmYiHiYmJqaqZqaqqmbqqy7uqy8vMu7uqupqquqzKvLqZmZmpqbvMu6rKu7u7qqvLmrq7qqu7u7u7uqrKq5mZmZqJmZqJiIeHiIh4d3dWJREiIlMiISIzI0MzMzNDNDNDIyIiIiIzMzMzQ1VmVmU0IjMjMzQzh2h2mJiZqomZmZqId3eZqpipmqmqupqZmYqnu6zLu8u8u5qamamqu8qsiIeYqpqoqsuru7uru7yZqrqruru7u7u7q6uqqrq7qqqqqZqJiJmJiHiHiIh3d1Y0MjMjIiIiIiIzMzNEMzMzQzMzMyIjMjMzM0NVZmZWRDMyMyJDMyJ0d4iYmaq6mZmZioiHeJiqmZmayau7qpl5l4iaurrKy8y8mpmZqaqqy5pYVJiqm5m6u6urzLu7q5qquqvMvKuqur27q7uaqrqrqpupmoiJqYh4h4ipmXh3NTFURmQzIyIhIjMjQ1Q0MzNDNDIjMyMyIzMzQ1VVZlY1QzMyIzMzIkJ2mImZqqmqmKmImIiYmJmqmpqquruqmpmHiKipqrq8u7yamZmaqqmqeUQ0lsmbiLqrqbvsu6u6rJmputy8u7vLzaq7ururqoqZmaiaeIeZeHiIiKiaeWg1M0RDRDQiIiIiMzJURDM0M1QzIjMzIyIzVERlVkRUdkUyNDIzMyMSMnaZmZmZuZqZiJepiZqZmJmpu7u7uomYWYWIqKqqqsy73KuZqamZqppHNDR1qaqJmamZqdq8vLurmZnKvMu7qsvMq7u7u6q6mZmJmKp4d6mJeIiImImZaEYyNUMzNCIiIiIiM3RGRDUzMzIjMiMyMjNVRGZmVjNlNSIjMjMzIiMyhamamYiJmJl3eIh3iIiZmamqu6uZeXiamIinqquau8vLq5mamZmpm0U0Q5aqupmYmam6u8zMy8y8qsvMvbrLzMy7q6q7qqqZmZmZqoqJmIiIiJipmYp4VlMzU1UiIiISITJDdVZERDMjIjMyMzMyMzMzVWZWVGc2IiEiMzMyI0J2qZmZeHd3eIh3d3Z5mamZqqu7qqlpd5mHiIi5qqqquqqqmZqpqrqbR0RFl6qqmZmqq8u8zNzM3MzMzMzMu7vMu6uqqruampmZqpmZq4mIiJipmaqamXlmRVRmRCMiMyIiIkOWWkU0IiIjUyNDMzQzMyNCVWZ3diQiISJDIyIjQmaHh5hnd4d2eVVUhWh2iJmqq6mJmZqZiImJiaiqq6qqqqqqmarKrKp5dneImpqZqbq7y7y7zMzMu8vszcy7u7u7qrq7u6qamZmqqqqrmYipqZqJupqaiHdWVFUiI0QTEREiQ0VERDMjMzNUNDMzNDQzIyNDdohWJCEiIjQjIiNCZmdliXd4iGdFRERTZWWImKqqmXqZmZh4mIiouqqauqqamaqaqbqqqZqImJiJmZmqqqrLy7u8vLq8y8zLy8y7q6qaqau6mpqqqru7uqu7q6mZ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iIhXNTIiIjISIiMiM2U0MjNTVyNDdmh2d4iZiYiYmat4aGWGl5hqZzUzM1R2qYqXd3eYeJiId5eYmoiJeIipmYl3qbu7mZqJmZmImZqYmZqYusyqiqmquqqpqrvM3c2rqru7qqqqmqmZiZmZqZmZmanbzbvMu7yquZqGiYmIiIiIeHc1IkMjIyJCIyIzUyMiM0NlNFN2eGZ3d4iImcmqq6qKhlVlh5lYRUNDVXWZeYd4iIeIiZmIiJmKmYh3h5mZiHeXqpqaqomJiYiYmZmZiJnLvKqaqaq6msrMu8vNzLurqcyrqqqamJmKiJmoiYi5qsvMu9zdzcyZmneYiYiImImYiVczVjUzNGQkIiIzMiIzM3VFQ2aHeHd3iYiIqqmpqouIZ0RmmGhURVREVXZ3eHd4d4eYiJmZmpmIh3eIiIh4eIiZmqqZmYmIiKiZmJmZqbqrqpqrqpmZqavLzMy8q6qpu6qqqqmpmZmJiJiJiKqqzMzdzbydumqYiJeJmImYeIe6aEVVM1REZTUzIjMzUzNUYzRDRHaHh4h3iIiZmbqtmnhGVFWIh4dnZURVdneId3d3iIeIqZmZmYiIh4iId3eImJmqqZqJqHmImJmImJmZqqq6qdurmZiZqru7qryZmrqpmqqqqpmZmYiIiJmZqaq7y9zMvJnKm6eZmJiYmXh5h5h3ZjZkVVZ2RkQSIVR2Q0RDI2RVhod3d4iZiJmIqbyraEVUZZmJdod4RGV3Znd3d4h4iImYmZqaiIiIiIh4d4eYiKmZmZmJmYiYmYiJmJqaqpmpy5qIiJmqy6q6u5qZmampuqqqqpmJiIiYmZmZqru7y6uYmKmqlpqYiIiIeIWIeHd2RlRUZWY2REIiVFczM0M0MlSHh3eImKmZiJipuqxoVURVmWeIZ1dVZVZVhmd2ioiIiKqZmpuImHiYuXl3mJmImZmJmZmZmJmJmYiZmamambmXmpeYmKmqmanKmompqpm5mamqqomIiJmZmamqqquqemSIlpdqmYiJiIh4lpl4Z3ZlVnZmZzZTMjNkRTNDM0MidIeIl5qImIh4qJmqvGlGRUSZVnhmVWVlZ1V2ZmaImIm5rZmZq5mZiIiJd3iompmZqpqYiIiYq3aqiIiZmJiou3eaiJeYipiJuauKiKiZmJmYqIiZiZiamZmZqqq6u6taVFdkqIuYmZl4mJmZmYl4d2ZmiWdEJCJTVWZENDQzMTSHiImHiHmHiIiZiJqqiWdENHd3dkdFdYh5Znd2dnioqpmZmZmpqZmJiHh3d7maqqqItomYiIiZmKqJiImJiKi7mop4qId4d4eImZmIiYiJmYiIh4iZiamamamqqqu7q4pVRoSonZqqiZm5maqamYhndnaINRMRIWU2VmRHNCMzM4aIeHeIeIeImJiImZmaaFdmZodmZ0WFm4lnd3d3mKiaeJiYiJiquol4d3eYyaqqmnODmpmJiJiYu4h4d3iHmJmaiYeId3h3mJmZmYmId4eYmYiIh5iZmaqYuauqqru7qmg1hKqaqquZiamqu6uaiWd3h1ckIiIiZEVFRUVDIzNSdpl4iId3iJmZiIiZqapoh4lmiHd3ZoeZind4d4eIiJh4iIiImJnKindnd4epmpmaKMSbmamJiJibmIiId4eJmZmHd4h2eHaIiYiId4h3d5mYmYiHh6mZu5qqmqmqu7ubd0OTuqq7q5mZmanMzLuamXeIVyMiIhJUVENFRTM1MlJkiIiYiIeYqamIiKi6i4iJiXaImIl4iIiJeHd3d4h4mHh4mYiYmamJd2Z3mKiZqYmZu5mqmpqpmZmJiId3h3h4iHd2Z3eJd4aHiIdmd3iHiZiqmYmYqZqqmZmZmaq7u7ypiai7u6qqiYmYudzeq5qYiYZpNCMiIjJFM1U0IyIiM2SIh6mJmJqpmXiYuauJmImIp5momZqIiamZiJh4eIeYiYiYiIiImGhnZnd4iIiImJmqiamZmZmYmZmJiIiZeHdnd3d2d3dnZnh4d3d3Z3aJmLqbmaqJmZmJiZmpuru7u6upuru8qpqYiJmpys2rmZiZaFhDMyMyRHQ0U0QjIjIzdJiYq4ipu6qIiIi6q6qqmYiYmZqpqpmpqqqYmnd3h6iZiImIiIh4V2WHeIhnd4eYiKmZmYiZmpi5iZl4mJmJmIiYeHdnd2Zmd4hnh2ZmdoeIuaqqmZqZiYiImJmqu7x6dqiqu7urqaqZiYmpqpmImZt5Z0MjMzNmZTVTRTNDQ1SFqaqqm5mrmYiYqqqZqaqZiIiZqqq6qrqqmpmpeXiIuap5d4iIh3hHZIh5d3h4h5iZqYmZmomJiJiZqXiImYiHeId4RWZnRVV3h2aGZ2Zmh5qpqsuqmoiIiIiYmam7q5p5p7qqu6qqiZiIiYmpmYmZq5mHZjVERHZGRHVXRFVld6irururqpmJiJirmZmZmoiYmImpu7u8m7qamZp5d5eWqol4eIh3d2Z2h2d2iJiImImImamaiKmZiZiZeHd4dmd1ZndWZmdVZXZ4Z2Z2ZmaYmpmpuqqZiImIiIiZqauqqaqpqqqqqpmIiIiYiZiZiJiqmYlWRmV1h0NnZolnZ3SZupu5q7uaiYiIqaqYqZmZmKmZmZm63My7u5m6mol3h5iamph3Z3d3d2ZmZnaYmZqIiYiImKqpyop4iLl5h4lmiGdmd2dmVlVWdohnZWd3d4e6qZmZqpqIh5iZiJiZqqqIiJmZqaqqmZmYeJiJeKmImbm7mndnZXdGQ1RlqZmImLq7y8y6u6qZmZm6mqqaiYiIqpmYmcrezNysqauamXiYeIiYaVV3d3d4d3eIh5eZiYiZiXiIiZmad3aHuIpmVkSHZndmVVZVVWV1eFV2Znd3d5iZm5q5qoiImImIiIiZmZmYqpmqqqqZiYiImZmJl3aIiJmIdmdnh1VTRXW5q5ipu8vuvbqrq5q5qquJmZmJiIiZmYmZus3M3b26m5mIiKl5eGd4RGSHd2d3h6mpmZmJaIiZh3eHmGdld4eoiUc1Q3Znd2ZmZmVFQnVXVWZFZ3d3l4mrmbmaiIiIiImIiImZmai6qpmqmYmImJmIiIiId4iId3hleHeHR2Vnh4m6qrrMzN28uruqqaqqmZmZmImJiJmZmam7u8vcnJmZmYmYiXhmNGZ3ZWZmZmeHmZqaiZl4iId4eJh5SFR3eJiJaGZWZ3ZmZlNmZkVEdldkdyRSdmZ3iKqZqpmYiIiIiIeIiIiImZqZmaqZmomHiXiHd6qJiIiKaEV1d2aIaJeZiLm6uszMzby7uqqrqoiImJmIiIiYqZmZmam6u6uJmoiIiZibeHdVVUZVVFVVZYepqpmYiYiIh2d3mJhIU3d4eYlnVlRnZ2Y0RFZlZjR1WFR2NlV2Z3eHqZmZiZmJmYiIeIeIiIiZmZmYmZiYiYiYmXiWq4mHeHh2VnWIiIiJiJmpubrLzczMu7urmquamaqJmIiYqZmZmZiIqMurqomZmJqIiImIZ1ZVVWdlVWdmhpmqmYl4h5iYiGeHh3h3h5mIiHdWdWZmRkVWZmdWVHZYZWZWZmZmZneZmomHmYmJiYiId4iImJmZiYiZmZiZiZiZiIapeHdnd4d4d4iJd3aXmpmpu8zM3MzMvLy7mpmpqpqZqZmZmZmZmZq5q4i5momZmYh4d2RmZ1VEVWZVd2aGmJmZiIiHqIh4d4eYiHiHmXmHWGZmZXdWZmZ3d1ZUZmhVVlZmZmRnd5ipiIeZmImZiIiJiIiIiImZiIiKmJmJiIm6mZmId4iImIiImJiJmHaYurrLu7vMzMzMu7qqqaqaqrqriZipmqmpm6qKiIiIiIh4iHl3RWVmRURlZmVmZod3mJmZiIeIh3iHiJiIiJiZiXhnZmZmmGdldneXV2RmZzUiMlRlZ2Z3h5qJiIiJiJmJiIiIiIiImJmZmZmYmZmZiJmZiGh1h4iIiJiompmpmaqqu7vLvMvMzLuruquqypqqmomImJmpqqqqqomHiHh4d2d2iGdnVFVVRGV1VXVmdoepipmIiIl3eIeYmaqqmop3d2ZVZnd3d2Z3d3dnVWVmVTRVZlZmZ4Z4eIh4h4iIiYiIh4h4iHiYmJmZmZmZmYmJmKmIR1SXeGd2iJmYiZmYqqnLq9zNy8y7u7vLq5m6mqmriImYmrqqqqqaiYiIiHiId3dnZmaGWFVEZHZWZFVnh5iZiIiHmYiIiIfKu5qImndmZmZmdYd3d2d3Z1VVZWZGRFV2ZmZmd3d3l4h3iIiZiIiIh3iIeIiYmZmZmZmqiYiYmZlnd3d4d3aYmKiJmJiaq7q8y727y7y7u7ubmZmYqJmZmZmZmaq8qpqaiHiHiJiIaUZkdmZmVkREZndndmaHmJmIiHeYiIlXp9u8iZiIl3dGV3d2V2V2h3hmZkVVZUREVFVVZmaGd3eIiHeIh4eZiIiIiIiIh5i7mpmJmJmImYiImXh4ZnhndniHmImZiKmqu7y7u7vMu8u8u6qIiJmZmZmqu6qpusy7qomIh3mImImJVmZ3ZndmZWVlZnWHd4eIiHeIiJiKiHiZmJqIqHd3eDZkd3hWVGaHd2ZWZVVWVUREVFVVZlZmiHiHiJh4iJiImImYmYmYiJiImZmYmaqZiYiJmIiXd2d2eIioqomZqarKvMzMy8y8u7u6mpmJiYiImamqqqq7rJqIiIeIiIiJiIhFdHdWdmZ3VmVWdWdVd4eHiIiYmImIh5mYiIhnd2eHR2VnZ2ZWd3d5VmVlZlZVVUVVZVVmZmaXmYiIiYiJmIiIiZiZqZqImYiJmImZqZmJiIiYiHh3ZnZ3h5iJmJmZmcq7zMzM3Ny8y7uaqpmZmJmZqZmqqquqmoh3iIipm4h4VkNld1ZlZnhnVod4d4d4h4eZnJiYh3eImXh3iXd3eHd4d3dnVGZ3h3hnZlZVV1VVVWZVVWZmZnaYd4iJh5iqiJmZiZiHiZiZiZmImKm6mYiIeHiHiHZ3d4eImJmJmJmpq8vMzMvdvMzMq7qrqqqZmZmpmpmZqZqZmYi6maqKeHZlRmZnNEN2V3Znh4qIl2d2h4iImYd3iIiJeIh3d3eIh2dnZ2dFZWZmd2ZXNGVlVVVVVWZmZWZmZnd3h4iIiJmZmZmJqYhoh5mJmYiZqaqJmIiYqZqId2eGeIiYiYmZqsqry83Mq7uryru7qZqpiZmZmZmZqaqqmomIiLqpiWdml2dXNGZFRGZ3h3d3d3eGiXeXiIh4Z3eHiIiIiGd2d3hmdnh4ZlZmd2dmZndmdlVVZUVVVWVUZWZ2Znh2l5qZmoiZmLqbmYmYiJiZmZiZmol3h5iZiYl3V3aImImYmJm6vKrLzMy8vMu7vaqqqpmpmqqpqqqqqquqmYiIiJmIeHaZNkNWdmh2Z4eoaHd3l4iId4eYiYh3h4iYiYiZeHeHeIh4eGdmVmZ3ZmZ2aWZ2VlVURFRlZmZmZnZ3d3eHmYiYmYmZmZmJiIiZqpqImZmZiZmImJmYiHdWd5mZmJmZmcqqqru7y7u7rLq7qpqqqaqqq5mZmaqqmampmYiYiKh4d4dGVEVkVXdnd3h3iHh3iJiIh5mJiIiId5epmZiYeHd4mIpndmdWZGZmZnVoVmZWRFVEVWZVZmZmZmZmd4d5iImZiJiZiYmImZmYmZmZmZmZiYiZmZmZeWd3mJiZmamqq5q7zLy8qruqqqupqpqZqaqqqpmZuquJiJm5mYiYmIh4iIhVRIV3eHdmeIiJVneZiImorJqYiaeIiImYmIl4h4d4ZlZmdmd2d2dWd1ZVZVdFRFVmZlZmZnZ3d3Z4iJiIiJiZmZmZiIiYqpmJmZqpqZqZmZmpqqqJiIiZmZmZmbuaubvMq7vKrKuru6uamamqq5qpmZmpqompqaqZiKmqqqmZmWh2uJlYhYh4aFV4h4mamqm8q6qJiIiIiImpnIiYiFdVVVZVdoh3d3ZnVmZ2eGZWVlVlZmZmeHdnZod3iIiJiJmbqpqJmZiYmJqZmqm7qpmZmam6q7uaurubiZm5q5q7u9y7zL2rq6urusuququqmqqZqqqaqamqmqmZmqqqmZqqaJiIiHhHZGd1V3V3h5qZmdztvauIiHiYmpmZiIl3V0RkVnV3h3h3d3hndpd3ZlZmZmZmZmaId2dmd4eJmZiYqZqaqpqZmZmZqpmqqruqqqqaqrqqqrq6q5mZqru6qrrLzbu8vKuaqququ7uru6qqmpmZmpmamZqZmZmqqaqZmdu9qnhndnZ3eHZ4VVWGmam6y928m5l4h5mpmomIiGeGVXaHeIeId3aHZ1ZnhnhmZmZmdmZ2l3h3ZnZ3iIiZiZmZmZmZmamqq5mZqaq7uru6qqq6q8q8uqqqmqmqqau7qrrM3M2rq6qqmququ6uqmqqZmYmpmZmaqaq6qqqZmYmZqZqZeHd3dniHeHiId4iYmZiqqaqaiJiJiIiIiIl4eHZnd2Z3d2dndohnZneIeGZ2ZlZlZmd2Z3dnd3eIiHiXmZiZmbqpmaqqmZmpuru7qrq7u7urqpm7u6qqqpqqu6u6y93M3byrqqqqqqq6mqqZqqqqmZqpqquqqqqqqpqZmZq6q5mIeHaHZ3eHmJiJiIiImZmpqqqJmaqaiYl3iIZnZ3dmZ3d3eGZmiXd3d3d3ZmZmZmZmZnZ2dnd3h4iIiJiIiJiYqpm5m5mpmpmpqrq7u7u7u6uaqqqqqquaqaq6q7rczcvcvLu6q6uqqqqqmqmqqpmqmpmqqrq7u7q7q5qZqquJiJloVoaImJmZqomYmZmIqcrMu6uJmIiIiHh4h3dmiHdmdnZ3eHd4dnZmh3hmZmZmd2ZmZmZmd2Z3h3eIiImImamZiLqZuZqpqqqququrqrqrqqq6uruqmZmaqqq6zMzdzMzNu6qqqpqZuqurmZmqqpqqqqqqy7y7u7u7q5qqqpqZiHd3d4fKq5mqqZmamJmZqrq7momIiIiIeGZ3iHeHd2Zmd3d3d2ZmZlZ2eGZmdmd3d3dnVVVmd3d3iIiIiJmZmZmZqZqZmZmqqqqqqqqqqrqqqqq7qqqqmZmZqqqqzMzMvLy6q7u7qqq6u6qaqqqqmamqqrq7u6q7u6uqqpqZqYmYiIiIiJmqmYiZmqqZyZuZqtytmZmaqpmJeIepmol3Z2Z2d2aIeGZ2VmZWVWV2ZmZ3eHdnVWV2d3eHiIiZiZiImJmYmqmaqqqqqqqryry7vLurqqqamZmZmaqqmbq7u7uruqqqqqqZqbq7qrqqqqqqu6qqqqqqusu8mpqZmYiIh4iId4iIiIh3d4eImImJiJmZqqqIiJmrmoh4h4iZmYmIZ2ZmdndXRWVnZlZVVWZ3d3d3eHeHeHd3dnd3h4h4iIiYqpmqmZmamZmpmpmquszdzLuqmpmZmYmZmZmZqruqu7y7u6uZqpmpuruqqruqqqqquqqaqqqqu5uZmJmYqYmIiYh3h3eIZ2Z2iHeIiIiHiIiYqZmZmZqJd3d3h5ipmohnZmZmVlVmZmZmVlVmdnd3d3d3h3iYiYh3d3eIiIiIiIiImJmqmZmZqamqqqq6zLu8q6mqmZmZmaqJmJqpuru7vMu8qpmqqqq6u6qquququ7u7q6uqqpqZmZmZmYiJmXiIiIh3ZnZnZnaIiHeIiJmZmYiZmZmZmYiIiIiIiKqaiHd2d2dmZmZmdndWZWZmZnZ3d3Z3d5iZiYh3d2eHiIiIiIiYmZmIqZmququqqqq7u6qamamZmZmZiHiYqpm6qqqqmamqqpmqq7q7y7u7zLyru6vLu8urmpmZmZqZmZmIiJiZeGeHeGZ2d4h4d4iIiXiImJm6mYmIiIiIqYqImKqZeHeHd3eHiId3d3dnZmZ2d4h4d4iZmIh3d4h4d4iZmYiImZiqmZmpqqqqqpmqqpqZqaqampmqqpmIh5maqbq7q6qZmaqqqququru7y7zMvLq7q6qqqqqqmomImZmqqpmZmZmIiJmad4iYqZqIiYiImZmZiXeHiImIiJmIiYiZmZmJeHd3iIiJiKloVWZmd4eIiHh3iIiId3d3d3d3h4iIiIiImKmqqqqqmqqZmZmJmJmpqpqpqpmZmZmYqqq6zMy7qpqqqru7zLvLvLvMvMy8vKuaqqqqqqqaqpmZmaqqu6uqqpqYmYl3h4iZmZiZiYiYmZmJeGdVh4iIiImImZmpqqqZiYiYmamJmJpnRXaIiIiId3eIiHh3d3d3d4eIiIh4iJiYqpqZmamqqpqZmZmZqpmZmZmZmZmZmZmqqrrMu8u8u7q7u8ztzczMu8zMzLzMvLurqpqZqpqpmqqZqZqpqqq6u6uqqpqYmaqZmZmZqaqamYiZiIiIiIiIiIiImKm6q5mIiIiIiIiZaVRld3d3h4eIiId4h3eIiIiId4eImKqqq6qZmZmJmJmZmZmJmImYmZmpqpmZmaqpu6qquru6u7uqu6u6y7zLu7u7u7u6u7u7u6uqqpmZmZmaqaqamam6u7y7qqqqmpmZmZmZiJmqmpmqmpmZiYh4iIiYmYiImaqZiIiIiJmIiJmJZ3Z3d3aHiIiIiIiIiIiIiIiHh4iZmaqamZmZqZmZiYiZmZmIiJmZmZmZmZmZmamamZmqqqqqqrqru6qquru7vLu7u7u7u6uqqpqZmYmImJmqqqqamaq7zLuqmamqiYiIeIiIiJmZqqqamZmZiIiIiJmZiJipmYmYiJmZiIiImImIh4iIiHeHmJmZiYiIiIiIiIiImJmZqpmZmJmZmZmZmZmZqpmZmZmZiYiYmYiZmZmZqaqZmZmZqaqqqqqqqrrMzLy7u7uqq6qqqaqqmZmpqpmquruqurvLzLuqqaqamZmZiIiImaqZmZmqqpmZiYiZmZmpmZmZqpmZmZmIiIiZmZmamZmZiYiImZmZmZmZmZmZmpmqmpmpiYmZqqqqqqqqmpmZmZmpmomYmZmZiIiZmZmpqpqZmZmpqqqqu7uru7urqqqqqpmZiImYmaqqqqq7q7u7u7u7u6qqqqqqqpmImJmpmZmZmYmZqaqqqqqZmZmqqqqZqqqqmYiImZmZmZmZmZiJiJiZiIl3d5iZmZmZmZmZmZmZmZmZmamqqqq6qqqaqqqqqpqpmZmZmZmqmqqqqrq7qqqqmZmZiKmqu6u6zKuqqpmZiJmJmYiImamrqqqZqru7u7u8u8u8y7zLu6uqqaq6u7uqqaq6q6qZmZmZmZmZmbq7zLuqu5qqmpmZmZmZmZmZmYmIiIiZqZqZqaqqqqqaqZqZmpmZmZmZmZmZqaqqqqqamaqqqqqqqqqZmamqq6qqqqqaqamaqqqqqqqqqqqqqqqqqpmZmZiZiIiImJmZmZmJmaqqu6uquru7u6uZmZmZmZmZmZmZqaqZmpmZmJmqqru7u6q6u7u7qqqamZmpqqqqqqqqqpqZqaqqqqqqqquqqqq7q5qZmZqaqaqqqqqqqqqqqqqZmZmZmaqquruqqqq6q6q7q6qqqqqqqqqqqqqqqqurqrq7u6uqmZmqqru7u7vM3MzMzMy7zLu7u7u7qqqaqaqamZmZqpmZmamqqqqqmaq7u7u7u7u7u8y7u7vLzLu8zLu7u7u7u6qqqpmpqqqqqrq7zMzMu6qqqqqqu6u7qrq7u7u7u8vMzMy7u6uqqrrLzMzM3MzMvKuqqqqqqqqqusvMzMzc3d3u7u7d3d3d7e7u7t3dzczMzLvLy8zMzMy7u7u7u7u7qrq7u7u7u7u7u7u7u7vu7u7u7u7e7u7u7t7d3d3d3d3NzMzMzMzMzMzc3d3d3d3d3d3d3d3d3d3MzMzM3d3d3d3dzMzMzMzd3c3MzMzMzMzMzMzMzMzMzMzMzMzMzMzd3d3d3d3t7u7u7u7u7u7u7u7u7u7u7u7u7u/u7u7u7u7u7u7u7u7u7u7u7u7u7g==">
+<img hidden alt="" id="walk-photo-apollo-11" data-map="catalog/walk/apollo-11-588f59d5b0e7.png" data-grid="767.65201043,767.92015611,0.500041548,0.5" data-day="2011-01-22">
+<img hidden alt="" id="walk-photo-change-4" data-map="catalog/walk/change-4-6f3eedd09ae4.png" data-grid="273.627559444,273.535153718,1.401091155,1.4" data-day="2019-02-01">
+<img hidden alt="" id="walk-photo-change-6" data-map="catalog/walk/change-6-94691dc5d813.png" data-grid="348.66146918,348.796941677,1.10622714,1.1" data-day="2024-12-01">
+<!-- lunar-grid -->
+<img hidden alt="" id="moon-grid-0" data-map="catalog/walk/lola-0-fbc87e45b014.png">
+<img hidden alt="" id="moon-grid-1" data-map="catalog/walk/lola-1-079440ff1974.png">
+<img hidden alt="" id="moon-grid-2" data-map="catalog/walk/lola-2-e538ba5be1c2.png">
+<img hidden alt="" id="moon-grid-3" data-map="catalog/walk/lola-3-07298ec77999.png">
+<img hidden alt="" id="moon-grid-4" data-map="catalog/walk/lola-4-06a1b6aac028.png">
+<img hidden alt="" id="moon-grid-5" data-map="catalog/walk/lola-5-b71dea29f8ff.png">
+<img hidden alt="" id="moon-grid-6" data-map="catalog/walk/lola-6-81d443eacbe4.png">
+<img hidden alt="" id="moon-grid-7" data-map="catalog/walk/lola-7-9140186c8486.png">
+<!-- end-lunar-grid -->
 <img hidden alt="" id="lola" data-map="catalog/moon/lola-9fe8a05bfe28.jpg">
-<script src="landmarks.js?v=431e6f6c6cf1"></script>
-<script src="engine.js?v=071dca1a190f"></script>
-<script src="web-field.js?v=c32eb88e9f9f"></script>
-<script src="interstellar.js?v=ad1a26274c91"></script>
-<script src="disks.js?v=e0246c30c0f1"></script>
-<script src="nebulae.js?v=46ff7d2ad525"></script>
-<script src="clouds.js?v=60f5596df20b"></script>
-<script src="planets.js?v=0c3a55c8c72d"></script>
-<script src="atlas.js?v=522726b8c1ba"></script>
-<script src="navigation.js?v=a49f15817fe3"></script>
-<script src="scene.js?v=5d42ae723d06"></script>
-<script src="exoworlds.js?v=351fadc5a1f5"></script>
-<script src="m31.js?v=1536f6a11323"></script>
-<script src="group.js?v=ad67f69f0b9d"></script>
-<script src="m31-view.js?v=8ea0db15b85a"></script>
-<script src="m31-ui.js?v=7a9fc39fee05"></script>
-<script src="journey.js?v=480c906053df"></script>
-<script src="globe.js?v=95ecd39d53be"></script>
-<script src="sun.js?v=54cb8db10f49"></script>
-<script src="mercury.js?v=79f73d154112"></script>
-<script src="moon.js?v=4ed7b993a62f"></script>
-<script src="mars-globe.js?v=18d07adbe822"></script>
-<script src="saturn-globe.js?v=0613aede60d9"></script>
-<script src="saturn.js?v=e58de4b993aa"></script>
-<script src="mars.js?v=2f855883e853"></script>
+<script src="catalog/landmarks/landmarks.js?v=431e6f6c6cf1"></script>
+<script src="src/core/engine.js?v=071dca1a190f"></script>
+<script src="src/galaxies/web-field.js?v=c32eb88e9f9f"></script>
+<script src="src/solar/interstellar.js?v=ad1a26274c91"></script>
+<script src="src/galaxies/disks.js?v=e0246c30c0f1"></script>
+<script src="src/galaxies/nebulae.js?v=46ff7d2ad525"></script>
+<script src="src/galaxies/clouds.js?v=60f5596df20b"></script>
+<script src="src/solar/planets.js?v=0c3a55c8c72d"></script>
+<script src="src/core/atlas.js?v=a3facaf6a62e"></script>
+<script src="src/core/navigation.js?v=a49f15817fe3"></script>
+<script src="src/core/scene.js?v=68b964108385"></script>
+<script src="src/stars/exoworlds.js?v=351fadc5a1f5"></script>
+<script src="src/galaxies/m31.js?v=1536f6a11323"></script>
+<script src="src/galaxies/group.js?v=ad67f69f0b9d"></script>
+<script src="src/galaxies/m31-view.js?v=8ea0db15b85a"></script>
+<script src="src/galaxies/m31-ui.js?v=7a9fc39fee05"></script>
+<script src="src/flight/journey.js?v=a2399747098b"></script>
+<script src="src/core/globe.js?v=95ecd39d53be"></script>
+<script src="src/solar/sun.js?v=54cb8db10f49"></script>
+<script src="src/solar/mercury.js?v=79f73d154112"></script>
+<script src="src/moon/moon.js?v=604b8220a6ce"></script>
+<script src="src/moon/moon-globe.js?v=b80436fd5bba"></script>
+<script src="src/moon/moon-surface.js?v=50a9f2dfc500"></script>
+<script src="src/moon/walk-terrain.js?v=8b173cedf1c5"></script>
+<script src="src/moon/walk.js?v=ab0772aaa84c"></script>
+<script src="src/moon/moon-travel.js?v=5cb2f006c5d6"></script>
+<script src="src/moon/moon-air.js?v=1ac71036cbfc"></script>
+<script src="src/moon/moon-ui.js?v=36ec56b4cd8c"></script>
+<script src="src/moon/moon-map.js?v=b2c796908102"></script>
+<script src="src/moon/moon-sky.js?v=a98f6da0b902"></script>
+<script src="src/moon/walk-survey.js?v=81087334cf4e"></script>
+<script src="src/moon/walk-camera.js?v=d03deafd52a6"></script>
+<script src="src/moon/walk-controls.js?v=6073571c783c"></script>
+<script src="src/solar/mars-globe.js?v=18d07adbe822"></script>
+<script src="src/solar/saturn-globe.js?v=0613aede60d9"></script>
+<script src="src/solar/saturn.js?v=e58de4b993aa"></script>
+<script src="src/solar/mars.js?v=2f855883e853"></script>
 <script src="catalog/jupiter/horizons.js?v=445ee60d13a6"></script>
-<script src="jupiter.js?v=4606f9dc5d5d"></script>
-<script src="jupiter-globe.js?v=35244520d703"></script>
-<script src="jovian.js?v=c05e9bb85a2a"></script>
+<script src="src/jupiter/jupiter.js?v=4606f9dc5d5d"></script>
+<script src="src/jupiter/jupiter-globe.js?v=35244520d703"></script>
+<script src="src/jupiter/jovian.js?v=c05e9bb85a2a"></script>
 <script src="catalog/jupiter/coverage.js?v=24bd7baff96f"></script>
-<script src="jovian-maps.js?v=16107ae6d02b"></script>
-<script src="jovian-scene.js?v=ca73a967bf3d"></script>
-<script src="earth-globe.js?v=0f2084330154"></script>
-<script src="earth.js?v=19d80c4071e9"></script>
+<script src="src/jupiter/jovian-maps.js?v=16107ae6d02b"></script>
+<script src="src/jupiter/jovian-scene.js?v=ca73a967bf3d"></script>
+<script src="src/earth/earth-globe.js?v=0f2084330154"></script>
+<script src="src/earth/earth.js?v=19d80c4071e9"></script>
 <script src="catalog/orbits/satellite.min.js?v=42b124d19f55"></script>
 <script src="catalog/orbits/elements.js?v=f8a40c21e155"></script>
-<script src="orbits.js?v=b97f377285a7"></script>
-<script src="orbit-now.js?v=2ab3adaf42c2"></script>
-<script src="orbit-scene.js?v=d522b006d74a"></script>
-<script src="cupola.js?v=df4ad8a09989"></script>
-<script src="cupola-sky.js?v=4560c211398a"></script>
-<script src="cupola-gl.js?v=167200923679"></script>
-<script src="cupola-frame.js?v=f9cd32a5a4ce"></script>
-<script src="orbit-map.js?v=5f8af8b29dc2"></script>
-<script src="spacecraft.js?v=f6cdd8835a3c"></script>
-<script src="craft-renderer.js?v=2c9daa7f3f97"></script>
-<script src="multiples.js?v=9bd51dda36a5"></script>
-<script src="proxima.js?v=572c6f1f39f0"></script>
-<script src="ellis.js?v=9a75b65a516e"></script>
-<script src="lensing.js?v=b51c1b3d09f5"></script>
-<script src="gravity.js?v=5cbca9822b89"></script>
-<script src="solar.js?v=649f766315fd"></script>
-<script src="jovian-visit.js?v=31ea6feaa6dd"></script>
-<script src="visits.js?v=002cae579951"></script>
-<script src="earth-flight.js?v=51e2a2a7f9b4"></script>
-<script src="jupiter-flight.js?v=bdbd6b5d2eb7"></script>
-<script src="survey-targets.js?v=362c86cdc97e"></script>
-<script src="pilot.js?v=1f8726041c5d"></script>
-<script src="controls.js?v=ecb5f1f4c2fe"></script>
+<script src="src/orbits/orbits.js?v=b97f377285a7"></script>
+<script src="src/orbits/orbit-now.js?v=2ab3adaf42c2"></script>
+<script src="src/orbits/orbit-scene.js?v=d522b006d74a"></script>
+<script src="src/cupola/cupola.js?v=20a85d6f4780"></script>
+<script src="src/cupola/cupola-sky.js?v=4560c211398a"></script>
+<script src="src/cupola/cupola-gl.js?v=167200923679"></script>
+<script src="src/cupola/cupola-frame.js?v=f9cd32a5a4ce"></script>
+<script src="src/orbits/orbit-map.js?v=5f8af8b29dc2"></script>
+<script src="src/orbits/spacecraft.js?v=81ad1e3681c4"></script>
+<script src="src/moon/walk-hardware.js?v=f38de9dec529"></script>
+<script src="src/orbits/craft-renderer.js?v=2c9daa7f3f97"></script>
+<script src="src/stars/multiples.js?v=9bd51dda36a5"></script>
+<script src="src/stars/proxima.js?v=572c6f1f39f0"></script>
+<script src="src/gravity/ellis.js?v=9a75b65a516e"></script>
+<script src="src/gravity/lensing.js?v=b51c1b3d09f5"></script>
+<script src="src/gravity/gravity.js?v=5cbca9822b89"></script>
+<script src="src/solar/solar.js?v=649f766315fd"></script>
+<script src="src/jupiter/jovian-visit.js?v=31ea6feaa6dd"></script>
+<script src="src/core/visits.js?v=906b2e254e43"></script>
+<script src="src/flight/earth-flight.js?v=b844bea4a06c"></script>
+<script src="src/flight/jupiter-flight.js?v=bdbd6b5d2eb7"></script>
+<script src="src/galaxies/survey-targets.js?v=362c86cdc97e"></script>
+<script src="src/flight/pilot.js?v=1f8726041c5d"></script>
+<script src="src/moon/walk-light.js?v=36ac43953198"></script>
+<script src="src/moon/walk-view.js?v=702e6ac6f688"></script>
+<script src="src/moon/walk-software.js?v=51a54c4262f3"></script>
+<script src="src/core/controls.js?v=4ec244b71faa"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>
 <script data-survey="catalog/m31-surface/m31-dust.js?v=f2b31a7c2a26"></script>
 <script data-survey="catalog/stars/star-data.js?v=4cd4b9e97dcd"></script>
-<script data-survey="catalog/galaxy-data.js?v=104647c71f49"></script>
+<script data-survey="catalog/galaxies/galaxy-data.js?v=104647c71f49"></script>
 <script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
 <script data-terrain="catalog/saturn/profile.js?v=ee45fd3b9321"></script>
 <script data-terrain="catalog/moon/apollo-11.js?v=5839711330c3"></script>
 <script data-terrain="catalog/moon/change-4.js?v=ebd36c6a8688"></script>
 <script data-terrain="catalog/moon/change-6.js?v=949d4b72ac2f"></script>
+<script data-terrain="catalog/walk/apollo-11.js?v=32baa75a4521"></script>
+<script data-terrain="catalog/walk/change-4.js?v=2ec32d45027c"></script>
+<script data-terrain="catalog/walk/change-6.js?v=76564c248f42"></script>
 </body>
 </html>
