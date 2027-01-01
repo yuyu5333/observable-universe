@@ -21,9 +21,14 @@ const walkStops={
     {name:'Chang’e 6',x:0,z:0,h:2.27,r:1.85,blurb:'In June 2024 Chang’e 6 returned the first samples from the far side of the Moon. The model shows the craft before the ascent stage departed.'},
     {name:'Camera rover',x:-3.6,z:4.7,h:.27,r:.52,blurb:'A small mobile camera photographed the lander and its ascent stage. Its position here is illustrative. Turn around for a similar view.'},
     {name:'Northern basin',x:54,z:-81,h:0,r:0,blurb:'A depression northeast of the spacecraft appears in the stereo terrain. Walk across it and compare your height to the landing site.'}
+  ],
+  'blue-ghost':[
+    {name:'Blue Ghost',x:0,z:0,h:1.06,r:1.24,blurb:'Four shock-absorbing legs supported this uncrewed lander through a lunar day. The model follows the overall dimensions. Its orientation and equipment layout are approximate.'},
+    {name:'Eclipse camera',x:.75,z:-.49,h:1.38,r:.38,blurb:'On 14 March 2025, Blue Ghost saw a ring of sunlight around Earth. The lander’s cameras also recorded the lunar ground turning red. Replay the event, then return to walk under the darkened sky.'},
+    {name:'Eastern hollow',x:168,z:68,h:0,r:0,blurb:'The stereo survey shows a depression about 9 m below the landing site. Compare the field map with the orbital mosaic, made before Blue Ghost arrived.'}
   ]
 };
-const moonSpawns=[[5,12.7,.085],[.84,10.5,-.043],[-2.4,10.65,-.025]];
+const moonSpawns=[[5,12.7,.085],[.84,10.5,-.043],[-2.4,10.65,-.025],[5.55,-2.55,-.09]];
 function moonSpawnYaw(i){
   const [x,z]=moonSpawns[i];
   return Math.atan2(-x,z)+(i===1?.162:i===2?-.058:.047);
@@ -34,18 +39,19 @@ function walkModel(ground,mesh){
   const index=lunarSites.indexOf(site);
   const [x,z,tilt]=moonSpawns[index],yaw=moonSpawnYaw(index);
   const spots=walkStops[site.id].map(o=>({...o}));
-  const rover=index===1?Object.assign(spots[1],{heading:PI,speed:0,range:0,roll:0,
-    track:[],trail:[[spots[1].x,spots[1].z]],revision:0}):null;
+  const rover=index===1?Object.assign(spots[1],{heading:PI,speed:0,range:0,
+    spin:new Float64Array(6),steer:new Float64Array(6),imprint:new Float64Array(6),
+    track:[],stamped:0,trail:[[spots[1].x,spots[1].z]],revision:0}):null;
   const obstacles=spots.filter(p=>p.r>0);
   // Leave room between the landing pads to approach the experiment deck.
-  const leg=index===0?4.12:2.26;
+  const leg=index===0?4.12:index===3?1.565:2.26;
   for(let k=0;k<4;k++){
     const angle=PI/2*k+(index===0?0:PI/4);
-    obstacles.push({x:cos(angle)*leg,z:sin(angle)*leg,r:index===0?.85:.64});
+    obstacles.push({x:cos(angle)*leg,z:sin(angle)*leg,r:index===0?.85:index===3?.45:.64});
     if(index===0)obstacles.push({x:cos(angle)*3.052,z:sin(angle)*3.052,r:.862});
   }
   // Clearance for the low ends of the arrays, deployment ramps and scoop.
-  if(index!==0)for(const side of [-1,1]){
+  if(index===1||index===2)for(const side of [-1,1]){
     for(const x of index===1?[1.79,2.53,3.29]:[1.85,2.56,3.26,3.97])
       obstacles.push({x:x*side,z:.24,r:index===1?.866:.95});
   }
@@ -59,11 +65,25 @@ function walkModel(ground,mesh){
   walkSun(s,0);
   return s;
 }
+// A preset has a reference meridian. Hold it fixed during a survey
+// or a takeover. At high latitudes even a short walk can cross many
+// meridians. Tying sunlight to the camera would spin the entire sky.
+function moonSunMeridian(s){
+  const f=s.flight;
+  if(f?.mode==='survey')return f.sweep.center.lon;
+  if(f?.mode==='route'&&f.lightFrom!=null){
+    const a=smooth((f.time/f.seconds-.1)/.8);
+    return shortAngle(f.lightFrom*RAD+a*f.lightTurn)/RAD;
+  }
+  return s.sunAnchor??s.world?.point.lon??s.site.lon;
+}
 function walkSun(s,index){
-  // Hour angle measured east of the meridian. This is a lighting study,
-  // independent of the date or the orientation of the hardware.
+  if(s.epoch){s.epoch=null;s.skyPose=null}
+  // Hour angle east of the reference meridian. This is a lighting
+  // study independent of the date or orientation of the hardware.
   s.light=index;
-  const line=[1.19,.46,-1.26][index],b=(s.world?.point.lat??s.site.lat)*RAD;
+  const p=s.world?.point||s.site,b=p.lat*RAD;
+  const line=[1.19,.46,-1.26][index]+(moonSunMeridian(s)-p.lon)*RAD;
   s.sun=[sin(line),cos(line)*cos(b),cos(line)*sin(b)];
 }
 function walkJump(s){
@@ -153,19 +173,12 @@ function driveRover(s,dt,side,throttle,fast){
   r.speed+=clamp(target-r.speed,-dt*6,dt*6);
   r.heading=shortAngle(r.heading+turn);
   s.yaw=shortAngle(s.yaw+turn);
-  r.x+=sin(r.heading)*r.speed*dt;r.z-=cos(r.heading)*r.speed*dt;
+  const mid=r.heading-turn*.5;
+  r.x+=sin(mid)*r.speed*dt;r.z-=cos(mid)*r.speed*dt;
   walkBound(s,r,[x,z]);
   const d=hypot(r.x-x,r.z-z);
-  r.range+=d;r.roll+=Math.sign(r.speed)*d/.182;
-  if(turn||d)r.revision++;
-  const tail=r.track.at(-1)||r.trail[0];
-  const u=tail.x??tail[0],v=tail.z??tail[1];
-  const count=floor(hypot(r.x-u,r.z-v)/.115);
-  if(count){
-    for(let i=1;i<=count;i++)r.track.push({x:lerp(u,r.x,i/count),z:lerp(v,r.z,i/count),heading:r.heading});
-    if(r.track.length>600)r.track.splice(0,r.track.length-600);
-    s.printVersion=(s.printVersion||0)+1;
-  }
+  r.range+=d;
+  if(turn||d){yutuRoll(s,x,z,turn,dt);r.revision++}
   const prev=r.trail.at(-1);
   if(hypot(r.x-prev[0],r.z-prev[1])>.98){
     r.trail.push([r.x,r.z]);if(r.trail.length>500)r.trail.shift();
@@ -176,9 +189,27 @@ function walkCamera(s,w,h){
   const offset=.43*height;
   const x=s.x-offset*sin(s.yaw),z=s.z+offset*cos(s.yaw);
   const bob=still||s.air||s.drop?0:.034*s.pace/2*sin(s.distance*TAU/.74);
-  const y=(moonAirspace(s)?0:walkFloor(s.mesh,x,z))+1.66+s.air+height+bob+(s.flight?.height||0);
+  const y=(moonAirspace(s)||!s.mesh?0:walkFloor(s.mesh,x,z))+1.66+s.air+height+bob+(s.flight?.height||0);
   let tilt=lerp(s.tilt,-1.18,smooth(1.8*t)),yaw=s.yaw;
   let focal=min(.895*h,.855*w)*s.zoom;
+  if(s.reel){
+    focal=replayFocal(s,w,h);
+    if(s.reel.lock&&s.skyPose)tilt=lockedTilt(s,w,h);
+  }else if(s.epoch?.name==='as8'&&s.flight)focal=min(.895*h,lerp(.855,1.22,smooth((s.zoom-1)/3))*w)*s.zoom;
+  else if(s.epoch?.name==='eclipse'&&!walkRemote(s)){
+    // Keep the ground and sky in frame together at eye level. Blend
+    // continuously back to the normal flight and telephoto lenses.
+    const a=s.look?.widen?smooth(s.look.time/.85):1;
+    const k=a*(1-smooth((s.flight?.height||0)/22))*(1-smooth((s.zoom-1)/2));
+    focal=lerp(focal,min(.642*h,.815*w)*s.zoom,k);
+  }
+  if(s.look?.pullback){
+    const start=s.look.pullback,k=smooth(s.look.time/.98);
+    const ratio=start.focal/min(.642*H,.815*W);
+    focal*=Math.pow(ratio,1-k);
+    yaw=start.yaw+shortAngle(yaw-start.yaw)*k*k;
+    tilt=lerp(start.tilt,tilt,k*k);
+  }
   // Bending over puts the visor in front of the pressure suit. Keep
   // remote cameras and the ranging instrument independent of this pose.
   const onFoot=!walkRemote(s)&&!s.echo&&!s.drop&&!s.flight;
@@ -187,8 +218,16 @@ function walkCamera(s,w,h){
   const gear=onFoot&&tilt<-.46;
   tilt-=.046*bend;
   const groundYaw=yaw-(s.world?.twist||0);
-  const eye=s.driving?roverPose(s).camera:s.portrait?miniCamera(s):
+  const follow=s.driving&&s.follow?yutuFollowView(s,yaw,tilt):null;
+  if(follow)tilt=follow.tilt;
+  const eye=follow?follow.eye:s.driving?roverPose(s).camera:s.portrait?miniCamera(s):
     [x+lean*sin(groundYaw),y-.098*bend,z-lean*cos(groundYaw)];
+  if(s.reel&&!s.flight&&!s.wild&&!walkClear(s,s.x,s.z))eye[1]+=[5.1,1.7,2.62,.43][s.index];
+  if(s.look?.pullback){
+    const from=s.look.pullback.eye;
+    const t=smooth(s.look.time/.98);
+    for(let i=0;i<3;i++)eye[i]=lerp(from[i],eye[i],i===1?t*t:t);
+  }
   if(s.portrait)focal=min(.898*h,.468*w)*s.zoom;
   if(s.echo){
     // Frame the experiment beside the timing panel from the visitor's
@@ -229,7 +268,7 @@ function walkAim(s,id){
     const o=walkStop(s,id);
     if(!o)return;
     s.target=id;
-    const eye=walkCamera(s,1,1).eye;
+    const eye=s.follow?yutuAimPoint(s):walkCamera(s,1,1).eye;
     delta=[o.x-eye[0],walkFloor(s.mesh,o.x,o.z)+o.h-eye[1],o.z-eye[2]];
   }
   const yaw=Math.atan2(delta[0],-delta[2]),tilt=Math.atan2(delta[1],hypot(delta[0],delta[2]));
@@ -238,6 +277,10 @@ function walkAim(s,id){
 }
 function walkPan(s,dt){
   const a=s.look;
+  if(a.pullback){
+    if((a.time+=dt)>=.98)s.look=null;
+    return;
+  }
   const f=smooth((a.time+=dt)/.85);
   s.yaw=a.from+a.dy*f;s.tilt=lerp(a.lower,a.tilt,f);s.zoom=lerp(a.zoom,a.to,f);
   if(f>=1)s.look=null;

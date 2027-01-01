@@ -3,6 +3,7 @@ function requestWalk(rover=false,chosen=null){
   if(!flags.model){statusMsg('Enable Simulated structures to explore on foot.');return}
   const site=chosen||(rover?lunarSites[1]:visitHost()===earth&&siteById(visit.body)||lunarSites[0]);
   resetPilot();
+  if(!readWalkGrid(site))loadLunarSurvey(site).catch(()=>{});
   if(visitHost()===earth&&visit.body===site.id&&!anim){
     haltFlight();stopTour();stopMove();setSpin(false);dismiss();closeSearch();
     landAtSite(null,rover);
@@ -19,37 +20,82 @@ function walkHash(){
   const r=s.rover;
   const parked=r&&(s.driving||r.revision)?'&rover='+pack([r.x,r.z,r.heading,+s.driving]):'';
   const pin=s.waypoint?'&pin='+pack([s.waypoint.x,s.waypoint.z]):'';
-  const portrait=s.portrait?'&camera=rover':'';
+  const portrait=s.portrait?'&camera=rover':s.driving&&s.follow?'&camera=follow':'';
+  const anchor=!s.epoch&&s.flight?.mode!=='survey'&&(s.sunAnchor!=null||s.flight?.mode==='route')?
+    '&meridian='+(+moonSunMeridian(s).toFixed(8)):'';
+  const hd=s.inset?.enabled&&!s.inset.failed?'&hd='+s.inset.def.id:'';
+  const atlas=anchor+hd+(s.info==='moon'&&s.mapChoice?.feature?'&atlas='+s.mapChoice.feature.id:'')+moonSurveyHash(s);
+  const epoch=s.epoch?'&sky='+s.epoch.name+','+Number(s.epoch.t.toFixed(3)):'';
   if(s.world&&(s.flight||s.world.outside)){
     const p=s.world.point;
     const glide=[+p.lat.toFixed(8),+p.lon.toFixed(8),+(s.flight?.height??-1).toFixed(3),s.world.pace];
     return '&view=surface&walk='+pack([s.spawn.x,s.spawn.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,0])+
-      '&glide='+glide.join(',')+parked+moonCourseLink(s);
+      '&glide='+glide.join(',')+parked+moonCourseLink(s)+epoch+atlas;
   }
-  return '&view=surface&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,s.target])+parked+pin+portrait+moonCourseLink(s);
+  return '&view=surface&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,s.target])+parked+pin+portrait+moonCourseLink(s)+epoch+atlas;
+}
+function showMoonwalk(s){
+  if(immersive)setImmersive(false);
+  $('main').classList.remove('in-cupola');
+  $('main').classList.add('walking');
+  $('#walk').hidden=false;
+  $('#walk-glass').focus({preventScroll:true});
+  moonUpdateSite(s);
+  walkPanel(s,'');
+}
+// A direct link needs the lander's terrain first. The overview already
+// embedded in the page can show the destination without loading an atlas.
+function walkArrival(site,h){
+  const atlas=h.has('glide')||h.has('atlas')||h.has('sweep')||h.get('visit')===lunarAtlas.id;
+  const rover=h.get('visit')==='yutu-2';
+  $('#walk-approach b').textContent=atlas?'Lunar atlas':rover?'Yutu 2':site.name;
+  $('#walk-approach small').textContent=atlas?'Moon · Surface map':moonCoords(site);
+  const cv=$('#walk-approach canvas'),ctx=cv.getContext('2d');
+  if(!ctx)return;
+  const frame=lunarFrame(atlas?0:siteLightTime(site));
+  const back=surfaceNormal(frame,atlas?null:site);
+  const right=norm(cross(frame.north,back)),up=cross(back,right);
+  ctx.clearRect(0,0,240,240);
+  drawMoon({right,up,back},{x:120,y:120,size:98},frame,ctx);
+  if(!atlas){
+    circle(ctx,120,120,10,null,'#02111bd4',5);
+    circle(ctx,120,120,10,null,'#90fff1',2);
+    circle(ctx,120,120,3,'#ecfff9','#082422',1.5);
+  }
 }
 function landAtSite(h,findRover=false){
   const site=siteById(visit.body);
   if(!site||visitHost()!==earth||!flags.model||visit.walk||visit.loadingWalk)return;
-  lunarHeights(site);
-  if(site===lunarSites[0])loadEarthMaps('globe');
   visit.playing=false;
-  const token=visit.loadingWalk={site};
+  if(isSkyReplay(h?.get('visit'))){
+    // Load only the terrain around the replay before the visitor can roam.
+    const s=visit.walk=walkModel({site},null);
+    s.wild=true;
+    moonInitialize(s);showMoonwalk(s);
+    startSkyReplay(s,h);
+    return;
+  }
+  if(moonOpenFlyover(site,h))return;
+  const planning=h?.get('visit')===lunarAtlas.id||h?.has('atlas')||h?.has('sweep');
+  if(planning){needMoonNames(()=>{});prepareMoonField()}
+  const token=visit.loadingWalk={site,arrival:!!h&&!atlasStarted};
   const ready=()=>{
     if(visit.loadingWalk!==token)return;
-    visit.loadingWalk=null;
+    visit.loadingWalk=null;dirty=true;
+    surveys.wakeStars?.();
     $('#walk-load').hidden=true;
     const field=readWalkGrid(site);
     if(!field){
       statusMsg('Surface map unavailable. Return online and choose Land here to retry.',4600);
       return;
     }
-    if(immersive)setImmersive(false);
-    const ground=walkGround(site,field);
+    const ground=walkGround(site,field,planning);
     const s=visit.walk=walkModel(ground,walkMesh(ground));
     s.transition=!h;
     s.hasHorizon=!!site.relief;
-    if(s.rover&&(findRover||h?.get('visit')==='yutu-2'))s.target=1;
+    s.deferHorizon=planning&&!s.hasHorizon;
+    const namedRover=s.rover&&(findRover||h?.get('visit')==='yutu-2');
+    if(namedRover)s.target=1;
     const a=h?.get('walk')?.split(',').map(Number);
     const pin=h?.get('pin')?.split(',').map(Number);
     if(pin?.length===2)walkSurveyPoint(s,...pin);
@@ -63,40 +109,53 @@ function landAtSite(h,findRover=false){
       s.zoom=clamp(a[4],1,7);walkSun(s,clamp(round(a[5]),0,2));s.target=clamp(round(a[6]),0,s.waypoint?3:2);
       walkBound(s);s.trail=[[s.x,s.z]];
       if(s.index===2&&h.get('camera')==='rover'){
-        s.portrait=true;s.bootView=s.spawn;if(s.target===1)s.target=0;
+        s.portrait=true;s.bootView={yaw:s.spawn.yaw,tilt:s.spawn.tilt,zoom:1};if(s.target===1)s.target=0;
       }
       if(validRover){
         walkBound(s,s.rover);
         if(b[3]===1){
-          s.driving=true;s.bootView=s.spawn;
+          s.driving=true;s.follow=h.get('camera')==='follow';
+          if(s.follow)s.tilt=min(s.tilt,.13);
+          s.bootView={yaw:s.spawn.yaw,tilt:s.spawn.tilt,zoom:1};
           if(s.target===1)s.target=2;
         }
       }
-    }else s.drop=still||h?.get('start')==='ground'?0:1;
+    }else{
+      s.drop=still||h?.get('start')==='ground'||h?.get('visit')===lunarAtlas.id?0:1;
+      if(namedRover)yutuWelcome(s,h?.get('camera'));
+    }
     moonInitialize(s);
+    const anchor=h?.get('meridian')?.trim();
+    if(anchor&&abs(+anchor)<=180){
+      s.sunAnchor=+anchor;
+      walkSun(s,s.light);
+    }
     moonReadCourse(s,h?.get('wayfinder'));
+    moonInsetLink(s,h);
     if(!s.drop)s.visited=true;
-    const root=$('#walk');
-    $('main').classList.remove('in-cupola');
-    $('main').classList.add('walking');
-    root.hidden=false;
-    $('#walk-glass').focus({preventScroll:true});
-    moonUpdateSite(s);
-    walkPanel(s,'');
+    showMoonwalk(s);
+    readSkyEpoch(s,h?.get('sky'));
+    if(s.epoch)moonUpdateSite(s);
+    if(moonSurveyLink(s,h))return;
     if(h?.get('glide'))moonRestoreLink(s,h.get('glide'));
+    if(h?.get('visit')===lunarAtlas.id||h?.has('atlas')){
+      s.atlasId=h.get('place')||h.get('atlas');
+      walkPanel(s,'moon');
+    }
     dirty=true;
     if(!h||h.get('start')==='ground')save();
   };
   if(readWalkGrid(site)){ready();return}
   $('#walk-load').hidden=false;
-  const url=$('script[data-terrain*="/walk/'+site.id+'.js"]')?.dataset?.terrain;
-  if(!url){ready();return}
-  const tag=document.createElement('script');
-  tag.onload=tag.onerror=()=>{tag.remove();ready()};
-  tag.src=url;document.head.append(tag);
+  $('#walk-load').classList.toggle('arrival',token.arrival);
+  $('#walk-approach').hidden=!token.arrival;
+  loadLunarSurvey(site).then(ready,ready);
+  if(token.arrival)walkArrival(site,h);
 }
-function endWalk(returnToOrbit=true){
+function endWalk(returnToOrbit=true,stayOnMoon=false){
+  if(!stayOnMoon)resumeAtlasSurveys();
   const s=visit.walk;
+  if(s?.reel)closeSkyControls(s);
   if(s?.photoCard)closeWalkPhoto(s);
   if(s)releaseWalk(s);
   visit.walk=null;visit.loadingWalk=null;
@@ -138,21 +197,30 @@ function walkReset(s){
   s.trail.push(null,[s.x,s.z]);
   walkPanel(s,'');save();
 }
+function walkHasRover(s){return !!s.rover||s.index===2}
+function walkAccessory(s){
+  if(s.index!==3){toggleRover(s);return}
+  if(s.drop||s.flight||s.world?.outside)return;
+  walkPanel(s,'');
+  visitEclipse(s);
+}
 function walkMode(s){
   const d=s.driving;
+  $('#walk-mast').setAttribute('aria-pressed',d&&!s.follow);
+  $('#walk-follow').setAttribute('aria-pressed',d&&!!s.follow);
   $('#walk-site b').textContent=d?'Yutu 2':s.site.name;
-  $('#walk-site small').textContent=s.portrait?'Simulated camera':d?'Simulated drive':s.site.en.split(' · ')[0];
-  $('#walk-drive').textContent=walkRemote(s)?'On foot':s.index===2?'Rover camera':'Drive Yutu 2';
-  $('#walk-drive').title=walkRemote(s)?'Leave the rover camera · V':s.index===2?'Camera rover · V':'Remote drive · V';
+  $('#walk-site small').textContent=s.portrait?'Simulated camera':d?s.follow?'Simulated follow':'Simulated drive':s.site.en.split(' · ')[0];
+  $('#walk-drive').textContent=s.index===3?(s.epoch?.name==='eclipse'?'Watch sky':'Eclipse'):walkRemote(s)?'On foot':s.index===2?'Rover camera':'Drive Yutu 2';
+  $('#walk-drive').title=s.index===3?'View the March 2025 eclipse · V':walkRemote(s)?'Leave the rover camera · V':s.index===2?'Camera rover · V':'Remote drive · V';
   $('#walk-jump').title=s.portrait?'Take a photo · Space':d?'Align with the wheels · Space':'Jump · Space';
   $('#walk-jump').classList.toggle('shutter',!!s.portrait);
   $('#walk-stick').setAttribute('aria-label',d?'Drag to drive':'Drag to walk');
   $('#walk-instructions').innerHTML=s.portrait?'<span>Drag to compose</span><span><kbd>Space</kbd> Shutter</span>':
-    d?'<span><kbd>W S</kbd> Drive</span><span><kbd>A D</kbd> Steer</span><span>Drag to look</span>':
+    d?'<span><kbd>W S</kbd> Drive</span><span><kbd>A D</kbd> Steer</span><span><kbd>B</kbd> Camera</span>':
     '<span><kbd>WASD</kbd> Walk</span><span>Drag to look</span><span><kbd>Shift</kbd> Run</span>';
 }
 function toggleRover(s){
-  if(!s.index||s.drop||s.flight||s.world?.outside)return;
+  if(!walkHasRover(s)||s.drop||s.flight||s.world?.outside)return;
   walkPanel(s,'');
   s.edge=false;s.clean=false;
   if(!walkRemote(s)){
@@ -162,7 +230,7 @@ function toggleRover(s){
     else Object.assign(s,{driving:true,yaw:s.rover.heading,tilt:-.31,target:2});
   }else{
     const drive=s.driving;
-    s.driving=s.portrait=false;
+    s.driving=s.portrait=s.follow=false;s.roverLenses=null;
     Object.assign(s,s.bootView);
     if(drive)walkAim(s,1);
   }
@@ -171,7 +239,7 @@ function toggleRover(s){
 function walkAction(s){
   if(s.portrait)return takeWalkPhoto(s);
   if(!s.driving)return walkJump(s);
-  s.tilt=-.31;s.yaw=s.rover.heading;s.zoom=1;s.look=null;
+  yutuDefaultLens(s);s.yaw=s.rover.heading;
 }
 function walkPanel(s,panel){
   if(panel==='guide'&&(s.flight||s.world?.outside))panel='moon';
@@ -179,6 +247,9 @@ function walkPanel(s,panel){
   if(!s.restoring)s.pending=null;
   if(s.photoCard)closeWalkPhoto(s);
   releaseWalk(s);
+  if(s.info==='moon'&&panel!=='moon'){
+    closeMoonLookup();s.chart=null;s.atlasId=null;s.chartHits=null;s.mapInput=null;save();
+  }
   s.info=panel;
   // Browsing destinations must not replace an active route or a saved bearing.
   s.mapChoice=panel==='moon'?s.world.selected:null;
@@ -196,7 +267,7 @@ function walkPanel(s,panel){
   s.clean=false;
   if(panel==='moon'){
     s.retryPosition=null;
-    moonOpenMap(s);
+    moonAtlasInit(s);moonOpenMap(s);
     sheet.scrollTop=0;$('#walk-dismiss').focus({preventScroll:true});return;
   }
   if(panel==='notes'&&s.world)moonUpdateSite(s);
@@ -224,7 +295,7 @@ function walkPanel(s,panel){
     $('#walk-route').hidden=walkRemote(s)||hypot(p.x-target.x,p.z-target.z)<(s.target===0?8:s.target===1?2.7:1.85);
     $('#walk-route').textContent='Walk closer · '+walkRange(s,target);
     $('#walk-link').hidden=!s.index||s.target!==1;
-    $('#walk-link').textContent=s.index===2?'Use rover camera':'Drive Yutu 2';
+    $('#walk-link').textContent=s.index===3?'Watch the eclipse':s.index===2?'Use rover camera':'Drive Yutu 2';
     $('#walk-next').innerHTML='Face '+s.spots[walkNext(s)].name+icon('locate');
   }
   sheet.scrollTop=0;$('#walk-dismiss').focus({preventScroll:true});
@@ -235,11 +306,16 @@ function walkRange(s,o){
   return (r<10?r.toFixed(1):round(r))+' m';
 }
 function walkMagnify(s,value){
-  s.look=null;s.zoom=clamp(value,1,7);dirty=true;save();
+  s.look=null;s.zoom=clamp(value,1,s.reel?38:7);
+  if(s.reel?.lock&&s.skyPose)aimSky(s);
+  dirty=true;save();
 }
 function walkKey(e,k){
   const s=visit.walk;
+  if(s?.reel&&!s.info){skyKeys(s,e,k);return}
+  if(s?.info==='moon'&&e.target===$('#moon-lookup'))return;
   if(s?.restoring){if(k==='escape')endWalk();return}
+  if(s?.epoch&&e.target.closest('#epoch-slider')&&k!=='escape')return;
   if(s?.route){
     releaseWalk(s);
     if(k==='escape')return;
@@ -247,6 +323,7 @@ function walkKey(e,k){
   if(k==='escape'){
     if(s?.info)walkPanel(s,'');
     else if(s?.clean)s.clean=false;
+    else if(s?.epoch?.open){s.epoch.open=false;$('#walk-glass').focus({preventScroll:true})}
     else if(s?.pending)s.pending=null;
     else if(s?.flight){if(s.flight.mode==='free')moonLand(s);else moonBrake(s)}
     else if(walkRemote(s))toggleRover(s);
@@ -273,12 +350,14 @@ function walkKey(e,k){
   }
   if(e.repeat)return;
   if(k===' '){e.preventDefault();walkAction(s)}
-  if(k==='v')toggleRover(s);
+  if(k==='v')walkAccessory(s);
+  if(k==='b')yutuCamera(s,!s.follow);
   if(k==='c')takeWalkPhoto(s);
   if(k==='r')walkReset(s);
   if(k==='e'||k==='enter')walkPanel(s,'object');
   if(k==='i')s.clean=!s.clean;
-  if(k==='l')walkSun(s,(s.light+1)%3);
+  if(k==='l')walkClock(s);
+  if(k==='k')playEpoch(s);
   if(k==='t')walkAim(s,'earth');
   if(k==='f')$('#full').click();
   if(k==='z')walkMagnify(s,s.zoom>1?1:3);
@@ -287,11 +366,15 @@ function walkKey(e,k){
   dirty=true;save();
 }
 function advanceWalk(s,dt){
+  if(s.reel){advanceSkyReplay(s,dt);return}
   if(s.restoring)return;
   if(s.edge&&s.world&&moonField.grid&&!walkRemote(s)){s.edge=false;dirty=true}
-  if(!s.hasHorizon&&window.LOLA?.[s.site.id]&&lunarHeights(s.site)){
-    s.ground=walkGround(s.site,s.ground.field);
-    s.mesh=walkMesh(s.ground);s.hasHorizon=true;dirty=true;
+  if(s.deferHorizon&&!s.wild&&!s.info&&!s.flight){
+    s.deferHorizon=false;
+    lunarHeights(s.site);
+  }
+  if(!s.wild&&!s.hasHorizon&&window.LOLA?.[s.site.id]&&lunarHeights(s.site)){
+    walkExtendHorizon(s);
   }
   if(s.drop){
     s.drop=clamp(s.drop+dt*(s.lifting?1/3.35:-1/walkSeconds));dirty=true;
@@ -301,6 +384,7 @@ function advanceWalk(s,dt){
   }
   if(s.echo?.running)advanceEcho(s,last);
   if(s.info)return;
+  advanceEpoch(s,dt);
   if(s.flight){moonFly(s,dt);return}
   if(s.route){walkTravel(s,dt);return}
   if(s.look){walkPan(s,dt);dirty=true;if(!s.look)save()}
@@ -309,7 +393,7 @@ function advanceWalk(s,dt){
   const right=dir('d','a')+s.stick[0],forward=dir('w','s')+s.stick[1];
   if(h||v){
     s.yaw=shortAngle(s.yaw+h*dt*1.58/s.zoom);
-    s.tilt=clamp(s.tilt+v*dt*1.33/s.zoom,-1.52,1.52);
+    s.tilt=clamp(s.tilt+v*dt*1.33/s.zoom,-1.52,s.follow?.13:1.52);
   }
   if(h||v||right||forward||s.pace||s.air||s.vy||s.rover?.speed){
     if(s.retryPosition){s.retryPosition=null;s.mapError=false}
@@ -321,6 +405,7 @@ function advanceWalk(s,dt){
 }
 function initWalk(){
   initLandingPicker();
+  initSkyControls();
   initSurvey();
   initMoonFlight();
   $('#walk-enter').onclick=()=>requestWalk();
@@ -343,11 +428,12 @@ function initWalk(){
     }else walkPanel(s,'object');
   });
   bind('next',s=>{walkPanel(s,'');walkAim(s,walkNext(s))});
-  bind('drive',toggleRover);
+  bind('drive',walkAccessory);
+  bind('mast',s=>yutuCamera(s,false));bind('follow',s=>yutuCamera(s,true));
   bind('ranging',s=>walkApproach(s,1,true));
   bind('route',s=>walkApproach(s,s.target));
   bind('stroll',releaseWalk);
-  bind('link',toggleRover);
+  bind('link',walkAccessory);
   bind('shot',takeWalkPhoto);
   bind('retake',s=>walkPanel(s,''));
   bind('caption',s=>{if(s.photoCard){s.photoCard.caption=!s.photoCard.caption;writeWalkPhoto(s)}});
@@ -359,7 +445,7 @@ function initWalk(){
   bind('reset',walkReset);
   bind('jump',walkAction);
   bind('earth',s=>walkAim(s,'earth'));
-  bind('light',s=>walkSun(s,(s.light+1)%3));
+  bind('light',walkClock);
   bind('zoom',s=>walkMagnify(s,s.zoom>1?1:3));
   const steer=e=>{
     const s=visit.walk;if(!s||s.stickPointer!==e.pointerId)return;
@@ -384,6 +470,7 @@ function initWalk(){
   };
   glass.onwheel=e=>{
     const s=visit.walk;if(!s||s.info||s.drop||s.restoring)return;
+    if(s.reel&&(s.reel.waiting||s.reel.error||s.reel.remote||s.reel.notes||s.reel.transfer))return;
     if(s.route)releaseWalk(s);
     e.preventDefault();walkMagnify(s,s.zoom*exp(-e.deltaY*.0016));
   };
@@ -393,6 +480,8 @@ function initWalk(){
   };
   glass.onpointerdown=e=>{
     const s=visit.walk;if(!s||e.button!==0||s.drop||s.restoring)return;
+    if(s.reel?.notes){skyNotes(s,false);return}
+    if(s.reel&&(s.reel.waiting||s.reel.error||s.reel.transfer))return;
     if(s.route)releaseWalk(s);
     if(s.info){walkPanel(s,'');return}
     glass.focus({preventScroll:true});glass.setPointerCapture(e.pointerId);
@@ -407,14 +496,18 @@ function initWalk(){
     const prev=s.touches.size>1&&pinch(s);
     const dx=e.clientX-p.x,dy=e.clientY-p.y;
     p.x=e.clientX;p.y=e.clientY;
+    if(s.reel?.remote){s.moved||=!!(dx||dy);return}
     if(prev)walkMagnify(s,s.zoom*pinch(s)/prev);
     else{
-      if((dx||dy)&&s.flight&&s.flight.mode!=='free'){
+      if((dx||dy)&&s.reel)s.reel.lock=false;
+      else if((dx||dy)&&s.flight&&s.flight.mode!=='free'){
         moonBrake(s);s.touches.set(e.pointerId,p);
       }
-      const k=1/(s.zoom*min(.75*H,.94*W));
-      s.yaw=shortAngle(s.yaw-dx*k);
-      s.tilt=clamp(s.tilt+dy*k,-1.52,1.52);
+      // On foot, at the mast or in flight, turn the camera toward the
+      // pointer. Only the replay lens pans the image under the pointer.
+      const k=(s.reel?-1:1)/(s.zoom*min(.75*H,.94*W));
+      s.yaw=shortAngle(s.yaw+dx*k);
+      s.tilt=clamp(s.tilt-dy*k,-1.52,s.follow?.13:1.52);
       if(dx||dy)s.moved=true;
     }
     dirty=true;
@@ -424,6 +517,7 @@ function initWalk(){
     if(!s?.touches?.delete(e.pointerId))return;
     if(!s.moved&&e.type==='pointerup'){
       if(s.clean)s.clean=false;
+      else if(s.reel)skyTap(s,e.clientX,e.clientY);
       else walkTap(s,e.clientX,e.clientY);
     }
     dirty=true;save();

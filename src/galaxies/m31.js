@@ -18,6 +18,7 @@ function queueAfterSurvey(action=null,source='andromeda'){
     (source==='andromeda'?'Loading Andromeda':'Loading catalog')+' · Flight queued':'Loading survey data…';
 }
 function waitForM31(action){
+  resumeAtlasSurveys();
   if(M31_COUNT)return false;
   if(!surveys.andromeda)queueAfterSurvey(action);
   else statusMsg('Andromeda data unavailable. Reload to retry.');

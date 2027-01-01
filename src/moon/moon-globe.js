@@ -59,9 +59,15 @@ function moonRange(m){
   return m<1000?round(m)+' m':m<100000?(m/1000).toFixed(1)+' km':round(m/1000).toLocaleString('en-US')+' km';
 }
 
-const moonField={tiles:[],ready:0};
-function readMoonTile(data,stride=4){
-  const n=1440,count=n*n;
+const moonField={tiles:[],ready:0,requests:new Map()};
+const lolaSide=480,lolaAcross=12,lolaDown=6,lolaCount=lolaAcross*lolaDown;
+function readLolaRegion(bytes,stride=4,cap=false){
+  const heights=cap?readMoonRegion(bytes,5760,80,stride):readMoonRegion(bytes,lolaSide,lolaSide,stride);
+  for(const h of heights)if(h < -24000||h>24000)throw Error('Invalid LOLA sample');
+  return heights;
+}
+function readMoonTile(data,stride,n){
+  const count=n*n;
   if(data.length!==2*count*stride)throw Error('Incomplete LOLA tile');
   const heights=new Int16Array(count);
   for(let y=0,k=0;y<n;y++){
@@ -76,76 +82,106 @@ function readMoonTile(data,stride=4){
   return heights;
 }
 function mergeMoonTiles(tiles){
-  const n=1440,g=new Int16Array(8*n*n);
-  for(let i=0;i<8;i++)for(let j=0;j<n;j++)
-    g.set(tiles[i].subarray(j*n,j*n+n),((i>>2)*n+j)*4*n+(i%4)*n);
+  const n=lolaSide,g=new Int16Array(lolaCount*n*n);
+  for(let i=0;i<lolaCount;i++)for(let j=0;j<n;j++)
+    g.set(tiles[i].subarray(j*n,j*n+n),((floor(i/lolaAcross)*n+j)*lolaAcross+i%lolaAcross)*n);
   return g;
 }
-function moonElevation(lat,lon){
+function moonWorldElevation(lat,lon){
   const g=moonField.grid,w=5760,h=2880;
   if(!g)return NaN;
   const u=(lon+180)*16-.5,v=(90-lat)*16-.5;
   const i=floor(u),j=clamp(floor(v),0,h-2),k=(i%w+w)%w,r=(k+1)%w;
-  const a=j*w+k,b=j*w+r;
-  const elevation=lerp(lerp(g[a],g[b],u-i),lerp(g[a+w],g[b+w],u-i),clamp(v-j))*.5;
+  const elevation=moonGridHeight(g,k,j,r,u-i,clamp(v-j));
   // The file is pixel-centered. Collapse the final half row to one
   // pole height so the value is independent of longitude at each pole.
   if(v<0||v>h-1){
     if(moonField.poleGrid!==g){
       let north=0,south=0;
-      for(let t=0;t<w;t++){north+=g[t];south+=g[g.length-w+t]}
+      for(let t=0;t<w;t++){north+=moonGridCell(g,t,0);south+=moonGridCell(g,t,h-1)}
       Object.assign(moonField,{poleGrid:g,north:north/(2*w),south:south/(2*w)});
     }
-    return v<0?lerp(elevation,moonField.north,clamp(-2*v)):lerp(elevation,moonField.south,clamp((v+1-h)*2));
+    if(v<=-.5)return moonField.north;
+    if(v>=h-.5)return moonField.south;
+    return v<0?lerp(elevation,moonField.north,-2*v):lerp(elevation,moonField.south,(v+1-h)*2);
   }
   return elevation;
 }
 function loadMoonTile(i){
   return new Promise((resolve,reject)=>{
-    const img=$('#moon-grid-'+i),url=img?.dataset?.map;
+    const cap=typeof i==='string';
+    const img=$((cap?'#moon-cap-':'#moon-grid-')+i),url=img?.dataset?.map;
     const done=()=>{img.onload=img.onerror=null;img.removeAttribute('src')};
     if(!url){reject();return}
     img.onerror=()=>{done();reject()};
     img.onload=()=>{
       try{
-        if(img.naturalWidth!==1440||img.naturalHeight!==2880)throw Error('Bad LOLA tile');
-        const cv=document.createElement('canvas');
-        cv.width=1440;cv.height=2880;
-        const ctx=cv.getContext('2d');
-        ctx.drawImage(img,0,0);
-        moonField.tiles[i]=readMoonTile(ctx.getImageData(0,0,1440,2880).data);
-        cv.width=cv.height=1;
-        moonField.ready++;dirty=true;resolve();
+        if(img.naturalWidth!==(cap?960:lolaSide)||img.naturalHeight>2*lolaSide)throw Error('Bad LOLA tile');
+        moonField.tiles[i]=readLolaRegion(moonImageChannel(img),1,cap);
+        if(!cap)moonField.ready++;
+        dirty=true;resolve();
       }catch(error){reject(error)}
       finally{done()}
     };
     img.decoding='async';img.src=url;
   });
 }
+// The observer picker can be opened while a bulk map request is in
+// flight. A shared queue keeps both from saturating a phone connection.
+const moonDownloads={active:0,queue:[]};
+function requestLolaTile(i){
+  const stream=moonStreaming();
+  if(moonField.grid&&(!stream||moonTileReady(stream,i))||moonField.tiles[i])return Promise.resolve();
+  const pending=moonField.requests;
+  if(pending.has(i))return pending.get(i);
+  const start=()=>{moonDownloads.active++;return loadMoonTile(i)};
+  const task=moonDownloads.active<2?start():new Promise((resolve,reject)=>{
+    moonDownloads.queue.push(()=>start().then(resolve,reject));
+  });
+  pending.set(i,task);
+  const done=()=>{
+    pending.delete(i);
+    moonDownloads.active--;
+    moonDownloads.queue.shift()?.();
+    // A flight may have opened the overview since this observer started.
+    const state=moonStreaming();
+    if(state&&moonField.tiles[i])useMoonTile(state,i);
+  };
+  task.then(done,done);
+  return task;
+}
 function loadLunarSurvey(site){
   if(readWalkGrid(site))return Promise.resolve();
+  if(site.surveyRequest)return site.surveyRequest;
   const url=$('script[data-terrain*="/walk/'+site.id+'.js"]')?.dataset?.terrain;
-  return new Promise((resolve,reject)=>{
+  return site.surveyRequest=new Promise((resolve,reject)=>{
     if(!url){reject();return}
     const tag=document.createElement('script');
     tag.onload=tag.onerror=()=>{tag.remove();if(readWalkGrid(site))resolve();else reject()};
-    tag.src=url;document.head.append(tag);
-  });
+    tag.fetchPriority='high';tag.src=url;document.head.append(tag);
+  }).finally(()=>{site.surveyRequest=null});
+}
+async function loadCompleteMoon(){
+  const group=async parity=>{
+    for(let i=parity;i<lolaCount;i+=2)if(!moonField.tiles[i])await requestLolaTile(i);
+  };
+  const work=[group(0),group(1),...lunarSites.map(loadLunarSurvey)];
+  const results=await Promise.allSettled(work);
+  if(!results.every(r=>r.status==='fulfilled'))return false;
+  moonField.grid=mergeMoonTiles(moonField.tiles);moonField.tiles=[];
+  return true;
 }
 function prepareMoonField(){
   if(moonField.grid)return Promise.resolve(true);
   if(moonField.loading)return moonField.loading;
-  loadLunarMaps();
   moonField.failed=false;
-  const group=async parity=>{
-    for(let i=parity;i<8;i+=2)if(!moonField.tiles[i])await loadMoonTile(i);
-  };
-  const work=[group(0),group(1),...lunarSites.map(loadLunarSurvey)];
-  moonField.loading=Promise.allSettled(work).then(results=>{
-    const ready=results.every(r=>r.status==='fulfilled');
-    if(ready){moonField.grid=mergeMoonTiles(moonField.tiles);moonField.tiles=[]}
-    moonField.failed=!ready;
-    moonField.loading=null;dirty=true;return ready;
+  const fast=window.LUNAR_OVERVIEW||moonOverviewURL();
+  const task=fast?prepareMoonStream():loadCompleteMoon();
+  if(!fast)loadLunarMaps();
+  moonField.loading=task.catch(()=>false).then(ready=>{
+    moonField.failed=!ready;moonField.loading=null;dirty=true;
+    if(ready&&!visit.loadingWalk?.deferColor)loadLunarMaps();
+    return ready;
   });
   return moonField.loading;
 }

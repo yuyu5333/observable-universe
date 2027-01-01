@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {strict as assert} from 'node:assert';
+import {packMoonSamples} from './pack.mjs';
 
 const bytes=readFileSync(process.argv[2]);
 assert.equal(createHash('sha256').update(bytes).digest('hex'),'45a2b32d56e81ed30db07fead8abc842b249b6511219d9ca2c53f81bc2dc5d62');
@@ -28,7 +29,8 @@ const rows=Array.from({length:h},(_,i)=>{
 for(const [id,lat,lon] of [
   ['apollo-11',.67416,23.47314],
   ['change-4',-45.4561,177.5885],
-  ['change-6',-41.6385,-153.9852]
+  ['change-6',-41.6385,-153.9852],
+  ['blue-ghost',18.5623,61.8103]
 ]){
   const x=Math.floor((lon+180)*16)-n/2,y=Math.floor((90-lat)*16)-n/2;
   const region=Buffer.alloc(2*n*n);
@@ -39,10 +41,10 @@ for(const [id,lat,lon] of [
       region.writeUInt16LE(value,(j*n+i)*2);
     }
   }
-  const data=region.toString('base64').match(/.{1,120}/g).map(line=>"  '"+line+"'").join('+\n');
+  const data=packMoonSamples(region,n).match(/.{1,120}/g).map(line=>"  '"+line+"'").join('+\n');
   const file=id+'.js';
   const code="// NASA GSFC / LOLA · 512 × 512 cells · See catalog/moon/README.md\n"+
-    "window.LOLA ||= {};\nwindow.LOLA['"+id+"']={x:"+x+",y:"+y+",data:\n"+data+"};\n";
+    "window.LOLA ||= {};\nwindow.LOLA['"+id+"']={x:"+x+",y:"+y+",packing:1,data:\n"+data+"};\n";
   writeFileSync(new URL(file,import.meta.url),code);
   console.log(file,region.length/2,'height samples');
 }

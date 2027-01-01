@@ -4,16 +4,20 @@
 const moonSpeeds=[8,40,200,1000,5000,25000,125000,300000];
 const moonCeiling=650000,moonHandoff=360;
 function moonAirspace(s){return s.flight?.height>=moonHandoff}
+function moonTargetHeight(f){
+  return moonField.grid?f.riseTo:min(160,f.riseTo);
+}
 function moonInMotion(s){
+  if(s.reel)return s.reel.playing&&!s.info&&!s.reel.notes;
   const f=s.flight;
   if(!f||s.info||f.paused)return false;
   if(f.mode!=='free')return true;
-  return !!(f.speed||s.keys.size||s.touches?.size||abs(f.height-f.riseTo)>.01);
+  return !!(f.speed||s.keys.size||s.touches?.size||abs(f.height-moonTargetHeight(f))>.01);
 }
 function moonInitialize(s){
   const origin=moonSite(s.index);
   s.world={origin,point:moonFrom(origin,s.x,s.z),near:s.index,distance:hypot(s.x,s.z),outside:false,
-    selected:(s.index+1)%3,areas:[],pace:0};
+    selected:(s.index+1)%lunarSites.length,areas:[],pace:0};
   // A bookmark on the former limit can have zero forward displacement.
   // Start the next terrain load without waiting for a successful step.
   if(!walkRemote(s)){
@@ -25,9 +29,10 @@ function moonPrepareTraverse(s){
   if(s.world.distance>220&&!moonField.grid&&!moonField.failed)prepareMoonField();
 }
 function moonSky(s,p){
+  if(s.epoch){restoreSkyLight(s,p);return}
+  if(s.sunAnchor==null&&abs(p.lat)>85&&(!s.flight||s.flight.mode==='free'))s.sunAnchor=p.lon;
   const lat=p.lat*RAD,lon=p.lon*RAD;
   s.earth=norm([-sin(lon),cos(lat)*cos(lon)-(moonRadius+(s.flight?.height||0))/384400000,sin(lat)*cos(lon)]);
-  if(s.earth[1]>-.65&&!earthMaps.day.image)loadEarthMaps('globe');
   walkSun(s,s.light);
 }
 
@@ -52,7 +57,6 @@ function moonRestore(s,index){
   s.wild=false;s.transition=false;s.target=0;s.trail.push(null);
   visit.body=s.site.id;visit.time=siteLightTime(s.site);
   trackSite();
-  if(!index)loadEarthMaps('globe');
   lunarHeights(s.site);
 }
 function moonOpenTerrain(s,origin){
@@ -68,7 +72,7 @@ function moonOpenTerrain(s,origin){
     prints.push({x,z,yaw:old.yaw+w.twist-twist});
   }
   w.origin=origin;
-  s.ground=moonTerrain(w.origin);
+  s.ground=moonTerrain(w.origin,s.reel?.custom?eclipseElevation:s.reel?skyElevation:moonElevation);
   Object.assign(s,{wild:true,hasHorizon:true,mesh:null,prints,trail:[],printVersion:0,obstacles:[],
     rover:null,transition:false,waypoint:null,photo:null,map:null});
 }
@@ -87,11 +91,13 @@ function moonNearest(p){
 }
 function moonPlace(s,p,walking=false){
   const w=s.world,{near,distance}=moonNearest(p);
-  const outside=distance>walkLimit+1e-6,old=w.outside,previous=s.index;
+  const siteReady=distance>=moonSiteFrame||!!readWalkGrid(lunarSites[near]);
+  const outside=!siteReady||distance>walkLimit+1e-6,old=w.outside,previous=s.index;
   Object.assign(w,{point:p,near,distance,outside});
+  if(moonStreaming())moonFollowRegion(s);
   if(!moonAirspace(s)){
     let shift=false;
-    if(distance<moonSiteFrame){
+    if(distance<moonSiteFrame&&siteReady){
       if(s.wild||s.index!==near){moonRestore(s,near);shift=true}
     }else{
       const origin=moonGroundOrigin(p,near,distance);
@@ -110,7 +116,7 @@ function moonPlace(s,p,walking=false){
       s.art=null;s.stones=null;s.softwareGround=null;s.gear=null;
     }
   }
-  moonSky(s,p);
+  if(!s.reel)moonSky(s,p);
   if(w.nav&&moonLeg(p,moonDestination(w.selected)).length<2&&!s.flight)w.nav=false;
   if(previous!==s.index||outside!==old)moonUpdateSite(s);
 }
@@ -120,6 +126,7 @@ function moonFollow(s){
   if(!moonField.grid){
     w.point=moonFrom(w.origin,s.x,s.z);
     w.distance=hypot(s.x,s.z);
+    if(s.epoch)restoreSkyLight(s,w.point);
     moonPrepareTraverse(s);
     return;
   }
@@ -132,7 +139,16 @@ function moonSource(s){
   return 'LROC';
 }
 function moonCaption(s){
-  const note=moonSource(s)+(s.flight?' · Simulated flight':' · Simulated detail');
+  const data=moonSource(s);
+  const def=moonInsetForView(s);
+  const label=def&&moonActiveInset(s)?.def===def?def.source:'';
+  const note=(label|| (data==='LOLA'&&!moonNativeAt(s.world.point)?'LOLA overview':data))+(s.flight?' · Simulated flight':' · Simulated detail');
+  if(s.world?.outside&&!s.flight){
+    const d=s.world.selected?.feature;
+    const at=d&&moonLeg(s.world.point,s.world.selected).length<max(75,min(12000,d.km*140));
+    const title=at?d.name:'Lunar traverse';
+    if($('#walk-site b').textContent!==title)$('#walk-site b').textContent=title;
+  }
   const line=$('#walk-site small');
   if(line.textContent!==note)line.textContent=note;
 }
@@ -143,14 +159,21 @@ function moonUpdateSite(s){
   $('#walk-drive').hidden=!local||!s.index;
   $('#walk-rover-note').hidden=!local||!s.rover;
   $('#walk-camera-note').hidden=!local||s.index!==2;
+  $('#walk-ghost-note').hidden=!local||s.index!==3;
   $('#walk-earth').hidden=s.earth[1]<=0;
   const source=moonSource(s);
   $('#walk-source').hidden=source==='LOLA';
-  $('#walk-source').href='https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_'+['APOLLO11','CHANGE4','CHANGE6'][s.index];
+  $('#walk-source').href='https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_DTM_'+['APOLLO11','CHANGE4','CHANGE6','CRISHORSE'][s.index];
   const area=source==='LOLA'?'':'LROC stereo terrain · '+s.ground.field.step+' m per pixel at '+s.site.name+'. ';
-  $('#walk-resolution').textContent=area+
-    'LOLA global elevation · 16 samples per degree, about 1.9 km at the equator. The local surveys blend into this coarser grid. Ground texture, small craters and rocks between surveys are simulated.';
-  $('#walk-sky-note').textContent=s.earth[1]>0?
+  const layer=moonActiveInset(s),region=layer&&moonInsetForView(s)===layer.def?layer.def:null;
+  const sourceNote=region?(region.pole?'The polar inset uses adjusted LOLA terrain at 80 m spacing. ':
+    region.name+' uses SLDEM2015 at 256 samples per degree and LROC reflectance at 566 nm. ')+
+    'Local ridge shadows, light and camera exposure are simulated. ':'';
+  $('#walk-resolution').textContent=area+sourceNote+
+    'LOLA global terrain loads by region, starting with a 2-sample-per-degree overview (about 15 km at the equator). Detailed sectors have 16 samples per degree (about 1.9 km). Ground texture, small craters and rocks between surveys are simulated.';
+  $('#walk-sky-note').textContent=s.epoch?
+    'The historical sky uses JPL Horizons positions at your location. Use the sky clock to return to daylight.':
+    s.earth[1]>0?
     'Earth is above the local horizon. On foot, select Earth for a magnified view. This model omits libration.':
     'Earth is below the local horizon here. From high above the surface you may still see it over the limb.';
   $('#walk-map small').textContent=local?'Field map':'Moon map';
@@ -179,7 +202,7 @@ function moonStart(s){
 }
 function moonFlightPitch(h){return -.18-Math.acos(moonRadius/(moonRadius+h))}
 function moonTakeoff(s){
-  if(!moonField.grid||s.drop)return;
+  if(s.drop||!moonField.grid&&!moonLocalLaunch(s))return;
   const f=moonStart(s);
   Object.assign(f,{mode:'free',riseTo:max(f.height,21),cruise:false});
   f.frameHorizon=s.tilt>-.6&&s.tilt<.3;
@@ -200,7 +223,11 @@ function moonPower(s,delta){
 function moonBrake(s){
   if(!s.flight)return;
   const f=s.flight;
-  if(f.mode==='route')s.world.nav=true;
+  if(f.mode==='route'||f.mode==='survey'){
+    s.world.nav=true;
+    s.sunAnchor=moonSunMeridian(s);
+  }
+  f.sweep=null;
   Object.assign(f,{speed:0,cruise:false,mode:'free',riseTo:f.height,leg:null,paused:false,lift:null,frameHorizon:false});
   releaseWalk(s);dirty=true;
 }
@@ -214,11 +241,12 @@ function moonLand(s){
     pitch:s.tilt,yaw:s.yaw,aim});
 }
 function moonFinish(s){
+  if(s.flight.mode==='route')s.sunAnchor=null;
   s.flight=null;
   moonPlace(s,s.world.point);
   walkBound(s);
   moonFollow(s);
-  if(!s.world.outside&&s.world.selected===s.index)s.world.selected=(s.index+1)%3;
+  if(!s.world.outside&&s.world.selected===s.index)s.world.selected=(s.index+1)%lunarSites.length;
   s.trail.push(null,[s.x,s.z]);s.air=s.vy=0;
   releaseWalk(s);s.earthFocus=null;s.target=0;
   moonUpdateSite(s);walkPrint(s);save();dirty=true;
@@ -232,22 +260,27 @@ function moonDuration(d,h=0){return clamp(3.4+Math.log1p(max(d,h)/400)*2.01,4.2,
 function moonPadPitch(pitch,range,h){
   return clamp(Math.atan2(Math.tan(pitch)*range-h,range),-1.445,.55);
 }
-function moonDirect(s,i){
+function moonDirect(s,i,circle=false){
   if(!moonField.grid)return;
   const f=moonStart(s),p=s.world.point;
   const site=Number.isInteger(i)?i:-1;
-  const q=moonDestination(i);
+  const center=moonDestination(i);
+  const sweep=circle&&center.feature?moonSurveyPlan(center,p):null;
+  const q=sweep?moonSurveyPoint(sweep,sweep.angle):center;
   const leg=moonLeg(p,q),d=leg.length;
   const peak=clamp(d*.137,23,442000);
   const seconds=moonDuration(d,f.height);
   const range=hypot(s.x,s.z);
   const pad=!s.world.outside&&f.height<2&&range>1&&range<64&&s.tilt>-.5&&s.tilt<.35&&
     abs(shortAngle(Math.atan2(-s.x,s.z)-s.yaw))<.48;
-  Object.assign(f,{mode:'route',leg,site,time:0,seconds,peak,rate:1,speed:0,paused:false,cruise:false,lift:null,
+  const lightFrom=moonSunMeridian(s),lightTurn=shortAngle((center.lon-lightFrom)*RAD);
+  Object.assign(f,{mode:'route',leg,sweep,site,time:0,seconds,peak,rate:1,speed:0,paused:false,cruise:false,lift:null,
+    lightFrom,lightTurn,
     launchPad:pad?range:0,
     startHeight:f.height,startYaw:s.yaw,startTilt:s.tilt});
   s.world.selected=i;s.world.nav=false;
-  if(site>=0){lunarHeights(lunarSites[site]);if(!site)loadEarthMaps('globe')}
+  if(site>=0)lunarHeights(lunarSites[site]);
+  else requestMoonRegion(center);
   dirty=true;
 }
 function moonAutopilot(s,dt){
@@ -263,17 +296,20 @@ function moonAutopilot(s,dt){
   const peak=f.peak,arch=sin(PI*t)**5.5;
   f.height=f.startHeight>=peak?f.startHeight*cos(PI*t*.5)**5.5:
     t<.5?lerp(f.startHeight,peak,arch):peak*arch;
+  const lens=f.sweep&&moonSurveyLens(f.sweep,leg.q);
+  if(lens)f.height=lerp(f.height,lens.height,smooth((t-.42)/.48));
   f.speed=leg.length*30*q*q*(1-q)*(1-q)/(.83*f.seconds)*f.rate;
   const enter=f.launchPad?smooth((t-.064)/.118):smooth(t/.116);
   const end=smooth((t-.82)/.113);
   const course=moonCourse(leg,k,next);
-  const aim=f.site>=0?moonSpawnYaw(f.site):course;
+  const aim=lens?lens.yaw:f.site>=0?moonSpawnYaw(f.site):course;
   s.yaw=shortAngle(f.startYaw+shortAngle(course-f.startYaw)*enter+shortAngle(aim-course)*end);
   const start=f.launchPad?moonPadPitch(f.startTilt,f.launchPad,f.height-f.startHeight):f.startTilt;
   const cruise=-.36-.62*Math.acos(moonRadius/(moonRadius+f.height));
   const [x,z,tilt]=f.site>=0?moonSpawns[f.site]:[0,14,-.17];
-  const view=moonPadPitch(tilt,hypot(x,z),f.height);
+  const view=lens?lens.tilt:moonPadPitch(tilt,hypot(x,z),f.height);
   s.tilt=lerp(lerp(start,cruise,enter),view,end);
+  if(lens&&t>=1){moonBeginSurvey(s,f.sweep,false,f.rate);return}
   moonPlace(s,next);
   if(t>=1)moonFinish(s);
 }
@@ -281,6 +317,7 @@ function moonFly(s,dt){
   const f=s.flight;
   if(!f||s.info||f.paused)return;
   if(f.mode==='route')moonAutopilot(s,dt);
+  else if(f.mode==='survey')moonSurveyPose(s,dt);
   else if(f.mode==='down'){
     const t=clamp((f.time+=dt)/f.seconds);
     f.height=Math.expm1(Math.log1p(f.from)*(1-t*t));
@@ -303,10 +340,11 @@ function moonFly(s,dt){
     const k=1-exp(-dt*3);
     // Limit the vertical rate in log altitude. A new cruise speed must
     // never vault the camera from the ground to tens of km in a frame.
-    const ratio=Math.log((f.riseTo+7)/(f.height+7));
+    const targetHeight=moonTargetHeight(f);
+    const ratio=Math.log((targetHeight+7)/(f.height+7));
     const height=(f.height+7)*exp(clamp(ratio,-2*dt,2*dt))-7;
     const prior=f.height;
-    f.height=abs(height-f.riseTo)<.02?f.riseTo:height;
+    f.height=abs(height-targetHeight)<.02?targetHeight:height;
     if(f.lift){
       if(moving||v||s.keys.size||s.touches?.size)f.lift=null;
       else{
@@ -336,12 +374,16 @@ function moonFly(s,dt){
           next.point=target;f.speed=0;f.cruise=false;f.riseTo=f.height;dirty=true;save();
         }
       }
-      s.yaw=next.yaw;
-      moonPlace(s,next.point);
-    }else if(v||f.height!==f.riseTo||f.moving)moonPlace(s,p);
-    f.moving=f.height!==f.riseTo||!!f.speed;
+      if(!moonField.grid&&moonLeg(s.world.origin,next.point).length>walkLimit){
+        f.speed=0;s.edge=true;
+      }else{
+        s.yaw=next.yaw;
+        moonPlace(s,next.point);
+      }
+    }else if(v||f.height!==targetHeight||f.moving)moonPlace(s,p);
+    f.moving=f.height!==targetHeight||!!f.speed;
   }
-  if(s.flight&&(f.mode!=='free'&&!f.paused||f.speed||abs(f.height-f.riseTo)>.01||s.keys.size)){
+  if(s.flight&&(f.mode!=='free'&&!f.paused||f.speed||abs(f.height-moonTargetHeight(f))>.01||s.keys.size)){
     dirty=true;
     if(!f.saved||last-f.saved>650){f.saved=last;save()}
   }

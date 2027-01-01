@@ -3,15 +3,20 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {packMoonSamples} from '../moon/pack.mjs';
 const raw=process.argv[2];
 assert(raw,'Pass the directory containing the original PDS IMG files.');
 const rad=Math.PI/180;
 const sources=[
   ['apollo-11',.67416,23.47314,'NAC_DTM_APOLLO11_E008N0234','cfdd25a32cabc3ef6306269a59b7d466c09fbd7b83f6b9dfdb7ee24df78eee44'],
   ['change-4',-45.4561,177.5885,'NAC_DTM_CHANGE4_E458S1775','b1ab56d958e706a647b7a13693273d02807582b5c9c2652c7199fe15d3a3b18d'],
-  ['change-6',-41.6385,206.0148,'NAC_DTM_CHANGE6_E421S2060','a35750d95c98be637bd8378cf5b27135201c40ff6989b0c2c6f4cfc7f92d08fc']
+  ['change-6',-41.6385,206.0148,'NAC_DTM_CHANGE6_E421S2060','a35750d95c98be637bd8378cf5b27135201c40ff6989b0c2c6f4cfc7f92d08fc'],
+  ['blue-ghost',18.5623,61.8103,'NAC_DTM_CRISHORSE_E186N0618','8c27bc130d80d1f5948205fc22ac4ec4e32e0b6adfd32b615e0c1861372306ab']
 ];
+const selected=process.argv[3];
+if(selected)assert(sources.some(([id])=>id===selected),'Unknown landing site');
 for(const [id,lat,lon,name,hash] of sources){
+  if(selected&&selected!==id)continue;
   const file=readFileSync(join(raw,name+'.IMG'));
   assert.equal(createHash('sha256').update(file).digest('hex'),hash,name);
   const label=file.toString('ascii',0,6400);
@@ -44,9 +49,9 @@ for(const [id,lat,lon,name,hash] of sources){
     data.writeInt16LE(Math.round((meters-base)*100),2*(i+j*n));
   }
   const meta=JSON.stringify({n,step,dx,x:x-x0,z:z-z0,base});
-  const parts=data.toString('base64').match(/.{1,120}/g).map(line=>"  '"+line+"'").join('+\n');
+  const parts=packMoonSamples(data,n).match(/.{1,120}/g).map(line=>"  '"+line+"'").join('+\n');
   const code="// NASA / GSFC / Arizona State University · "+name+" · See README.md\n"+
-    "window.LUNAR_NAC ||= {};\nwindow.LUNAR_NAC['"+id+"']={..."+meta+",data:\n"+parts+"};\n";
+    "window.LUNAR_NAC ||= {};\nwindow.LUNAR_NAC['"+id+"']={..."+meta+",packing:1,data:\n"+parts+"};\n";
   writeFileSync(new URL(id+'.js',import.meta.url),code);
   console.log(id,meta,height(half,half));
 }

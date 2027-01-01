@@ -17,7 +17,11 @@ const lunarSites=[
     source:'https://nssdc.gsfc.nasa.gov/planetary/lunar/lunar_artifact_impacts.html'},
   {id:'change-6',name:'Chang’e 6',en:'Apollo basin · Far side',lat:-41.6385,lon:-153.9852,
     desc:'Chang’e 6 landed in the Apollo basin in June 2024. Its samples became the first material returned to Earth from the lunar far side.',
-    source:'https://ntrs.nasa.gov/api/citations/20250002845/downloads/M2M-30044%20Lunar%20Surface%20Data%20Book%20Baseline_Final.pdf#page=12'}
+    source:'https://ntrs.nasa.gov/api/citations/20250002845/downloads/M2M-30044%20Lunar%20Surface%20Data%20Book%20Baseline_Final.pdf#page=12'},
+  {id:'blue-ghost',name:'Blue Ghost',en:'Mare Crisium · Near side',lat:18.5623,lon:61.8103,
+    aliases:['Firefly','Blue Ghost 1','Mare Crisium','Sea of Crises'],
+    desc:'Firefly’s Blue Ghost landed in Mare Crisium on 2 March 2025 with ten NASA instruments. Twelve days later, the lander photographed Earth passing in front of the Sun.',
+    source:'https://www.lroc.im-ldi.com/images/1407'}
 ];
 for(const site of lunarSites){
   const coord=(a,pos,neg)=>abs(a).toFixed(3)+'° '+(a<0?neg:pos);
@@ -100,7 +104,7 @@ function lunarOverview(){
 function loadLunarMaps(){
   if(lunarMaps.requested)return;
   lunarMaps.requested=true;
-  lunarMaps.preview=lunarOverview();
+  lunarMaps.preview??=lunarOverview();
   requestLunarMap('lroc');requestLunarMap('lola');
 }
 function requestLunarMap(id,attempt=0){
@@ -163,7 +167,9 @@ function lunarHeights(site){
     site.requested=true;
     const script=document.createElement('script');
     script.onload=script.onerror=()=>{
+      script.remove();
       site.failed=!window.LOLA?.[site.id];
+      if(!site.failed&&moonStreaming())lunarHeights(site);
       lunarMaps.key=null;dirty=true;lastHud=-1;
       elevationDetails(site);
     };
@@ -171,11 +177,12 @@ function lunarHeights(site){
     document.head.append(script);
     return;
   }
-  const raw=atob(source.data),grid=new Int16Array(512*512);
-  for(let i=0;i<grid.length;i++){
-    grid[i]=raw.charCodeAt(2*i)+256*raw.charCodeAt(2*i+1)-20000;
-  }
-  return site.relief={x:source.x,y:source.y,grid,meters:grid[256*512+256]/2};
+  let grid;
+  try{grid=decodeMoonSamples(source,512)}catch{site.failed=true;return}
+  for(let i=0;i<grid.length;i++)grid[i]-=20000;
+  site.relief={x:source.x,y:source.y,grid,meters:grid[256*512+256]/2};
+  stitchMoonSite(site,site.relief);
+  return site.relief;
 }
 function lunarGradient(field,u,v,out={}){
   // Pixel centers are half a sample from the edges. Chang’e 4 straddles
@@ -205,8 +212,11 @@ function lunarTextureSize(radius){
   if(visitInMotion())return radius<300?336:480;
   return radius<185?440:clamp(Math.ceil(2*radius),616,1360);
 }
-function drawMoon(c,p,frame){
-  loadLunarMaps();
+function drawMoon(c,p,frame,output=pen){
+  // A direct surface visit can show its globe from the embedded overview.
+  // Give the active stereo grid priority over maps for the orbital view.
+  if(visit.loadingWalk)lunarMaps.preview??=lunarOverview();
+  else loadLunarMaps();
   const {color,relief,preview}=lunarMaps;
   if(p.size<3.5){
     circle(pen,p.x,p.y,p.size,'#d2d2d0','#cccfd5',.7);
@@ -214,7 +224,7 @@ function drawMoon(c,p,frame){
   }
   const {front,east,north,sun}=frame;
   const site=focus===earth&&siteById(visit.body);
-  const field=site&&lunarHeights(site),sample={};
+  const field=site&&!visit.loadingWalk&&lunarHeights(site),sample={};
   const n=min(lunarTextureSize(p.size),color?1360:480),half=n/2;
   const key=[n,field?.x||0,...c.right,...c.back,...front].map(x=>round(x*1e5)).join(',');
   if(key!==lunarMaps.key){
@@ -277,7 +287,8 @@ function drawMoon(c,p,frame){
     }
     lunarMaps.ctx.putImageData(lunarMaps.image,0,0);lunarMaps.key=key;
   }
-  pen.drawImage(lunarMaps.canvas,p.x-p.size,p.y-p.size,p.size*2,p.size*2);
+  output.drawImage(lunarMaps.canvas,p.x-p.size,p.y-p.size,p.size*2,p.size*2);
+  if(output!==pen)return;
   if(!site||immersive||!flags.names||p.size<.4*R)return;
   const normal=surfaceNormal(frame,site);
   if(dot(c.back,normal)<=0)return;

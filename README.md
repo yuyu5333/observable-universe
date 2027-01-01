@@ -14,8 +14,9 @@ Choose **Explore** beside the search box to browse black holes, the hypothetical
 | [Earth](https://yuyu5333.github.io/observable-universe/#visit=earth) | Play one solar day. Switch between **Surface** and [Night lights](https://yuyu5333.github.io/observable-universe/#visit=earth&map=lights&mag=1.65) at the same longitude. Choose **Day ⇄** to follow a lunar orbit. |
 | **ISS Sunrise** | Watch the Sun cross Earth’s limb in a [simulated Cupola](catalog/orbits/README.md#sunrise-through-the-cupola). Drag to look around the cabin. Choose **Earth** to look straight down, **Horizon** to turn back or **Next pass** to watch another sunrise. |
 | [Satellites](https://yuyu5333.github.io/observable-universe/#visit=satellites) | Choose a marker or a name to follow the [ISS](https://yuyu5333.github.io/observable-universe/#visit=iss), [Tiangong](https://yuyu5333.github.io/observable-universe/#visit=tiangong), [Hubble](https://yuyu5333.github.io/observable-universe/#visit=hubble) or [Landsat 9](https://yuyu5333.github.io/observable-universe/#visit=landsat-9). Drag to inspect the spacecraft. Try [sunrise over Earth](https://yuyu5333.github.io/observable-universe/#visit=tiangong&utc=2026-12-30T07:50:07Z). |
-| [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
-| [Moonwalk](#walk-on-the-moon) | Land in first person, time a laser echo at Apollo 11, drive Yutu 2 at Chang’e 4 or frame a portrait of Chang’e 6 from its camera rover. |
+| [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) and [Blue Ghost](https://yuyu5333.github.io/observable-universe/#visit=blue-ghost) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
+| [Moonwalk](#walk-on-the-moon) | Land in first person, time a laser echo at Apollo 11, drive Yutu 2, take a rover portrait or see the sky darken beside Blue Ghost. |
+| [Lunar sky](#watch-the-lunar-sky) | Follow Apollo 8 over the horizon in 1968 or observe the 2025 eclipse from both worlds at the same instant. |
 | [Mars](https://yuyu5333.github.io/observable-universe/#visit=mars) | Fly over [Valles Marineris](https://yuyu5333.github.io/observable-universe/#visit=valles-marineris). Compare [Olympus Mons](https://yuyu5333.github.io/observable-universe/#visit=olympus-mons&map=height) with [Hellas Planitia](https://yuyu5333.github.io/observable-universe/#visit=hellas-planitia&map=height) and tap the globe to sample the terrain. |
 | [Jupiter](https://yuyu5333.github.io/observable-universe/#visit=great-red-spot&map=compare) | Slide across the Great Red Spot to see it through Hubble’s 889 nm filter. Tap a cloud to read all four bands. |
 | [Galilean moons](https://yuyu5333.github.io/observable-universe/#visit=galilean-moons) | Play the orbits. Open the [triple transit](https://yuyu5333.github.io/observable-universe/#visit=triple-transit) and tap a shadow to meet the moon that cast it. |
@@ -41,8 +42,9 @@ The other local clocks show elapsed model time or a date and time in UT for Jupi
 Choose **Moonwalk** on the Milky Way screen. Pick **Start on surface** for immediate exploration or **Fly in** to watch the approach and descent. From lunar orbit, select a landing site and choose **Land here**. If your device requests reduced motion, landing is immediate.
 
 - **Apollo 11** · Choose **Laser echo** to walk to the reflector. Send a pulse, then compare a measured 1969 round trip with a calculation at the mean Earth–Moon distance. Press **T** to find Earth in the sky.
-- **Chang’e 4** · Choose **Drive Yutu 2**. Drive and reverse with **W/S**, steer with **A/D** and drag to pan the mast camera. Look back to see your simulated astronaut and the tracks you made. Press **V** to go back on foot.
+- **Chang’e 4** · Choose **Drive Yutu 2**. Drive and reverse with **W/S**, steer with **A/D** and drag to pan the mast camera. Tap **Follow** or press **B** for a view of the moving wheels and your tracks. Drag to look around. Each camera remembers its own angle and zoom. Press **Space** to face forward. Press **V** to go back on foot.
 - **Chang’e 6** · Press **V** for the miniature rover’s low camera. Drag to compose a portrait of the lander and press **Space** for the shutter.
+- **[Blue Ghost](https://yuyu5333.github.io/observable-universe/#visit=blue-ghost&view=surface&start=ground)** · Press **V** to watch the 2025 eclipse from beside the lander, then **V** again for a close-up. The field map uses a pre-landing orbital mosaic.
 
 On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run and press **Space** to jump. Look down to see your boots. Press **M** to compare an orbital photograph with the terrain, tap to set a destination and select **Walk to pin**. Steer to take over. Press **E** to inspect a marker, **L** to change the light, **C** to take a local PNG photo or **H** for help. Choose **Orbit** to return.
 
@@ -52,7 +54,25 @@ On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run an
 
 **Fly manually.** Press **G** to take off or land. Fly with **WASD**, use **Q / E** to descend or climb, and adjust the speed with **− / +**. Hold **Shift** for a boost. Press **Space** for hands-free cruise. Choose **Face target** on the Moon map for a bearing to follow on foot or in flight.
 
-The three 360 m field maps use LROC stereo terrain. Your walk can continue past every map edge onto the global LOLA grid, which has about 1.9 km spacing at the equator. Local detail between surveys, flight speeds, lighting, equipment, astronauts and rover routes are simulated. The [field guide](catalog/walk/README.md) describes the data, limitations and controls.
+The four 360 m field maps use LROC stereo terrain. You can walk beyond every map edge and take off as soon as the local surface is ready. A lightweight LOLA overview loads in the background. As you fly, detailed regions replace the overview with about 1.9 km spacing at the equator. On the Moon map, **All sectors** downloads the remaining sectors. You can pause and resume within the same visit. Local detail between surveys, flight speeds, lighting, equipment, astronauts and rover routes are simulated. The [field guide](catalog/walk/README.md) describes the data, limitations and controls.
+
+## Explore the lunar atlas
+
+Open the [Moon map at Tycho](https://yuyu5333.github.io/observable-universe/#visit=lunar-atlas&place=6163) and search 9,089 named lunar features. Pinch or scroll to zoom, drag the map, and move across the elevation section to inspect the landscape. The IAU link opens the original Gazetteer entry.
+
+Choose **Circle feature** for a simulated flyover or [start above Copernicus](https://yuyu5333.github.io/observable-universe/#visit=lunar-atlas&place=1296&survey=1). Pause with **Space**, move to take control, or select **Land at target**. A copied flyover link reopens at the same viewing angle, paused. The [atlas notes](catalog/lunar-places/README.md) describe coverage and resolution.
+
+For a closer view, open [Tycho](https://yuyu5333.github.io/observable-universe/#visit=lunar-atlas&place=6163&survey=1&hd=1), [Copernicus](https://yuyu5333.github.io/observable-universe/#visit=lunar-atlas&place=1296&survey=1&hd=1) or [Shackleton near the south pole](https://yuyu5333.github.io/observable-universe/#visit=lunar-atlas&place=5450&survey=1&hd=1). These links request one regional height field under 1 MB. Use **HD on** to compare it with the standard map. The landforms use measured terrain, with simulated camera motion, sunlight and shadows.
+
+## Watch the lunar sky
+
+In **Moonwalk** or **Moon map**, choose a historical event. Both run from local data.
+
+- **[Earthrise](https://yuyu5333.github.io/observable-universe/#visit=earthrise)** · Watch Earth emerge over the lunar ridge. At **Photo point**, compare the moving model with Bill Anders’s **1968 photo**. **Take control** hands the orbit to you at the current position and heading.
+- **[Total eclipse](https://yuyu5333.github.io/observable-universe/#visit=lunar-eclipse&t=23755)** · From the Moon, Earth hides the Sun. Choose **From Earth** to see the shadow on the Moon. Tap the lunar disk to move the observer. Switch back to see how the timing changes. Use **Wide sky** to look for planets.
+- **Explore here** takes you onto the ground. Use **L** for the historical sky controls. **K** runs the eclipse clock independently as you walk or fly. **Watch here** opens the full replay and **Esc** returns you to the same place. **Daylight** restores the regular lighting presets.
+
+Drag to look around, press **R** to track Earth, **Space** to pause and **C** to take a local photo. A copied link preserves the frame and opens paused. The [replay notes](catalog/lunar-sky/README.md) cover JPL Horizons, measured terrain, the photographic source and how the simulated orbit and lighting work.
 
 ## Four flights from the Milky Way
 
@@ -169,7 +189,8 @@ For details, see [landmarks and distance methods](catalog/landmarks/landmarks-so
 - [src/galaxies](src/galaxies), [src/stars](src/stars) and [src/gravity](src/gravity) cover galaxies, stellar systems and compact objects.
 - [src/solar](src/solar), [src/earth](src/earth), [src/moon](src/moon) and [src/jupiter](src/jupiter) hold the Solar System views and lunar exploration.
 - [src/orbits](src/orbits) contains satellite motion and spacecraft meshes. [src/cupola](src/cupola) renders the station interior and orbital sunrise.
-- [catalog](catalog) holds the data, source notes and tools that regenerate the assets. Each feature keeps its styles beside its scripts. The root HTML defines their load order.
+- [catalog](catalog) holds the data, source notes and tools that regenerate the assets. Each feature keeps its styles beside its scripts.
+- [web/entries.mjs](web/entries.mjs) lists the modules in load order. The other files in [web](web) are generated for GitHub Pages. The browser fetches one stylesheet and four scripts before opening the atlas. Survey catalogs and surface maps load separately.
 
 ## Run locally
 
@@ -177,9 +198,9 @@ For a portable offline file, run `node build.mjs` and open `dist/index.html`. No
 
 WebGL renders luminous volumes. When WebGL is unavailable, Canvas projects the same disk coordinates onto thin luminous layers, retains the 3D point fields and supports both WISE bands. Canvas samples the largest point clouds and gravitational lens views more sparsely to keep navigation responsive.
 
-After editing the JavaScript or CSS, run `node build.mjs --stamp` to refresh the content-based asset URLs in the root page. Only modified assets get new URLs. The standalone build embeds the files and needs no network access.
+After editing the JavaScript or CSS, run `node build.mjs --stamp` before refreshing the site. It rebuilds the affected files in `web` and refreshes their content-based URLs in the root page. Commit those changes together with the sources. The standalone build reads the sources directly and needs no network access.
 
-Run `node test.mjs` after moving files. It checks the spelling and case of the page’s asset paths and relative documentation links before exercising navigation and rendering.
+Run `node test.mjs` to verify the generated files, asset paths and relative links and exercise the hosted scripts. Run `node test.mjs --source` to repeat the checks using the individual files.
 
 ## Data credits
 

@@ -93,7 +93,9 @@ function visitPose(body){
 // Moon and two approaches a landing site. A takeover can stop in between.
 const lunarLeg=id=>siteById(id)?2:id==='moon'?1:0;
 function resetVisit(body='',time=0,h=null){
-  if(visit.walk||visit.loadingWalk)endWalk(false);
+  if(moonView(body))surveys.hold?.();
+  else resumeAtlasSurveys();
+  if(visit.walk||visit.loadingWalk)endWalk(false,moonView(body));
   visit.cupola=null;
   visit.body=body;visit.time=Number.isFinite(time)&&time>=0&&time<=1?time:0;
   visit.playing=false;visit.scrubbing=false;visit.transition=null;
@@ -157,7 +159,7 @@ function restoreVisit(h){
     h=new URLSearchParams(h);h.set('visit','cupola');h.set('board','1');
   }
   const windowView=h.get('visit')==='cupola';
-  const onFoot=h.get('visit')==='moonwalk'||h.get('view')==='surface'&&h.get('visit')==='moon';
+  const onFoot=h.get('visit')===lunarAtlas.id||h.get('visit')==='moonwalk'||isSkyReplay(h.get('visit'))||h.get('view')==='surface'&&h.get('visit')==='moon';
   const rover=h.get('visit')==='yutu-2';
   const id=windowView?'iss':rover?'change-4':onFoot?'apollo-11':h.get('visit');
   const host=Object.keys(visitHosts).find(key=>visitHosts[key].includes(id));
@@ -188,6 +190,8 @@ function restoreVisit(h){
   return true;
 }
 function openVisit(body,observed=false,localZoom){
+  if(body===lunarAtlas.id){openMoonAtlas();return}
+  if(isSkyReplay(body)){openSkyReplay(body);return}
   if(body==='moonwalk'||body==='yutu-2'){requestWalk(body==='yutu-2');return}
   if(moonView(body)){loadLunarMaps();retryLunarMaps()}
   if(body==='cupola'){watchSunrise();return}

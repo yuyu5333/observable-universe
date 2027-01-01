@@ -14,9 +14,13 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const sources=[
   ['apollo-11',.67416,23.47314,'APOLLO11_M150361817_50CM','c5f65395e86e9929dde14cc28fa8ef60dfc08b7dc13d5f204f3d41ecf529257a'],
   ['change-4',-45.4561,177.5885,'CHANGE4_M1303619844_140CM','61252eda90d86842d07aaab056a300b088030fe13426cd3577de84f1d9df8a91'],
-  ['change-6',-41.6385,206.0148,'CHANGE6_M1487691414_110CM','28a0998f1c9a6fbf6b000c0c512f65c35ac19af000d6ed974f65b455467caa18']
+  ['change-6',-41.6385,206.0148,'CHANGE6_M1487691414_110CM','28a0998f1c9a6fbf6b000c0c512f65c35ac19af000d6ed974f65b455467caa18'],
+  ['blue-ghost',18.5623,61.8103,'CRISHORSE_MOSAIC_110CM','687968d84058761a19efb8c5c69ff04ae8aba031921af1933fbc27c081facd4d']
 ];
+const selected=process.argv[3];
+if(selected)assert(sources.some(([id])=>id===selected),'Unknown landing site');
 for(const [id,lat,lon,product,hash] of sources){
+  if(selected&&selected!==id)continue;
   const name='NAC_DTM_'+product,img=join(raw,name+'.IMG');
   function readRange(offset,size,suffix){
     if(!existsSync(img))return readFileSync(join(raw,suffix));

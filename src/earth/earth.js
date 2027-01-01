@@ -128,7 +128,7 @@ function earthSampler(view,layer,maps){
     const f=x*front[0]+y*front[1]+z*front[2];
     const u=Math.atan2(e,f)/TAU,v=.5-Math.asin(clamp(n,-1,1))/PI;
     const sunlit=globe?smooth((light+.105)/.24):lights?0:1;
-    const c=globe&&cover?globeSample(cover,u+.5/1440,(v*720+.5)/721)/255:0;
+    const c=globe&&cover?(cover.centered?globeSample(cover,u,v):globeSample(cover,u+.5/1440,(v*720+.5)/721))/255:0;
     const cloud=.94*c;
     const city=night&&sunlit<1?globeSample(night,u+.5,v)/255:0;
     const lamp=max(0,city-.024)**.87*(1-sunlit)*(1-.46*cloud);

@@ -42,15 +42,16 @@ function moonCourseLink(s){
   const w=s.world;
   if(!w?.nav)return '';
   const i=w.selected;
-  return '&wayfinder='+(Number.isInteger(i)?lunarSites[i].id:[+i.lat.toFixed(8),+i.lon.toFixed(8)].join(','));
+  return '&wayfinder='+(Number.isInteger(i)?lunarSites[i].id:[+i.lat.toFixed(8),+i.lon.toFixed(8)].join(',')+(i.feature?','+i.feature.id:''));
 }
 function moonReadCourse(s,value){
   if(!value)return;
   const i=lunarSites.findIndex(site=>site.id===value);
   if(i!==-1){s.world.nav=true;s.world.selected=i;return}
   const parts=value.split(','),[lat,lon]=parts.map(Number);
-  if(parts.length===2&&parts.every(t=>t.trim())&&abs(lat)<=90&&abs(lon)<=180){
+  if((parts.length===2||parts.length===3&&/^[1-9]\d*$/.test(parts[2]))&&parts.every(t=>t.trim())&&abs(lat)<=90&&abs(lon)<=180){
     s.world.nav=true;s.world.selected=moonFrame(lat,lon);
+    if(parts[2])moonAttachName(s.world.selected,parts[2]);
   }
 }
 function moonLift(s){
@@ -58,18 +59,24 @@ function moonLift(s){
   if(s.retryPosition){moonRestoreLink(s,s.retryPosition);return}
   if(s.pending){s.pending=null;dirty=true;return}
   if(s.flight){
-    if(s.flight.mode==='down')moonBrake(s);
+    if(s.flight.mode==='survey')moonDirect(s,s.flight.sweep.center);
+    else if(s.flight.mode==='down')moonBrake(s);
     else moonLand(s);
   }else{
     s.mapError=false;
-    moonRequest(s,()=>{moonTakeoff(s);save()});
+    if(!moonField.grid&&moonLocalLaunch(s)){
+      moonTakeoff(s);
+      prepareMoonField().then(ok=>{
+        if(visit.walk===s&&!ok){s.mapError=true;dirty=true}
+      });
+    }else moonRequest(s,()=>{moonTakeoff(s);save()});
   }
   dirty=true;save();
 }
 function moonPause(s){
   const f=s.flight;
   if(!f)return;
-  if(f.mode==='route')f.paused=!f.paused;
+  if(f.mode==='route'||f.mode==='survey')f.paused=!f.paused;
   else if(f.mode==='free')f.cruise=!f.cruise;
   else moonBrake(s);
   dirty=true;save();
@@ -86,7 +93,7 @@ function moonFlightKey(s,e,k){
   if(k==='+'||k==='='||k==='-'||k==='['||k===']'){
     e.preventDefault();
     const sign=k==='-'||k==='['?-1:1;
-    if(f.mode==='route')f.rate=clamp(f.rate*2**sign,.5,4);
+    if(f.mode==='route'||f.mode==='survey')f.rate=clamp(f.rate*2**sign,.5,4);
     else moonPower(s,sign);
     dirty=true;save();return true;
   }
@@ -120,22 +127,29 @@ function initMoonFlight(){
   };
   bind('map',s=>walkPanel(s,'moon'));
   bind('lift',moonLift);
+  bind('map-hd',s=>moonToggleInset(s,moonInsetAt(moonDestination(s.mapChoice))));
+  bind('hd',s=>moonToggleInset(s,moonInsetForView(s)));
+  bind('detail-load',()=>{
+    const state=moonStreaming();
+    if(!state)return;
+    if(state.all)state.canceled=true;
+    else moonDownloadAll(state);
+    moonResolutionButton();
+  });
+  bind('survey',s=>{
+    if(s.info==='moon'&&s.mapChoice?.feature&&moonField.grid)moonDirect(s,s.mapChoice,true);
+  });
   bind('face',moonFace);
   bind('aim',moonFace);
   bind('clear',s=>{s.world.nav=false});
   bind('go-to',s=>{
     if(s.info!=='moon')return;
-    if(!moonField.grid){moonOpenMap(s);return}
+    const available=watchMoonSurvey(moonNearbySurvey(moonDestination(s.mapChoice)),true);
+    if(!moonField.grid||!available){moonOpenMap(s);return}
     moonDirect(s,s.mapChoice);
   });
   for(let i=0;i<lunarSites.length;i++)bind('site-'+i,s=>moonSelect(s,i));
-  $('#moon-chart').onkeydown=moonChartKey;
-  $('#moon-chart').onclick=e=>{
-    const s=visit.walk;
-    if(!s||s.info!=='moon')return;
-    const r=e.currentTarget.getBoundingClientRect();
-    moonSelect(s,moonPickPoint((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,r.width));
-  };
+  moonAtlasEvents();
   bind('slower',s=>moonPower(s,-1));
   bind('faster',s=>moonPower(s,1));
   bind('lower',s=>moonAdjustAltitude(s,-1));
@@ -153,7 +167,7 @@ function moonAdjustAltitude(s,dir){
 }
 function moonVelocity(speed){return moonRange(speed)+'/s'}
 function moonFlightReadout(s){
-  const f=s.flight,auto=f.mode==='route',free=f.mode==='free';
+  const f=s.flight,auto=f.mode==='route'||f.mode==='survey',free=f.mode==='free';
   $('#moon-height').textContent=moonRange(f.height)+' up';
   $('#moon-speed').textContent=moonVelocity(f.paused?0:f.speed);
   $('#moon-manual').hidden=!free;
@@ -168,25 +182,29 @@ function moonFlightReadout(s){
     $('#moon-pace').textContent=moonVelocity(moonSpeeds[f.step]);
     $('#moon-cruise').textContent=f.cruise?'Hover':'Cruise';
     $('#moon-cruise').setAttribute('aria-pressed',f.cruise);
-    label.textContent=moonCoords(s.world.point);
+    const waiting=!moonField.grid&&(s.edge||f.height>=160&&f.riseTo>160);
+    label.textContent=waiting?(moonField.failed?'Retry in Moon map':moonLoadingLabel()):moonCoords(s.world.point);
   }else{
     $('#moon-progress i').style.width=100*clamp(f.time/f.seconds)+'%';
     if(!auto){label.textContent='Landing';return}
     $('#moon-pause').textContent=f.paused?'Resume':'Pause';
     $('#moon-rate').textContent=f.rate+'×';
-    const target=f.site>=0?lunarSites[f.site].name:'Map pin';
+    const target=moonPinTitle(s.world.selected);
+    if(f.mode==='survey'){label.textContent=target+' · Flyover';return}
     const d=moonLeg(s.world.point,f.leg.q).length;
+    if(f.sweep&&f.time>f.seconds*.8){label.textContent=target+' · Approach';return}
     label.textContent=target+' · '+(d<2&&f.time>f.seconds*.5?'Landing':moonRange(d));
   }
 }
 function moonHud(s,c,p){
   const f=s.flight,open=!s.info&&!s.drop;
   $('#moon-go').hidden=!open||walkRemote(s)||s.restoring;
+  if(open)moonInsetButton(s,$('#moon-hd'),moonInsetForView(s));
   const way=$('#moon-course');
   way.hidden=!open||walkRemote(s)||s.restoring||!s.world?.nav||f&&f.mode!=='free';
   if(!way.hidden){
     const turn=s.world.selected,leg=moonLeg(s.world.point,moonDestination(turn));
-    const target=Number.isInteger(turn)?lunarSites[turn].name:'Map pin';
+    const target=moonPinTitle(turn);
     const near=leg.length<2;
     $('#moon-aim span').textContent=target+' · '+(near?'Below':moonRange(leg.length));
     $('#moon-aim svg').style.transform='rotate('+(near?PI:shortAngle(leg.bearing-s.yaw))+'rad)';
@@ -197,7 +215,7 @@ function moonHud(s,c,p){
   if(s.info==='moon')moonPlanHud(s);
   if(!open)return;
   if(s.world?.outside||f)moonCaption(s);
-  $('#moon-lift span').textContent=f?f.mode==='down'?'Hover':'Land here':
+  $('#moon-lift span').textContent=f?f.mode==='down'?'Hover':f.mode==='survey'?'Land at target':'Land here':
     s.retryPosition?'Retry location':s.pending?'Cancel':s.mapError?'Retry':'Take off';
   $('#moon-lift').classList.toggle('land',!!f&&f.mode!=='down');
   if(s.mapError&&!s.retryPosition&&!moonField.failed)s.mapError=false;
@@ -205,7 +223,7 @@ function moonHud(s,c,p){
     const live=$('#walk-live');
     live.hidden=false;
     live.textContent=s.mapError&&s.retryPosition?'Location unavailable · At '+s.site.name:
-      moonField.failed?'Terrain unavailable · Retry from Moon map':'Loading terrain · '+moonField.ready+' / 8';
+      moonField.failed?'Terrain unavailable · Retry from Moon map':moonLoadingLabel();
   }
   if(s.restoring||f){
     $('#walk-stick').hidden=f?.mode!=='free';
@@ -227,6 +245,6 @@ function moonHeadingDial(s){
   p.rotate(-s.yaw);p.fillStyle='#deedff';p.textAlign='center';p.font='600 22px system-ui';
   p.fillText('N',0,-73);p.rotate(goal.bearing);
   p.fillStyle='#8bf6e9';p.beginPath();p.moveTo(0,-65);p.lineTo(-21,10);p.lineTo(0,-4);p.lineTo(21,10);p.fill();p.restore();
-  $('#walk-map small').textContent=Number.isInteger(i)?lunarSites[i].name:'Map pin';
+  $('#walk-map small').textContent=moonPinTitle(i);
   $('#walk-map b').textContent=moonRange(goal.length)+' · Map';
 }

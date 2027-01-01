@@ -7,7 +7,47 @@ import { createContext, runInContext } from 'node:vm';
 import { strict as assert } from 'node:assert';
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
+// SHA-256 of the original, uncompressed PDS sample pairs. Changed
+// transfer encodings must reproduce every cell, including signed values.
+{
+  const references={
+    'walk/blue-ghost':'ced8087d8e5257e7b1982b8d98f5b543f9b1d34d685eb88732ef0e40d1b52566',
+    'moon/blue-ghost':'eb79afab7d25385e045a94bcbfe0fefa334b305dda99ec916feb7d2be337bc72',
+    'walk/apollo-11':'b8640d7811b8ab9473666faa1727ed7347eb8322894c6de70d282607d7b8e3af',
+    'walk/change-4':'0cb44cbda3b2b91f81716ab7c382e07afcee0650b3b46c66b0ad717800fc993a',
+    'walk/change-6':'f3406108c8d0d488ad5116474bddff7fca0d9e0e58263724c48bc5a01c13ec90',
+    'moon/apollo-11':'d84058f55cb23d816c90b2c6e9c6bc0671193a886d5d8dde7e68c7bea9d55d69',
+    'moon/change-4':'6c70938cb16722ed65349f8e3f87798b79265c5a1b1c4ccabf7d1bf2a1621fae',
+    'moon/change-6':'cd9e193906f32654643e7ff3a51e72d1406997b9518913b3a3888ff56667f8ae'
+  };
+  const env=createContext({atob,window:{}});
+  runInContext(read('src/moon/moon-packing.js'),env);
+  for(const [path,expected] of Object.entries(references)){
+    const file=read('catalog/'+path+'.js');
+    const [type,id]=path.split('/');
+    runInContext(file,env);
+    const field=env.window[type==='moon'?'LOLA':'LUNAR_NAC'][id];
+    const n=field.n||512;
+    assert.equal(field.packing,1);
+    const output=env.decodeMoonSamples(field,n);
+    assert.equal(output.length,n*n);
+    assert.equal(createHash('sha256').update(output).digest('hex'),expected);
+    assert(field.data.length<2*n*n,'even base64 should be smaller than raw samples');
+    assert.throws(()=>env.decodeMoonSamples({...field,data:field.data.slice(0,-12)},n));
+  }
+  console.log('Every landing terrain sample matches the original survey, with truncated data rejected.');
+}
 const html = read('index.html');
+const elementIds=Array.from(html.matchAll(/\sid="([^"]+)"/g),m=>m[1]);
+assert.equal(new Set(elementIds).size,elementIds.length,'HTML identifiers must be unique');
+const {bundles,renderBundle}=await import(new URL('web/entries.mjs',import.meta.url));
+const startup=Array.from(html.matchAll(/(?:src|href)="(web\/[\w.-]+)\?/g),m=>m[1]);
+assert.deepEqual(startup,Object.keys(bundles),'load the five startup files once and in order');
+const entries=Object.values(bundles).flat();
+assert.equal(new Set(entries).size,entries.length,'no duplicate modules');
+for(const file of startup){
+  assert.equal(read(file)===renderBundle(file,read),true,'Rebuild '+file+' with node build.mjs --stamp');
+}
 // GitHub Pages resolves paths under the project name and matches the case
 // of every component. A local filesystem can silently accept a mismatch.
 {
@@ -19,7 +59,7 @@ const html = read('index.html');
       if(entry.isDirectory())collect(file);
     }
   }
-  for(const dir of ['catalog','src']){
+  for(const dir of ['catalog','src','web']){
     assert(paths.has(dir),'Missing directory '+dir);
     collect(dir);
   }
@@ -32,6 +72,9 @@ const html = read('index.html');
   }
   for(const [,href] of html.matchAll(/\s(?:src|href|data-survey|data-terrain|data-map)="([^"]+)"/g))
     checkLink('index.html',href);
+  for(const file of entries)checkLink('index.html',file);
+  for(const file of paths)if(/^src\/.+\.(css|js)$/.test(file))assert(entries.includes(file),'Unused module '+file);
+  console.log('Web bundles match every source module and retain the original order.');
   for(const file of paths){
     if(file==='README.md'||file.startsWith('catalog/')&&file.endsWith('.md'))
       for(const [,href] of read(file).matchAll(/\]\(([^\s)]+)\)/g))checkLink(file,href);
@@ -43,7 +86,7 @@ assert(moonOverview,'the first Moon frame must be independent of either high-res
 assert.equal(Buffer.from(moonOverview,'base64').length,256*128/2);
 assert.equal(createHash('sha256').update(Buffer.from(moonOverview,'base64')).digest('hex'),
   '28368b2e921fd9cd9c6fbcc1e44d3651c65d8ad19e2ab3f8cd390fa6d3d420a9');
-for(const [id,n,pitch] of [['apollo-11',1537,.5],['change-4',549,1.4],['change-6',699,1.1]]){
+for(const [id,n,pitch] of [['apollo-11',1537,.5],['change-4',549,1.4],['change-6',699,1.1],['blue-ghost',699,1.1]]){
   const match=html.match(new RegExp('id="walk-photo-'+id+'" data-map="(catalog/walk/'+id+'-[a-f0-9]{12}\\.png)" data-grid="([^"]+)"'));
   assert(match,'LROC orthophoto for '+id);
   const bytes=readFileSync(new URL(match[1],import.meta.url));
@@ -64,7 +107,7 @@ for(const [id,n,pitch] of [['apollo-11',1537,.5],['change-4',549,1.4],['change-6
 assert(html.includes('lang="en"'));
 for(const [folder,name,width,height] of [
   ['earth','blue-marble',5400,2700],['earth','black-marble',3600,1800],
-  ...['apollo-11','change-4','change-6'].map(id=>['walk','preview-'+id,468,288]),
+  ...['apollo-11','change-4','change-6','blue-ghost'].map(id=>['walk','preview-'+id,468,288]),
   ['mars','viking',1024,512],['mercury','mdis',1024,512],
   ...['io','europa','ganymede','callisto'].map(id=>['jupiter',id,1024,512]),
   ...['io','europa','ganymede','callisto'].map(id=>['jupiter',id+'-globe',3072,1536]),
@@ -196,16 +239,49 @@ for (const [, file, version] of html.matchAll(/(?:src|href|data-survey|data-terr
   const current = createHash('sha256').update(read(file)).digest('hex').slice(0,12);
   assert.equal(version, current, file+' changed. Run node build.mjs --stamp to update asset URLs.');
 }
-const scripts = Array.from(html.matchAll(/<script (?:src|data-survey|data-terrain)="([^"]+)"/g), m => m[1].split('?')[0]);
+const servedScripts=Array.from(html.matchAll(/<script (?:src|data-survey|data-terrain)="([^"]+)"/g),m=>m[1].split('?')[0]);
+const scripts=servedScripts.flatMap(f=>bundles[f]||[f]);
+{
+  const source='catalog/lunar-places/places.js';
+  assert(scripts.includes(source)&&html.includes('data-terrain="'+source),'the gazetteer loads on demand');
+  const target={window:{}};
+  runInContext(read(source),createContext(target));
+  const rows=target.window.LUNAR_PLACES;
+  assert.equal(rows.length,9089);
+  const ids=new Set(),names=new Set();
+  for(const [id,name,code,lat,lon,width,...rest] of rows){
+    assert(Number.isSafeInteger(id)&&id>0&&!ids.has(id));
+    assert(name&&!names.has(name)&&!/[<>&]/.test(name));
+    assert(/^[A-Z]{2}$/.test(code)&&Math.abs(lat)<=90&&lon>=-180&&lon<180);
+    assert((width===null||width>0&&width<4000)&&!rest.length);
+    ids.add(id);names.add(name);
+  }
+  assert.equal(rows.filter(r=>!r[5]).length,4);
+  assert.equal(rows.filter(r=>r[2]==='SF').length,7064);
+  assert.equal(JSON.stringify(rows.find(r=>r[0]===6163)),JSON.stringify([6163,'Tycho','AA',-43.2958,-11.2153,85.294]));
+  assert.equal(rows.find(r=>r[0]===6440)[1],'Von Kármán');
+  assert.equal(rows.find(r=>r[0]===5450)[3],-89.67);
+  console.log('Lunar gazetteer snapshot, signed coordinates and nullable dimensions passed.');
+}
 assert(scripts.includes('catalog/jupiter/horizons.js'),'ship the dated Jupiter ephemeris with the camera');
 assert.equal(html.match(/<script data-survey="catalog\//g)?.length,7);
-assert.equal(html.match(/<script data-terrain="catalog\/moon\//g)?.length,3,
-  'the three numerical elevation crops load outside the initial survey set');
+assert.equal(html.match(/<script data-terrain="catalog\/moon\//g)?.length,4,
+  'the four numerical elevation crops load outside the initial survey set');
 assert.equal(html.match(/<script [^>]*data-terrain="catalog\/saturn\//g)?.length,1,
   'load the Voyager profile outside the initial survey set');
 assert(scripts.indexOf('src/core/controls.js')<scripts.indexOf('catalog/stars/star-data.js'));
 assert(scripts.includes('src/core/scene.js') && scripts.indexOf('src/core/atlas.js') < scripts.indexOf('src/core/navigation.js'));
 assert(scripts.indexOf('src/core/navigation.js') < scripts.indexOf('src/core/scene.js'));
+
+// A second global function in a classic script silently replaces the first,
+// even when the files live in different folders.
+const functions=new Map();
+for(const file of scripts.filter(name=>name.startsWith('src/'))){
+  for(const [,name] of read(file).matchAll(/^(?:async )?function ([\w$]+)\(/gm)){
+    assert(!functions.has(name),name+' declared in both '+functions.get(name)+' and '+file);
+    functions.set(name,file);
+  }
+}
 
 // Load the same classic scripts as the page, with an inert canvas for the
 // renderer constructor. Do not replace or truncate any of the camera code.
@@ -226,21 +302,83 @@ function element() {
   };
 }
 function moonElevationRows(){
-  return Array.from({length:8},(_,i)=>{
-    const tag=html.match(new RegExp('id="moon-grid-'+i+'" data-map="(catalog/walk/lola-'+i+'-[a-f0-9]{12}\\.png)"'));
-    assert(tag,'one global elevation tile per quadrant and hemisphere');
-    const png=readFileSync(new URL(tag[1],import.meta.url));
-    assert(tag[1].includes(createHash('sha256').update(png).digest('hex').slice(0,12)));
-    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),png[24],png[25]],[1440,2880,8,0]);
+  const paths=Array.from(html.matchAll(/id="moon-grid-(\d+)" data-map="(catalog\/walk\/regions\/lola-\d+-[a-f0-9]{12}\.png)" data-bytes="(\d+)"/g));
+  assert.equal(paths.length,72,'thirty-degree windows cover the entire Moon');
+  const rows=paths.map((tag,i)=>{
+    assert.equal(+tag[1],i);
+    const png=readFileSync(new URL(tag[2],import.meta.url));
+    assert(tag[2].includes(createHash('sha256').update(png).digest('hex').slice(0,12)));
+    assert.equal(+tag[3],png.length);
+    assert(png.length<330000,'a single destination should start with a small request');
+    const w=png.readUInt32BE(16),h=png.readUInt32BE(20);
+    assert.deepEqual([w,png[24],png[25]],[480,8,0]);
     const pixels=inflateSync(png.subarray(41,41+png.readUInt32BE(33)));
-    assert.equal(pixels.length,2880*1441);
-    const data=new Uint8Array(2880*1440);
-    for(let j=0;j<2880;j++)data.set(pixels.subarray(j*1441+1,j*1441+1441),j*1440);
+    assert.equal(pixels.length,h*(w+1));
+    const data=new Uint8Array(h*w);
+    for(let j=0;j<h;j++)data.set(pixels.subarray(j*(w+1)+1,j*(w+1)+1+w),j*w);
     return data;
   });
+  return rows;
 }
+function riseFieldRows(id,w,h,digest){
+  const png=html.match(new RegExp('id="rise-'+id+'" data-map="(catalog/lunar-sky/[a-z]+-[a-f0-9]{12}\\.png)"'));
+  assert(png,'the Earthrise limb uses its regional '+id+' field');
+  const src=readFileSync(new URL(png[1],import.meta.url));
+  assert(png[1].includes(createHash('sha256').update(src).digest('hex').slice(0,12)));
+  assert.deepEqual([src.readUInt32BE(16),src.readUInt32BE(20),src[24],src[25]],[w,h,8,0]);
+  assert.equal(src.readUInt32BE(33)+57,src.length);
+  const decoded=inflateSync(src.subarray(41,src.length-16));
+  assert.equal(createHash('sha256').update(decoded).digest('hex'),digest);
+  const vals=new Uint8Array(w*h);
+  for(let j=0;j<h;j++)vals.set(decoded.subarray(j*(w+1)+1,(j+1)*(w+1)),j*w);
+  return vals;
+}
+function insetBytes(id,w,h,digest,cap=false){
+  const prefix=cap?'moon-cap-':'inset-',folder=cap?'walk/regions':'lunar-places';
+  const tag=html.match(new RegExp('id="'+prefix+id+'" data-map="(catalog/'+folder+'/'+id+'-[0-9a-f]{12}\\.png)" data-bytes="(\\d+)"'));
+  assert(tag,'missing regional data for '+id);
+  const src=readFileSync(new URL(tag[1],import.meta.url));
+  assert.equal(src.length,+tag[2]);assert(src.length<1e6);
+  assert(tag[1].includes(createHash('sha256').update(src).digest('hex').slice(0,12)));
+  assert.deepEqual([src.readUInt32BE(16),src.readUInt32BE(20),src[24],src[25]],[w,h,8,0]);
+  assert.equal(src.readUInt32BE(33)+57,src.length);
+  const decoded=inflateSync(src.subarray(41,src.length-16)),data=new Uint8Array(w*h);
+  for(let j=0;j<h;j++)data.set(decoded.subarray(j*(w+1)+1,(j+1)*(w+1)),j*w);
+  return {data,w,h,check(raw){
+    assert.equal(createHash('sha256').update(raw).digest('hex'),digest);
+  }};
+}
+const reliefFiles={
+  'tycho':insetBytes('tycho',1536,656,'73944016078e136142164a9ed645200b43d8409e57902b1a928fa834f00bfbb4'),
+  'copernicus':insetBytes('copernicus',1152,710,'937aee70f9754d8f1b715dd2d6508b44a4146c5a3c0b39f289e1fbfbf89ae271'),
+  'south-pole':insetBytes('south-pole',1536,592,'06f7ed9dd70f46a393153a5120fff17f1d51fbed3b11d6a7d2cbb88280b313d8')
+};
 const context = createContext({
+  reliefFiles,
+  capFiles:{
+    north:insetBytes('north',960,377,'7f3db3156a7263e691d17b14c0c39a921a746cf27795391ab2554f251f2c1b7f',true),
+    south:insetBytes('south',960,358,'43e9c8d1316e748774a13168ac5d153c47df8d054767213743984b48ff316060',true)
+  },
+  fastRise:riseFieldRows('preview',896,1089,'ed574da62515eca275ec3625ca4832138825806fef4f221044ecaa78288fdd2a'),
+  riseBytes:riseFieldRows('height',3584,3072,'c62d29faebdab4e4d32348517c3d3d88896d57b726b6b0a34c33c536648f8813'),
+  wacBytes:riseFieldRows('albedo',2128,912,'3b85ddb4feb49518b3075013bda913bf9ca72efe6a6ab3476b030f71f31f9093'),
+  orbitBytes:riseFieldRows('orbit',1152,2304,'66ddbf3d6ef21ecf369085867aadeb8a579ada4283087f5e9fd24fc212c753cd'),
+  crisiumBytes:riseFieldRows('crisium',192,384,'29815fcdf118788f3e5f9554332f2e3f81f3f4ade36e1b673b7208f89a525274'),
   lolaTiles:moonElevationRows(),
+  checkFullField(grid){
+    assert.equal(createHash('sha256').update(grid).digest('hex'),
+      'd49ad4d79daf9070164e6a28b9a771ce969a236f2f830cf3041d4b5518ae6a66',
+      'all 16,588,800 samples equal the original TIFF minus 20,000');
+  },
+  farEarth:(()=>{
+    const path=html.match(/id="lunar-earth" data-map="(catalog\/moon\/earth-[a-f0-9]{12}\.png)"/)[1];
+    const encoded=readFileSync(new URL(path,import.meta.url));
+    assert(encoded.length<45000);
+    assert(path.includes(createHash('sha256').update(encoded).digest('hex').slice(0,12)));
+    const bytes=inflateSync(encoded.subarray(41,-16));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'),'0f32a1e3429da5f9f9651fe8bd94732883a5268ed51a3698e4193eb476405aa0');
+    return Uint8Array.from(bytes.filter((_,i)=>i%181!==0));
+  })(),
   assert, atob, console, URLSearchParams, listeners, molaBytes:marsFieldRows(), opalBytes:opalFieldRows(),
   addEventListener(name, callback) {listeners[name] = callback},
   document: {
@@ -262,12 +400,14 @@ const context = createContext({
   performance: {now: () => 0}, requestAnimationFrame() {}, setTimeout: fn => fn, clearTimeout() {}
 });
 runInContext('globalThis.window = globalThis', context);
-for (const file of scripts) {
+const separate=process.argv.includes('--source');
+const controls=separate?'src/core/controls.js':'web/explore.js';
+for (const file of separate?scripts:servedScripts) {
   // Keep the event handlers and camera math live. No drawing or wall-clock
   // callbacks are needed to step through the controls deterministically.
-  if (file === 'src/core/controls.js') runInContext('resize = render = prepareDisks = () => {}', context);
+  if (file === controls) runInContext('resize = render = prepareDisks = () => {}', context);
   runInContext(read(file), context, {filename: file});
-  if(file==='src/core/controls.js')runInContext(`
+  if(file===controls)runInContext(`
     assert(atlasStarted&&level===2&&!surveys.loaded);
     assert(!earthMaps.day.requested&&!earthMaps.night.requested&&!earthMaps.cover.requested,
       'opening the Milky Way does not load Earth maps');
@@ -731,7 +871,7 @@ function checkAtlas() {
   vector(naturalView.back,lunarFrame(0).front,'initial lunar view faces the near side');
   const startLight=dot(naturalView.back,lunarFrame(0).sun);
   assert(startLight>.35&&startLight<.9,'the Moon should show both illuminated terrain and a terminator');
-  for(const [id,lat,lon] of [['apollo-11',.67416,23.47314],['change-4',-45.4561,177.5885],['change-6',-41.6385,-153.9852]]){
+  for(const [id,lat,lon] of [['apollo-11',.67416,23.47314],['change-4',-45.4561,177.5885],['change-6',-41.6385,-153.9852],['blue-ghost',18.5623,61.8103]]){
     const site=byId(id);
     assert(site&&site.host==='moon','a searchable lunar site · '+id);
     const time=siteLightTime(site);
@@ -741,7 +881,7 @@ function checkAtlas() {
     close(Math.atan2(dot(p,frame.east),dot(p,frame.front))/RAD,lon,'east-positive lunar longitude');
     const field=lunarHeights(site);
     assert(field&&field.grid.length===512*512);
-    const height={'apollo-11':-1915,'change-4':-5931,'change-6':-5255}[id];
+    const height={'apollo-11':-1915,'change-4':-5931,'change-6':-5255,'blue-ghost':-3649.5}[id];
     close(field.meters,height,'nearest LOLA cell in meters relative to 1737.4 km');
     const x=Math.floor((lon+180)*16),y=Math.floor((90-lat)*16);
     assert.equal(field.x,x-256);assert.equal(field.y,y-256);
@@ -755,7 +895,7 @@ function checkAtlas() {
     }
     assert.equal(lunarGradient(field,.22,.1).weight,0,'no extrapolation outside the site crop');
     assert(dot(p,frame.sun)>.4,'land on a lit region');
-    assert((dot(p,frame.front)>0)===(id==='apollo-11'),'near and far side');
+    assert((dot(p,frame.front)>0)===(['apollo-11','blue-ghost'].includes(id)),'near and far side');
     const pose=lunarPose(time,site);
     const c=camera(0,0,1,pose.yaw+1.38,pose.pitch+.43,3.2,O,-.12);
     vector(c.back,p,'center the landing site');
@@ -3380,7 +3520,7 @@ function checkAtlas() {
   assert.equal($('#current').textContent,'Moon');
   assert($('#english').textContent.includes('SIMULATED'),'mark the illustrative lighting');
   assert.equal($('#english')['data-evidence'],'true','keep the evidence label on short screens');
-  for(const id of ['apollo-11','change-4','change-6']){
+  for(const id of ['apollo-11','change-4','change-6','blue-ghost']){
     location.hash='#visit='+id;restore();updateHud(active());
     assert(visitHost()===earth&&visit.body===id&&$('#current').textContent===byId(id).name);
     assert(!$('#lunar-sites').hidden,'the site picker is visible on the Moon');
@@ -4448,7 +4588,8 @@ function checkAtlas() {
     for(const [id,pitch,origin,east,south,basin] of [
       ['apollo-11',2,-1927.34,70,-8,-1932.16],
       ['change-4',5,-5928.18,-15,35,-5930.91],
-      ['change-6',4,-5252.70,56,-84,-5256.75]
+      ['change-6',4,-5252.70,56,-84,-5256.75],
+      ['blue-ghost',4,-3649.85,168,68,-3659.30]
     ]){
       const site=siteById(id);
       assert(window.LUNAR_NAC?.[id],'Ship the LROC stereo crop for '+id);
@@ -4475,7 +4616,7 @@ function checkAtlas() {
       const ground=walkGround(site,readWalkGrid(site));
       const mesh=walkMesh(ground);
       const s=walkModel(ground,mesh);
-      assert((s.earth[1]>0)===(site.id==='apollo-11'),'Earth visibility at '+site.name);
+      assert((s.earth[1]>0)===['apollo-11','blue-ghost'].includes(site.id),'Earth visibility at '+site.name);
       for(const d of [14,28,56,112,224,448,896]){
         for(const sign of [-1,1])for(const i of [3,22,31]){
           const k=d*sign,t=i*d/56;
@@ -4553,7 +4694,22 @@ function checkAtlas() {
     for(const site of lunarSites){
       const region=walkGround(site,readWalkGrid(site));
       const s=walkModel(region,walkMesh(region));
-      const parts=walkHardware(s),rock=walkRocks(s);
+      const seededGeometry=[
+        [2191867703,362128211],[4234066474,411372723],[2018103310,1851962870],[3883709366,881304547]
+      ];
+      function stoneSignature(vertices){
+        const values=new Uint32Array(vertices.buffer,vertices.byteOffset,vertices.length);
+        let h=0x811c9dc5;
+        for(const v of values)h=Math.imul(h^v,16777619);
+        return h>>>0;
+      }
+      const parts=walkHardware(s),rock=walkRocks(s),local=walkRockField(s);
+      assert.deepEqual([stoneSignature(rock),stoneSignature(local)],seededGeometry[s.index],'same rocks, faces and materials at each site');
+      const packed=walkStoneBuffer(1);
+      for(let j=0;j<5;j++)walkStone(s,packed,rng(90+j),2+j,7,.18,true);
+      assert.equal(packed.finish().length,5*5*9*12,'polar tiles may grow beyond the initial estimate');
+      assert(rock.buffer.byteLength<=rock.byteLength*1.28);
+      assert(local.byteLength>1000000&&local.buffer.byteLength===local.byteLength);
       assert(parts.length%36===0&&rock.length%36===0&&parts.length>25000);
       let top=0,near=0,cells=0;
       const goal=s.spots[1];
@@ -4565,7 +4721,7 @@ function checkAtlas() {
         if(parts[i+11]===3)cells++;
         close(hypot(parts[i+3],parts[i+4],parts[i+5]),1,'unit hardware normals',.0001);
       }
-      assert(top>[5.8,2.8,3.6][s.index]&&near>60,'different rover or reflector visible at the indicated location');
+      assert(top>[5.8,2.8,3.6,1.92][s.index]&&near>60,'equipment visible at the indicated location');
       if(s.index)assert(cells>40,'solar wings');
       assert(rock.length>1000&&rock.every(Number.isFinite));
       if(s.index===1)assert(walkTracks(s).length>400,'rover tracks');
@@ -4593,6 +4749,30 @@ function checkAtlas() {
     s.yaw+=PI*.5;
     const second=walkRaster(s,walkCamera(s,640,360),240,135);
     assert(second.some((v,i)=>v!==pixel[i]),'turn in the 3D world');
+    // Reject a face only if every vertex is beyond the same edge.
+    const fixture={verts:new Float32Array([[-3,0,1],[0,0,1],[3,0,1],[0,-3,1],[0,3,1],[0,0,.01]].flatMap(v=>v.concat([0,1,0])))};
+    const masks=walkClipMasks(fixture,{eye:[0,0,0],right:[1,0,0],up:[0,1,0],forward:[0,0,1]},2,2,1);
+    assert.equal(masks[1],0);
+    assert(masks[0]&&masks[2]&&masks[3]&&masks[4]&&masks[5]);
+    assert(!(masks[0]&masks[2])&&!(masks[3]&masks[4]));
+    const ordinary=walkClipMasks;
+    walkClipMasks=()=>null;
+    const unculled=walkRaster(s,walkCamera(s,640,360),240,135);
+    walkClipMasks=ordinary;
+    assert.deepEqual(unculled,second,'software visibility rejection leaves every visible pixel unchanged');
+    const shadow=Float32Array.of(-1,3,3,-1);
+    close(walkShadowCover(shadow,2,.25,.25,.5),.375,'filter depth comparisons at a caster edge');
+    assert.equal(walkShadowCover(shadow,2,.25,.25,4),0,'higher surfaces are not darkened');
+    assert.equal(walkShadowCover(shadow,2,-2,.25,-10),0);
+    const ctx={createImageData:(w,h)=>({width:w,height:h,data:new Uint8ClampedArray(w*h*4)})};
+    const cache=walkRasterTarget(s,ctx,240,135),cam=walkCamera(s,640,360);
+    const out=walkRaster(s,cam,240,135,false,cache);
+    assert.equal(out,cache.frame.data);
+    assert.deepEqual(out,second,'software output matches a fresh frame');
+    assert.equal(walkRasterTarget(s,ctx,240,135),cache);
+    out.fill(0);cache.depth.fill(Infinity);cache.solar.fill(Infinity);
+    assert.deepEqual(walkRaster(s,cam,240,135,false,cache),second,'clear all three buffers on reuse');
+    assert.notEqual(walkRasterTarget(s,ctx,135,240),cache);
     console.log('Lunar materials, shadow frame and 3D software view passed.');
   }
   {
@@ -4605,7 +4785,7 @@ function checkAtlas() {
     assert(s.earthFocus&&s.tilt>1,'aim at Earth');
     $('#walk-earth').onclick();
     vector([s.yaw,s.tilt,s.zoom],before,'return to the previous ground framing');
-    for(const name of ['apollo-11','change-4','change-6']){
+    for(const name of ['apollo-11','change-4','change-6','blue-ghost']){
       const w=lunarView(name);
       for(const [width,height] of [[320,568],[390,844],[1280,720],[812,375]]){
         const c=walkCamera(w,width,height);
@@ -4627,6 +4807,53 @@ function checkAtlas() {
     }
     location.hash='';applyLink();
     console.log('Visor composition, map spacing, suit silhouette and Earth return passed.');
+  }
+  {
+    const glass=$('#walk-glass'),capture=glass.setPointerCapture;
+    glass.setPointerCapture=()=>{};
+    const drag=(s,type,dx,dy)=>{
+      const p={pointerType:type,pointerId:211,button:0,clientX:243,clientY:196};
+      const old=walkCamera(s,W,H),heading=s.yaw,tilt=s.tilt;
+      glass.onpointerdown(p);
+      p.clientX+=dx;p.clientY+=dy;
+      glass.onpointermove(p);
+      const next=walkCamera(s,W,H);
+      if(dx)assert(dot(next.forward,old.right)*dx>0,'turn towards the moving pointer');
+      if(dy)assert(dot(next.forward,old.up)*dy<0,'look up when swiping up');
+      glass.onpointerup({...p,type:'pointerup'});
+      assert(!s.touches.size&&!s.info,'a look gesture is not a tap');
+      return [shortAngle(s.yaw-heading),s.tilt-tilt];
+    };
+    const test=(s,type)=>{
+      const initial=[s.yaw,s.tilt],pos=[s.x,s.z,s.rover?.heading];
+      const first=drag(s,type,61,0);
+      drag(s,type,-61,0);drag(s,type,0,-32);drag(s,type,0,32);
+      close(shortAngle(s.yaw-initial[0]),0,'horizontal look round trip');
+      close(s.tilt,initial[1],'vertical look round trip');
+      assert.deepEqual([s.x,s.z,s.rover?.heading],pos,'looking does not move or steer the rover');
+      const zoom=s.zoom;s.zoom*=2;
+      const second=drag(s,type,61,0);
+      close(first[0],2*second[0],'zoom scales camera response');
+      drag(s,type,-61,0);s.zoom=zoom;
+    };
+    location.hash='#visit=yutu-2&start=ground';applyLink();
+    const s=visit.walk;
+    test(s,'touch');test(s,'mouse');
+    const a={pointerId:1,button:0,clientX:210,clientY:180},b={...a,pointerId:2,clientX:310};
+    const view=[s.yaw,s.tilt],zoom=s.zoom;
+    glass.onpointerdown(a);glass.onpointerdown(b);
+    glass.onpointermove({...b,clientX:350});
+    glass.onpointerup({...b,type:'pointerup'});glass.onpointerup({...a,type:'pointerup'});
+    assert.deepEqual([s.yaw,s.tilt],view,'a pinch only changes zoom');
+    assert(s.zoom>zoom);
+    $('#walk-drive').onclick();
+    assert(s.driving);test(s,'touch');test(s,'mouse');
+    $('#walk-drive').onclick();
+    moonStart(s);
+    assert(s.flight);test(s,'touch');
+    glass.setPointerCapture=capture;
+    location.hash='';applyLink();
+    console.log('First-person drag direction, zoom, pinch, rover steering and free flight passed.');
   }
   {
     listeners.motion({matches:true});
@@ -4667,15 +4894,128 @@ function checkAtlas() {
     console.log('Yutu 2 camera, six-wheel contact, steering and parking passed.');
   }
   {
+    listeners.motion({matches:true});
+    location.hash='#visit=yutu-2&start=ground';applyLink();
+    const s=visit.walk,r=s.rover;
+    assert(!s.driving&&!s.follow&&hypot(s.x-r.x,s.z-r.z)<4,'named rover opens close enough to inspect');
+    function inFrame(s,w,h){
+      const c=walkCamera(s,w,h),parts=walkVehicle(s);
+      for(let i=0;i<parts.length;i+=12){
+        const q=c.project([parts[i],parts[i+1],parts[i+2]]);
+        assert(q.depth>.05&&q.x>w*.035&&q.x<w*.965&&q.y>h*.045&&q.y<h*.955,'keep the entire rover visible at '+w+' × '+h);
+      }
+    }
+    for(const [w,h] of [[320,568],[390,844],[844,390],[1280,720]])inFrame(s,w,h);
+    $('#walk-drive').onclick();
+    assert(s.driving&&!s.follow);
+    const feet=[s.x,s.z,s.air],mast=walkCamera(s,390,844);
+    vector(mast.eye,roverPose(s).camera,'the mast stays the default');
+    s.yaw=shortAngle(s.yaw+.36);s.tilt=-.19;s.zoom=1.6;
+    $('#walk-follow').onclick();
+    assert(s.driving&&s.follow&&s.zoom===1);
+    for(const [w,h] of [[320,568],[390,844],[844,390],[1280,720]])inFrame(s,w,h);
+    const angle=shortAngle(s.yaw-r.heading);
+    for(let i=0;i<35;i++)driveRover(s,.04,.55,1,false);
+    close(shortAngle(s.yaw-r.heading),angle,'keep the viewer’s relative bearing as the rover turns',1e-6);
+    vector([s.x,s.z,s.air],feet,'the observer stays on the ground');
+    const parked=[r.x,r.z,r.heading,r.range];
+    key('keydown','b');key('keyup','b');
+    assert(!s.follow&&s.driving);
+    close(shortAngle(s.yaw-r.heading),.36,'remember mast pan');
+    close(s.tilt,-.19,'remember mast elevation');assert.equal(s.zoom,1.6);
+    assert.deepEqual([r.x,r.z,r.heading,r.range],parked,'camera swaps never move the rover');
+    $('#walk-follow').onclick();
+    for(let i=0;i<32;i++){
+      s.yaw=i*TAU/32;s.tilt=.13;
+      const cam=walkCamera(s,390,844),[x,y,z]=cam.eye;
+      assert(y-walkFloor(s.mesh,x,z)>.13,'camera above the ground');
+      const center=cam.project(yutuAimPoint(s));
+      close(center.x,195,'centered follow bearing',.01);
+      close(center.y,422,'centered follow altitude',.01);
+    }
+    walkAction(s);
+    close(shortAngle(s.yaw-r.heading),0,'reset behind the vehicle');
+    const h=walkHash();
+    assert(h.includes('&camera=follow'));
+    location.hash='#visit=change-4'+h;applyLink();
+    assert(visit.walk.driving&&visit.walk.follow);
+    key('keydown','Escape');key('keyup','Escape');
+    assert(!visit.walk.driving&&!visit.walk.follow);
+    location.hash='#visit=yutu-2&camera=follow';applyLink();
+    assert(visit.walk.driving&&visit.walk.follow);
+    location.hash='#visit=change-6&view=surface&camera=follow';applyLink();
+    assert(!visit.walk.driving&&!visit.walk.follow&&!visit.walk.portrait);
+    location.hash='';applyLink();
+    console.log('Yutu 2 approach, mast and follow cameras, terrain clearance and saved poses passed.');
+  }
+  {
     const site=lunarSites[1],g=walkGround(site,readWalkGrid(site));
     const s=walkModel(g,walkMesh(g));
     s.driving=true;s.bootView={...s.spawn};
     const observer=walkSuit(s);
     assert(observer.length%36===0&&observer.every(Number.isFinite));
     assert(observer.some((v,i)=>i%12===11&&v===9),'the external explorer has a reflective visor');
+    const original=walkVehicle(s),model=s.rover.model;
+    assert.equal(model.wheels.length,6);
+    assert(model.mast>0&&model.mast<original.length&&model.mast%36===0);
+    let left=0,right=0,thermal=0;
+    for(let i=0;i<model.src.length;i+=12){
+      const [x,y,z,nx,ny,nz,u,v,r,g,b,m]=model.src.subarray(i,i+12);
+      assert(hypot(x,z)<1.66,'both wings fit inside the rover collision envelope');
+      close(hypot(nx,ny,nz),1,'rover unit normal',.0001);
+      assert.notEqual(m,2,'the moving body uses local material coordinates');
+      if(m===12){thermal++;assert(u>=0&&u<=1&&v>=0&&v<=1)}
+      if(m===3){
+        if(x<0)left++;else right++;
+        assert(y>.67&&ny>.89,'solar cells face up and lie above the support arms');
+      }
+    }
+    assert(left===right&&right>=12&&thermal>80);
+    assert(original.length<360000,'keep rover geometry affordable on mobile');
+    for(const {wheel,start,end} of model.wheels){
+      assert(start<end&&end<=model.mast);
+      for(let i=start;i<end;i+=12){
+        const v=model.src;
+        const reach=hypot(v[i+1]-wheel[1],v[i+2]-wheel[2]);
+        assert(reach<=.183,'ribs stay within the rolling radius');
+      }
+    }
+    const rig=yutuModel(s.rover),vehicle=rig.src.slice(),bones=rig.bones.slice();
+    assert.equal(rig,model);
+    assert.equal(bones.length,vehicle.length/12);
+    assert.deepEqual([...new Set(bones)].sort((a,b)=>a-b),Array.from({length:13},(_,i)=>i+1));
+    const parkedPose=roverPose(s);
     const parked=walkVehicle(s).slice();
     driveRover(s,.08,-1,1,false);
     const driven=walkVehicle(s);
+    for(let i=0;i<driven.length;i+=12){
+      for(let j=i+6;j<i+12;j++)assert.equal(driven[j],parked[j],'texture and finish travel with the body');
+    }
+    assert.equal(yutuModel(s.rover),rig,'one immutable rover rig for every frame of a drive');
+    assert.deepEqual(rig.src,vehicle);assert.deepEqual(rig.bones,bones);
+    for(const state of [s,{...s,rover:{...s.rover,x:24.78,z:25,heading:-1.33}}]){
+      const patch=yutuFootprint(state),vehicle=state.rover;
+      for(const [x,,z] of roverPose(state).feet){
+        assert(yutuContact(patch,x,z)<.14,'shadow closes at each wheel even after steering');
+        assert(yutuContact(patch,x+.302*cos(vehicle.heading),z+.302*sin(vehicle.heading))>.95,'narrow contact at the tread');
+      }
+      assert.equal(yutuContact(patch,vehicle.x+2,vehicle.z),1);
+      assert.equal(yutuContact(yutuFootprint({...state,wild:true}),vehicle.x,vehicle.z),1);
+    }
+    const activePose=roverPose(s);
+    assert(hypot(...add(activePose.origin,parkedPose.origin,-1))>0);
+    for(const [i,part] of rig.wheels.entries()){
+      for(let j=part.link;j<part.end;j+=12){
+        const bone=bones[j/12];
+        if(bone===1)continue;
+        assert.equal(bone,(j>=part.start?2:8)+i);
+        const at=[driven[j],driven[j+1],driven[j+2]];
+        const next=add(at,activePose.feet[i],-1);
+        const v=vehicle.subarray(j,j+3);
+        const local=add(v,part.wheel,-1);
+        close(hypot(...local),hypot(...next),'wheel or suspension clearance',.0001);
+      }
+    }
     assert.equal(driven.length,parked.length);
     assert(driven.every(Number.isFinite)&&driven.some((q,i)=>q!==parked[i]));
     assert.equal(walkSuit(s),observer,'the operator is stationary while the vehicle moves');
@@ -4806,7 +5146,8 @@ function checkAtlas() {
     const footprints=[
       [[3.02,0],[0,3.08],[-3.04,0]],
       [[.56,2.86],[-.54,3.32],[3.38,.28],[-2.8,-.36]],
-      [[2.75,2.33],[2.64,2.8],[4,.31],[-3.6,-.28]]
+      [[2.75,2.33],[2.64,2.8],[4,.31],[-3.6,-.28]],
+      [[0,0],[1.1,-1.1],[-1.1,-1.1],[1.1,1.1],[-1.1,1.1]]
     ];
     for(const site of lunarSites){
       const g=walkGround(site,readWalkGrid(site)),s=walkModel(g,walkMesh(g));
@@ -5009,9 +5350,10 @@ function checkAtlas() {
   {
     assert.equal(typeof readMoonTile,'function','decode native half-meter heights');
     assert(!moonField.grid,'leave global data out of local walks');
-    assert.throws(()=>readMoonTile(lolaTiles[0].subarray(1),1),'truncated global data');
-    const tiles=lolaTiles.map(data=>readMoonTile(data,1));
+    assert.throws(()=>readLolaRegion(lolaTiles[0].subarray(1),1),'truncated global data');
+    const tiles=lolaTiles.map(data=>readLolaRegion(data,1));
     const grid=mergeMoonTiles(tiles);
+    checkFullField(grid);
     assert.equal(grid.length,5760*2880);
     for(const site of lunarSites){
       const region=lunarHeights(site);
@@ -5024,7 +5366,7 @@ function checkAtlas() {
       close(moonElevation(y,180),moonElevation(y,-180),'global longitude seam',1e-6);
       if(abs(y)===90)close(moonElevation(y,0),moonElevation(y,160),'single pole',1e-6);
     }
-    console.log('Global LOLA tiles match all three local fields, both poles and the date line.');
+    console.log('Global LOLA tiles match all four local fields, both poles and the date line.');
   }
   {
     listeners.motion({matches:false});
@@ -5377,12 +5719,1578 @@ function checkAtlas() {
     search.value='';closeSearch();
     console.log('Keyboard pins, map preview cancellation and Moonwalk search passed.');
   }
+  {
+    const files=['catalog/stars/star-data.js','catalog/m31-wide/m31-wide.js','catalog/galaxies/galaxy-data.js'];
+    const seen=[],head=document.head,q=document.querySelectorAll;
+    document.head={append(tag){seen.push(tag.src)}};
+    document.querySelectorAll=name=>name==='script[data-survey]'?files.map(survey=>({dataset:{survey}})):q(name);
+    location.hash='#visit=apollo-11&view=surface&start=ground';applyLink();
+    listeners.DOMContentLoaded();
+    assert.deepEqual(seen,[files[0]],'keep galaxy catalogs out of the lunar surface launch');
+    endWalk();assert.deepEqual(seen,files,'complete the atlas on exit');
+    assert(!surveys.deferred);
+    seen.length=0;
+    location.hash='#visit=moon';applyLink();listeners.DOMContentLoaded();
+    assert.deepEqual(seen,[files[0]]);
+    search.value='M31';listMatches();
+    assert.deepEqual(seen,files,'search can resume the missing catalogs');
+    search.value='';closeSearch();
+    resumeAtlasSurveys();assert.deepEqual(seen,files);
+    document.head=head;document.querySelectorAll=q;
+    location.hash='';applyLink();
+    console.log('Lunar visits defer unrelated catalogs and restore them exactly once.');
+  }
+  {
+    const all=window.STARS;
+    const loaded=moonStars().map(s=>[s.direction,s.tint,s.gain,s.index]);
+    delete window.STARS;
+    assert.equal(window.LUNAR_STARS.length,6922*5);
+    assert.deepEqual(moonStars().map(s=>[s.direction,s.tint,s.gain,s.index]),loaded,
+      'the lightweight lunar sky draws exactly the same stars');
+    window.STARS=all;
+    console.log('Mobile sky and full HYG directions, catalog indices, colors and gains agree.');
+  }
+  {
+    const ref=earthrisePose(306),pre=earthrisePose(204),late=earthrisePose(336);
+    close(ref.point.lon,113.8,'Apollo 8 longitude anchor',1e-7);
+    close(ref.point.lat,-11.2,'Apollo 8 latitude anchor',1e-7);
+    assert(pre.clearance < -pre.earthRadius,'Earth starts completely behind the lunar limb');
+    assert(ref.clearance/RAD>3.1&&ref.clearance/RAD<3.6,'color frame above the horizon');
+    assert(ref.clearance<late.clearance&&ref.point.lon>late.point.lon);
+    close(ref.earthRadius/RAD,.966,'apparent Earth radius from lunar orbit',.01);
+    let last=pre;
+    for(let t=205;t<=336;t++){
+      const pose=earthrisePose(t);
+      assert(pose.clearance>last.clearance,'rise continuously on the retrograde arc');
+      close(moonLeg(last.point,pose.point).length,1534,'one second of ground track',7);
+      last=pose;
+    }
+    const wrap=lunarEphemeris('as8',135);
+    assert(abs(wrap.earthLon)<1,'short interpolation across Greenwich');
+    const blue=blueGhostSite();
+    close(blue.lat,18.5623,'LROC landing latitude',1e-8);
+    const contacts=eclipseContacts(blue);
+    assert(contacts.every((t,i)=>!i||t>contacts[i-1]));
+    const utc=contacts.map(t=>2+t/3600);
+    assert(utc[0]>4.95&&utc[0]<5.1&&utc[1]>6.2&&utc[1]<6.45);
+    assert(utc[2]>7.3&&utc[2]<7.6&&utc[3]>8.42&&utc[3]<8.7&&utc[4]>9.8&&utc[4]<10.05);
+    for(const [t,k] of [[contacts[0]-1,0],[contacts[1]+1,1],[contacts[2],1],[contacts[3]-1,1],[contacts[4]+1,0]])
+      close(eclipsePose(t,blue).coverage,k,'local eclipse contacts',1e-7);
+    close(skyOccultation(0,2,1),.25,'annular area',1e-8);
+    close(skyOccultation(0,1,1),1,'equal disks',1e-8);
+    const elsewhere=eclipseContacts(moonSite(0));
+    assert(abs(elsewhere[3]-contacts[3])>300,'local parallax changes the contact times');
+    console.log('Apollo 8 limb geometry, angular sizes and lunar eclipse contacts passed.');
+  }
+  {
+    assert.throws(()=>decodeRiseHeight(riseBytes.subarray(2),1));
+    const img=decodeRiseHeight(riseBytes,1);
+    assert.equal(img.length,3584*1536);
+    const sector=riseSectorGrid();
+    assert(sector.indices instanceof Uint32Array);
+    assert(sector.indices.every(i=>i>=0&&i<sector.vertices.length/3));
+    const anchor=earthrisePose(306),leg=moonLeg(anchor.point,moonAt(anchor.sample.earth));
+    const limb=moonAdvance(anchor.point,leg.bearing,0,anchor.dip*moonRadius).point;
+    assert(limb.lon>93&&limb.lon<94&&limb.lat>-11&&limb.lat<-10);
+    riseAssets.height=img;
+    riseAssets.albedo=wacBytes;
+    assert.equal(riseReflectance(-8,20),null);
+    assert.equal(riseReflectance(-17,100),null);
+    for(const x of [127,455,456,1079,2042]){
+      const lon=84+(x+.5)/76,lat=-5-308.5/76;
+      close(riseReflectance(lat,lon),wacBytes[x+2128*308]/2550,'WAC registered on pixel centers',1e-10);
+    }
+    assert(wacBytes.every(p=>p>0&&p<255),'the reflectance strip has no clipped samples');
+    let rms=0,count=0;
+    for(let j=7;j<16;j++)for(let i=86;i<=109;i++){
+      const z=riseElevation(-j,i);
+      assert(isFinite(z)&&z<6077&&z>-5887);
+      rms+=(z-moonElevation(-j,i))**2;count++;
+    }
+    assert(sqrt(rms/count)<350,'the regional ground agrees with the global elevation datum');
+    assert.equal(riseElevation(1,45),moonElevation(1,45),'outside the region, retain global relief');
+    console.log('SLDEM2015 strip, dense viewing sector and global map registration passed.');
+  }
+  {
+    listeners.motion({matches:false});
+    const press=k=>{key('keydown',k);key('keyup',k)};
+    location.hash='#visit=earthrise';applyLink();
+    let s=visit.walk;
+    assert(s?.reel?.rise&&s.reel.playing&&s.flight,'start an orbiting observer at the Apollo 8 replay');
+    const before=s.world.point;
+    advanceWalk(s,.08);
+    assert(moonLeg(before,s.world.point).length>100);
+    press(' ');assert(!s.reel.playing);
+    const held=s.reel.t;advanceWalk(s,.2);
+    assert.equal(s.reel.t,held,'pause the ephemeris');
+    seekSky(s,306);
+    for(const [w,h] of [[1440,900],[320,568],[568,320]]){
+      const c=walkCamera(s,w,h),p=c.project(add(c.eye,s.earth));
+      assert(p.depth>0&&p.y>h*.12&&p.y<h*.56&&abs(p.x-w*.5)<w*.05,'framed Earth at color exposure');
+    }
+    save();saveTimer();
+    assert(location.hash.startsWith('#visit=earthrise'));
+    applyLink();s=visit.walk;
+    assert(!s.reel.playing);close(s.reel.t,306,'a shared frame stays paused',.001);
+    const a=s.world.point,dir=s.earth;
+    leaveSkyCamera(s);
+    assert(!s.reel&&s.flight?.mode==='free');
+    close(moonLeg(a,s.world.point).length,0,'take over without warping',.01);
+    close(dot(dir,s.earth),1,'retain observed sky on takeover',1e-8);
+    location.hash='#visit=lunar-eclipse';applyLink();
+    s=visit.walk;
+    assert(s.reel&&!s.flight&&!s.wild&&s.site.id==='blue-ghost');
+    close(moonLeg(s.world.point,blueGhostSite()).length,0,'camera at the recorded site',.02);
+    const t=s.reel.stops[2];
+    seekSky(s,t);assert.equal(s.skyPose.coverage,1);
+    $('#sky-other').onclick();
+    assert(s.reel.remote&&s.reel.t===t);
+    $('#sky-other').onclick();assert(!s.reel.remote);
+    leaveSkyCamera(s);
+    assert(!s.reel&&!s.world.outside&&!s.flight&&walkClear(s,s.x,s.z));
+    close(moonLeg(s.world.point,blueGhostSite()).length,hypot(s.spawn.x,s.spawn.z),'step clear of the lander at the eclipse site',.02);
+    press('g');assert(s.flight,'lift from the historical location');
+    location.hash='#visit=change-4&view=surface&start=ground';applyLink();
+    const prior=visit.walk;
+    press('n');$('#moon-rise').onclick();assert(visit.walk.reel);
+    press('escape');
+    assert.equal(visit.walk,prior,'recover the same landing site session');
+    listeners.motion({matches:true});
+    location.hash='#visit=earthrise';applyLink();
+    assert(!visit.walk.reel.playing&&visit.walk.reel.t===306,'reduced motion gets the color frame');
+    location.hash='';applyLink();
+    console.log('Sky replay, paused deep links, observer switching and local return passed.');
+  }
+  {
+    location.hash='#visit=earthrise&t=237';applyLink();
+    const s=visit.walk,w=480,h=270;
+    const sample=()=>{
+      const c=walkCamera(s,w,h),pixels=moonAirPixels(s,c,w,h);
+      const top=new Int16Array(w);
+      for(let x=0;x<w;x++){
+        let y=0;
+        while(y<h&&!pixels[(x+y*w)*4+3])y++;
+        top[x]=y;
+        while(y<h){assert.equal(pixels[(x+y*w)*4+3],255,'no cracks below the skyline');y++}
+      }
+      const d=c.project(add(c.eye,s.earth)),r=c.focal*Math.tan(s.skyPose.earthRadius)/d.depth;
+      const center=top[w/2];
+      const asymmetry=max(...top.map((v,x)=>abs(v-top[w-1-x])));
+      return {visible:(center-d.y)/r,asymmetry};
+    };
+    const middle=sample();
+    assert(abs(middle.visible)<.45,'the real ridge cuts across Earth during the replay');
+    assert(middle.asymmetry>=2,'software terrain follows the regional crater rims');
+    seekSky(s,204);assert(sample().visible< -1);
+    seekSky(s,306);assert(sample().visible>1);
+    location.hash='';applyLink();
+    console.log('Same mountain occlusion and clear Earth on the software path passed.');
+  }
+  {
+    const stops=eclipseContacts(blueGhostSite());
+    const sunlight=eclipseExposure(eclipsePose(stops[0]-1));
+    const sliver=eclipseExposure(eclipsePose(stops[1]-40));
+    const shadow=eclipseExposure(eclipsePose(stops[2]));
+    const returning=eclipseExposure(eclipsePose(stops[3]+40));
+    assert.deepEqual(sunlight.ground,[1,1,1]);
+    assert(sunlight.photosphere>0&&sliver.photosphere>0&&returning.photosphere>0);
+    assert(sliver.diamond>.85&&returning.diamond>.85);
+    assert.equal(shadow.diamond,0);assert.equal(shadow.photosphere,0);
+    assert(shadow.ground[0]>.22&&shadow.ground[1]<.23&&shadow.ground[0]>shadow.ground[1]*2.3);
+    assert.deepEqual(eclipseExposure().ground,[1,1,1]);
+    assert.equal(eclipseExposure(earthrisePose(306)).diamond,0);
+    const pose=eclipsePose(stops[2]);
+    assert(refractedIntensity(pose,1)>refractedIntensity(pose,-1),'the brighter arc faces the Sun');
+    assert(refractedIntensity(pose,-1)>.05);
+    console.log('Photosphere, atmospheric arc and surface exposure across eclipse contacts passed.');
+  }
+  {
+    const phases=earthEclipseTimes();
+    // UTC minutes from NASA's March 2025 observing guide, rounded.
+    [7020,11340,15960,17940,19860,24420,28800].forEach((t,i)=>
+      close(phases[i],t,'geometric umbra or penumbra near published epoch',300));
+    for(const t of [9000,13000,15600,17000,20500,22900,27300]){
+      const plane=eclipsePlane(lunarEphemeris('eclipse',t));
+      assert.equal(eclipsePick(plane,.91,.72),null);
+      assert.equal(eclipseMarker(plane,moonSite(1)),null,'far side is hidden');
+      for(const p of [blueGhostSite(),moonSite(0),moonFrame(-35,-40),moonFrame(5,-71),moonFrame(84,2)]){
+        const mark=eclipseMarker(plane,p);
+        assert(mark);
+        const back=eclipsePick(plane,mark.u,mark.v);
+        close(moonLeg(back,p).length,0,'pin stays registered on curved lunar surface',.01);
+        const [x,y,z]=eclipseSurface(plane,mark.u,mark.v);
+        const gap=eclipseGap(plane,x,y,z);
+        const eclipse=eclipsePose(t,p,0);
+        const ratio=eclipse.separation/eclipse.earthRadius;
+        close(gap,ratio,'site parallax at each pixel',.0005);
+        const covered=skyOccultation(gap,plane.sunRadius*(1-z*plane.scale),1);
+        close(covered,eclipse.coverage,'a pin and a pixel see the same eclipse',.002);
+      }
+    }
+    const n=earthShadowLookup(.292),mid=3*round(.4*1024);
+    assert(n[mid]>n[mid+1]&&n[mid+1]>n[mid+2],'the geometric umbra looks coppery');
+    assert(n[3*1400+2]>238,'outside the penumbra keep neutral sunlight');
+    console.log('Terrestrial eclipse, contact epochs, visible hemisphere and topocentric shadow positions passed.');
+  }
+  {
+    location.hash='#visit=lunar-eclipse&t=17000&compare=1';applyLink();
+    let s=visit.walk;
+    assert(s.reel.remote);
+    const begin=s.reel.stops[1],place=eclipseDisplay(s,W,H);
+    const q=eclipsePick(eclipsePlane(s.skyPose.sample),-.62,-.19);
+    skyTap(s,place.x-place.r*.62,place.y+place.r*.19);
+    assert(s.reel.remote&&!s.reel.playing&&s.reel.custom);
+    close(moonLeg(q,s.world.point).length,0,'place the observer exactly at the chosen pixel',.001);
+    assert(abs(begin-s.reel.stops[1])>700,'contact times change with the observer');
+    assert.equal(s.reel.t,17000);
+    save();saveTimer();
+    assert(location.hash.includes('observer='));
+    applyLink();s=visit.walk;
+    close(moonLeg(q,s.world.point).length,0,'share the observer with the live eclipse',1);
+    assert(s.reel.remote);
+    skyCompare(s);assert(!s.reel.remote);
+    close(s.skyPose.coverage,eclipsePose(17000,q,moonElevation(q.lat,q.lon)).coverage,'local sky at new position',.00001);
+    $('#sky-origin').onclick();
+    assert(!s.reel.custom);
+    close(moonLeg(blueGhostSite(),s.world.point).length,0,'return to the lander coordinates',.001);
+    location.hash='#visit=lunar-eclipse&t=17000&observer=-45,178';applyLink();
+    assert(!visit.walk.reel.custom,'ignore a hidden observer');
+    location.hash='';applyLink();
+    console.log('Select, share and reset an eclipse observer from the terrestrial disk passed.');
+  }
+  {
+    location.hash='#visit=lunar-eclipse&t=15000';applyLink();
+    const s=visit.walk;
+    for(const [w,h] of [[320,568],[568,320],[667,375],[844,390],[900,500],[1024,768],[1280,720],[1920,1080]]){
+      for(const t of [s.reel.first,s.reel.stops[0],s.reel.stops[2],s.reel.stops[4],s.reel.end]){
+        seekSky(s,t);
+        const c=walkCamera(s,w,h);
+        for(const [v,a] of [[s.earth,s.skyPose.earthRadius],[s.sun,s.skyPose.sunRadius]]){
+          const p=c.project(add(c.eye,v)),r=c.focal*Math.tan(a)/p.depth;
+          assert(p.x-r>2&&p.x+r<w-2,'tracked disk fits the screen width');
+          assert(p.y-r>2&&p.y+r<h-(h<=450&&w>h?99:158),'keep the Sun and Earth clear of the replay controls');
+        }
+      }
+    }
+    s.reel.lock=false;s.tilt=.3;s.yaw=2;
+    const free=walkCamera(s,568,320);
+    close(Math.asin(free.forward[1]),.3,'a manual pan takes priority over framing',1e-6);
+    location.hash='';applyLink();
+    console.log('Eclipse disks clear of the controls in wide, portrait and landscape views passed.');
+  }
+  {
+    assert.equal(skyPhotoDetails({}),null);
+    const a=skyPhotoDetails({reel:{rise:true,t:306}});
+    assert.equal(a.title,'Earthrise');
+    assert(a.place.includes('Apollo 8')&&a.stamp.includes('1968'));
+    assert(a.file.endsWith('.png')&&!/[ /:]/.test(a.file));
+    const b=skyPhotoDetails({reel:{t:17940,remote:true}});
+    const c=skyPhotoDetails({reel:{t:17940,remote:false,point:blueGhostSite()}});
+    assert.equal(b.title,'Lunar eclipse');assert.equal(c.title,'Solar eclipse');
+    assert.equal(b.place,'From Earth');assert.equal(c.place,'Mare Crisium');
+    assert.equal(b.stamp,c.stamp);
+    assert(c.stamp.includes('06:59')&&c.stamp.includes('UTC'));
+    assert.notEqual(b.file,c.file);
+    console.log('Photo captions and local filenames preserve date and point of view.');
+  }
+  {
+    const full=moonField.grid;
+    for(const [name,bytes,size,west,north] of [['orbit',orbitBytes,1152,80,21],['crisium',crisiumBytes,192,56,25]]){
+      const g=readMoonTile(bytes,1,size);
+      for(let j=0;j<size;j++){
+        const source=((90-north)*16+j)*5760+(west+180)*16;
+        assert.deepEqual(g.subarray(j*size,(j+1)*size),full.subarray(source,source+size));
+      }
+      riseAssets[name]=g;
+    }
+    const regions=[[-10.674,96.4],[-12,86.56],[-15,119],[18.5623,61.8103],[21,58.38]];
+    const levels=regions.map(p=>moonElevation(...p));
+    moonField.grid=null;
+    regions.forEach((p,i)=>close(skyElevation(...p),levels[i],'identical angular registration',1e-7));
+    location.hash='#visit=lunar-eclipse&t=17889';applyLink();
+    let s=visit.walk;
+    assert(!s.reel.waiting&&s.mesh&&s.mesh.verts.every(Number.isFinite));
+    assert(!moonField.loading,'a replay on the surface does not request the entire Moon');
+    const surface=s.mesh.verts.slice();
+    location.hash='#visit=earthrise&t=306';applyLink();
+    s=visit.walk;
+    assert(!s.reel.waiting&&s.flight&&isFinite(s.flight.height));
+    assert(!moonField.loading,'no globe download for a fixed orbit');
+    const camera=walkCamera(s,420,240),a=moonAirPixels(s,camera,420,240);
+    moonField.grid=full;
+    assert.deepEqual(a,moonAirPixels(s,camera,420,240),'bit-identical orbit foreground');
+    location.hash='#visit=lunar-eclipse&t=17889';applyLink();
+    assert.deepEqual(visit.walk.mesh.verts,surface,'no local terrain changes between the replay and a warm start');
+    location.hash='';applyLink();
+    console.log('Exact LOLA windows, cold replay launch and identical local terrain passed.');
+  }
+  {
+    location.hash='#visit=earthrise&t=237';applyLink();
+    const s=visit.walk;
+    const at=()=>moonAirPixels(s,walkCamera(s,432,243),432,243);
+    const cold=at();
+    leaveSkyCamera(s);
+    assert.equal(riseDetail(s),1);
+    const land=at();
+    assert(cold.every((p,i)=>p===land[i]),'taking control keeps the exact camera and high-resolution ridge');
+    const center=s.world.point;
+    for(const [d,z] of [[0,53000],[43000,83000],[140000,211000]]){
+      moonPlace(s,moonFrom(center,-d,0));
+      s.flight.height=s.flight.riseTo=z;
+      restoreSkyLight(s,s.world.point);
+      const image=at();
+      assert(image.some(v=>v>0)||s.tilt>-.4);
+      assert(isFinite(s.skyPose.separation));
+    }
+    s.flight.height=4000;assert.equal(riseDetail(s),0,'blend to the global mesh before landing');
+    s.flight.height=110000;
+    moonPlace(s,moonSite(1));
+    assert.equal(riseDetail(s),0,'do not apply an orbital strip on the opposite hemisphere');
+    location.hash='';applyLink();
+    console.log('Earthrise transition into independent flight preserves camera and relief.');
+  }
+  {
+    const files=['catalog/stars/star-data.js','catalog/m31-wide/m31-wide.js','catalog/galaxies/galaxy-data.js'];
+    const seen=[],head=document.head,q=document.querySelectorAll;
+    document.head={append(tag){seen.push(tag.src)}};
+    document.querySelectorAll=name=>name==='script[data-survey]'?files.map(survey=>({dataset:{survey}})):q(name);
+    location.hash='#visit=lunar-eclipse&t=18000';applyLink();
+    listeners.DOMContentLoaded();
+    assert.deepEqual(seen,[files[0]],'direct sky replays request stellar directions but no galaxy surveys');
+    endWalk();assert.deepEqual(seen,files,'resume the full atlas on return to orbit');
+    assert(!surveys.deferred);
+    seen.length=0;
+    location.hash='#visit=earthrise&t=238';applyLink();
+    listeners.DOMContentLoaded();assert.deepEqual(seen,[files[0]]);
+    location.hash='#visit=hyg-118720';listeners.hashchange();
+    assert.deepEqual(seen,files,'a non-replay link always wakes the surveys');
+    assert(!surveys.deferred);
+    document.head=head;document.querySelectorAll=q;
+    location.hash='';applyLink();
+    console.log('Lazy galaxy surveys on replay deep links and one-time atlas resume passed.');
+  }
+  {
+    for(const [event,end,step] of [['as8',540,30],['eclipse',32400,360]]){
+      for(let t=0;t<=end;t+=step){
+        const sample=lunarEphemeris(event,t),cel=eventSky(sample);
+        close(dot(cel.east,cel.north),0,'east and north orthogonal',1e-9);
+        close(dot(cross(cel.east,cel.north),cel.meridian),1,'ICRF rotation is right-handed',1e-8);
+        const earth=icrfToLunar(cel,moonFrame(sample.dec,sample.ra).n);
+        assert(Math.acos(clamp(dot(earth,norm(sample.earth)),-1,1))<.02*RAD,'Earth reference from the pole and astrometric RA');
+        const sun=icrfToLunar(cel,cel.solar);
+        assert(Math.acos(clamp(dot(sun,norm(sample.sun)),-1,1))<.03*RAD,'independent solar direction in the lunar frame');
+        assert.equal(cel.planets.length,7);
+        for(const entry of cel.planets){
+          const dir=icrfToLunar(cel,entry.vector);
+          close(dot(lunarToICRF(cel,dir),entry.vector),1,'celestial coordinates round-trip',1e-8);
+          assert(isFinite(entry.magnitude)&&entry.range>2e7&&entry.diameter>0);
+        }
+      }
+    }
+    const at=eclipsePose(19600),sky=eventSky(at.sample);
+    const Venus=sky.planets.find(p=>p.id==='venus');
+    assert(Venus.magnitude< -4&&Venus.diameter>50);
+    const v=planetDirection(at,sky,Venus);
+    assert(v[1]>0,'Venus is above the Blue Ghost horizon during totality');
+    console.log('JPL pole, Sun, Earth and seven planetary directions in the historical sky passed.');
+  }
+  {
+    location.hash='#visit=lunar-eclipse&t=19600';applyLink();
+    const s=visit.walk;
+    $('#sky-lens').onclick();assert.equal(s.zoom,1);
+    for(const [w,h] of [[1280,720],[568,320],[390,844]]){
+      const c=walkCamera(s,w,h);
+      const planets=skyPlanetPositions(s,c);
+      for(const id of ['venus','mercury','saturn']){
+        const p=planets.find(row=>row.id===id);
+        assert(p&&p.y>=h*.07&&p.y<h*.79&&p.x>15&&p.x<w-15,'Moon-view planets clear of the time strip · '+id);
+      }
+      assert(!planets.some(row=>row.id==='mars'),'exclude the far half of the sky');
+    }
+    const atTotality=skyExposure(s);
+    seekSky(s,s.reel.first);
+    assert(atTotality>.88&&skyExposure(s)<.1,'faint stars emerge with totality');
+    $('#sky-stars').onclick();assert(!s.reel.names);
+    save();saveTimer();applyLink();
+    assert(!visit.walk.reel.names,'remember a clean unlabelled sky');
+    location.hash='';applyLink();
+    console.log('Wide lunar eclipse sky, brightness change and visible planet labels passed.');
+  }
+  {
+    for(const t of [10854,13630,15484,18145,20800,22630,24902,28910]){
+      const p=eclipsePose(t);
+      const path=orbitalEclipse(p);
+      for(const frame of [moonFrame(-35,-40),moonFrame(-12,58),moonFrame(23,29),moonFrame(-40,20),blueGhostSite()]){
+        const local=eclipseExposure(eclipsePose(t,frame,0)).ground;
+        const i=orbitalLightIndex(path,...frame.n);
+        for(let c=0;c<3;c++)close(path.lut[i+c]/255,local[c],'flight shadow follows the same solar coverage as the surface',.024);
+      }
+    }
+    assert.equal(orbitalEclipse(),null);
+    assert.equal(orbitalEclipse(earthrisePose(306)),null);
+    const path=orbitalEclipse(eclipsePose(13943));
+    assert(path.lut[orbitalLightIndex(path,...moonFrame(-20,-31).n)+1]<45);
+    assert(path.lut[orbitalLightIndex(path,...moonFrame(26,56).n)+1]>100);
+    console.log('Orbital shadow gradients agree with the eclipse from the ground.');
+  }
+  {
+    location.hash='#visit=lunar-eclipse&t=15110';applyLink();
+    const s=visit.walk;
+    leaveSkyCamera(s);assert(!s.reel&&s.epoch&&!s.epoch.playing);
+    const start=s.epoch.t,point=s.world.point;
+    $('#epoch-play').onclick();
+    key('keydown','w');
+    for(let i=0;i<19;i++)advanceWalk(s,.06);
+    key('keyup','w');
+    assert(s.epoch.t>start+200&&moonLeg(point,s.world.point).length>.9,'walk and run the historical clock together');
+    assert(s.skyPose.coverage>.995);
+    const hold=s.epoch.t;
+    walkPanel(s,'notes');advanceWalk(s,.1);assert.equal(s.epoch.t,hold);
+    walkPanel(s,'');
+    $('#epoch-slider').value=19600;
+    $('#epoch-slider').oninput();assert(!s.epoch.playing&&s.epoch.t===19600);
+    assert.equal(s.skyPose.coverage,1);
+    moonLift(s);assert(s.flight);
+    key('keydown','k');key('keyup','k');
+    for(let i=0;i<24;i++)advanceWalk(s,.08);
+    assert(s.epoch.t>19600&&s.flight.height>17);
+    const time=s.epoch.t;
+    $('#epoch-watch').onclick();
+    assert(visit.walk?.reel&&visit.walk!==s);
+    close(visit.walk.reel.t,time,'return to the current eclipse moment',.01);
+    key('keydown','escape');key('keyup','escape');
+    assert.equal(visit.walk,s,'recover the same flight after watching the eclipse');
+    assert(!s.epoch.playing);
+    const point2=s.world.point;
+    const actual=s.earth;
+    $('#epoch-day').onclick();
+    assert.equal(s.epoch,null);assert.equal(s.skyPose,null);
+    assert(dot(actual,s.earth)<.99999);
+    const model=s.earth;
+    moonSky(s,point2);close(dot(s.earth,model),1,'ordinary Earth direction restored immediately',1e-8);
+    location.hash='';applyLink();
+    console.log('Eclipse time control remains independent of walking, liftoff and full replay.');
+  }
+  {
+    location.hash='#visit=lunar-eclipse&t=19600';applyLink();
+    const s=visit.walk;
+    const image=()=>walkCamera(s,W,H).project(add(walkCamera(s,W,H).eye,s.earth));
+    const before=image();
+    leaveSkyCamera(s);
+    assert.equal(s.zoom,1,'Explore here returns to a wide view');
+    if(!still)close(image().y,before.y,'smooth pullback starts on the replay frame',.01);
+    for(let i=0;i<20;i++)advanceWalk(s,.06);
+    const after=image();
+    assert(!s.look&&after.y>0&&after.y<H*.42&&s.tilt<.24,'a visible horizon below the eclipse on foot');
+    assert(!$('#walk-sky-note').textContent.includes('omits libration'));
+    location.hash='#visit=lunar-eclipse&t=18750';applyLink();
+    const next=visit.walk;
+    leaveSkyCamera(next);key('keydown','w');
+    assert(!next.look&&next.zoom===1&&next.tilt<.24,'manual walking can interrupt the pullback');
+    key('keyup','w');
+    console.log('Eclipse to first-person surface camera handoff passed.');
+  }
+  {
+    location.hash='#visit=blue-ghost&view=surface&start=ground';applyLink();
+    const s=visit.walk;
+    assert.equal(s.site,siteById('blue-ghost'));
+    assert(!s.wild&&s.ground.field.step===4&&!walkHasRover(s));
+    const g=s.ground.field;
+    close(walkHeight(g,0,0),-3650,'survey elevation near the lander',.75);
+    const press=k=>{key('keydown',k);key('keyup',k)};
+    const vessel=walkHardware(s);
+    const vertices=[];
+    for(let i=0;i<vessel.length;i+=12)vertices.push(vessel.subarray(i,i+3));
+    assert(max(...vertices.map(p=>hypot(p[0],p[2])))<=1.76);
+    const tip=max(...vertices.map(p=>p[1]));
+    assert(tip>1.91&&tip<2.1);
+    const start=[s.x,s.z];
+    press('v');
+    assert(!walkRemote(s)&&s.epoch?.name==='eclipse'&&s.epoch.open);
+    for(let i=0;i<14;i++)advanceWalk(s,.09);
+    assert.deepEqual([s.x,s.z],start,'watch in place');
+    for(const [w,h] of [[1280,720],[390,844],[844,390],[1024,768],[320,568]]){
+      const c=walkCamera(s,w,h),ring=c.project(add(c.eye,s.earth));
+      const border=min(w,h)*.06;
+      assert(ring.y>border&&ring.y<h*.45,'eclipse above the lander');
+      for(const v of vertices){
+        const q=c.project(v);
+        assert(q.depth>0&&q.x>.025*w&&q.x<w*.975&&q.y<h*.86,'frame the entire lander with the eclipse at '+w+' × '+h);
+      }
+    }
+    press('v');assert(visit.walk.reel?.custom,'the sky replay uses this spot');
+    press('escape');assert.equal(visit.walk,s);
+    returnToDaylight(s);
+    assert(!s.epoch&&!s.skyPose);
+    press('n');$('#moon-site-0').onclick();$('#moon-go-to').onclick();
+    for(let i=0;i<560&&s.flight;i++)advanceWalk(s,.085);
+    assert.equal(s.site.id,'apollo-11');
+    press('n');$('#moon-site-3').onclick();$('#moon-go-to').onclick();
+    for(let i=0;i<560&&s.flight;i++)advanceWalk(s,.085);
+    assert.equal(s.site.id,'blue-ghost');
+    assert(!s.flight&&walkClear(s,s.x,s.z));
+    console.log('Blue Ghost hardware, in-place eclipse and seamless route to Apollo 11 passed.');
+  }
+  {
+    for(const site of ['','&observer=1,42','&observer=-33,-48']){
+      location.hash='#visit=lunar-eclipse&t=19600'+site;applyLink();
+      const s=visit.walk;
+      for(const z of [31.5,38]){
+        walkMagnify(s,z);
+        for(const t of [s.reel.stops[1]-40,s.reel.stops[3]+40]){
+          seekSky(s,t);
+          for(const [w,h] of [[320,568],[568,320],[844,390],[900,500],[1280,720]]){
+            const c=walkCamera(s,w,h),d=c.project(add(c.eye,s.earth)),sun=c.project(add(c.eye,s.sun));
+            const r=c.focal*Math.tan(s.skyPose.earthRadius)/d.depth;
+            const a=Math.atan2(sun.y-d.y,sun.x-d.x);
+            const x=d.x+r*cos(a),y=d.y+r*sin(a);
+            assert(x>w*.07&&x<w*.93&&y>h*.105&&y<h-(h<=450&&w>h?103:165),'keep the diamond clear of controls at '+z+'x on '+w+'×'+h);
+          }
+        }
+      }
+    }
+    console.log('A close-up tracks the glowing limb on both sides of totality.');
+  }
+  {
+    assert.equal(indexMoonNames().length,9089);
+    const first=q=>findMoonPlaces(q,5)[0];
+    assert.equal(first('von karman').name,'Von Kármán');
+    assert.equal(first('Von Kármán').id,6440);
+    assert.equal(first('tycho').id,6163);
+    assert.equal(first('Tycho A').id,13551);
+    assert.equal(first('Sea of Tranquility').id,3691);
+    assert.equal(first('Schrodinger').id,5381);
+    assert.equal(first('USGS 5450').name,'Shackleton');
+    assert.equal(first('Copernicus crater').id,1296);
+    assert.equal(first('Statio Shiv Shakti').km,null);
+    assert.equal(findMoonPlaces('sdluxy',8).length,0);
+    assert.equal(findMoonPlaces('a',5).length,5);
+    assert(!findMoonPlaces('#',5).length);
+    assert(indexMoonNames().every(d=>d.kind&&d.id>0));
+    const tycho=moonNamedPoint(first('Tycho'));
+    assert.equal(moonPinTitle(tycho),'Tycho');
+    assert.equal(moonPinTitle(0),'Apollo 11');
+    assert.equal(moonPinTitle(moonFrame(0,1)),'Map pin');
+    const mock={world:{nav:true,selected:tycho}},other={world:{}};
+    moonReadCourse(other,moonCourseLink(mock).split('=')[1]);
+    assert.equal(other.world.selected.feature.id,6163);
+    moonReadCourse(other,'-23,5,6163');
+    assert(!other.world.selected.feature,'a feature ID cannot label an unrelated position');
+    console.log('IAU name matching, aliases, feature IDs and flight bookmarks passed.');
+  }
+  {
+    const a=moonNamedPoint(moonPlaceById(6163));
+    for(const p of [a,moonFrame(-89.67,129.78),moonFrame(90,180),moonFrame(-90,-179),moonFrame(.5,-179.98)]){
+      for(const z of [2,8,64]){
+        let m=moonChartView(p,z);
+        for(const [u,v] of [[0,0],[.07,.33],[.5,.5],[.9,.95],[.33,.46]]){
+          const b=moonChartPoint(m,u,v),[x,y]=moonChartProject(m,b);
+          close(x,u,'east-west coordinate',1e-9);
+          close(y,v,'north-south coordinate',1e-9);
+          close(moonLeg(p,b).length,m.width*hypot(u-.5,(v-.5)*.5),'radial distance',1e-6);
+          const changed=moonZoomChart(m,a,z*2,u,v);
+          close(moonLeg(b,moonChartPoint(changed,u,v)).length,0,'wheel zoom fixes the ground under the cursor',1e-5);
+        }
+        const moved=moonShiftChart(m,.04,-.062);
+        close(moonLeg(m.point,moonChartPoint(moved,.46,.624)).length,0,'sphere drag transports chart orientation',1e-5);
+      }
+    }
+    const map=moonChartView(a,24),cv={createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h),width:w,height:h})};
+    // Pixel shading can skip repeated inverse projections. Sampled
+    // coordinates stay within a small fraction of a terrain grid cell.
+    for(const p of [a,moonFrame(-89.99,174.3),moonFrame(90,179.99),moonFrame(-53,-179.95),moonFrame(0,0)]){
+      for(const z of [2,4,8,16,32,64]){
+        for(const width of [320,960]){
+          const view=moonChartView(p,z,.438);
+          const step=view.width/(width*moonRadius);
+          const lon=new Float64Array(width),lat=new Float64Array(width);
+          for(const j of [0,1,14,width/4-1,width/4,width/2-1]){
+            moonChartRow(view.basis,step,(j+.5-width/4)*step,lon,lat);
+            for(let i=0;i<width;i+=7){
+              const q=moonChartPoint(view,(i+.5)/width,(j+.5)*2/width);
+              const m=moonLeg(q,moonFrame(lat[i],lon[i])).length;
+              assert(m<.05,'chart coordinates within 5 cm at '+p.lat+' degrees, zoom '+z+' · '+m);
+            }
+          }
+        }
+      }
+    }
+    const bmp=moonDetailImage(cv,map,64,32);
+    assert.equal(bmp.data.length,64*32*4);
+    assert(new Set(bmp.data).size>42&&bmp.data.every((v,i)=>i%4!==3||v===255));
+    const section=moonSection(a);
+    assert(section.span>85000&&section.span<180000);
+    close(section.samples[section.samples.length>>1],moonElevation(a.lat,a.lon),'profile centered on chosen position',.001);
+    assert(Math.max(...section.samples)-Math.min(...section.samples)>3000);
+    assert(!moonZoomChart(map,a,1),'global reset to the original wide view');
+    console.log('Local azimuthal chart, pole and seam gestures and LOLA elevation profile passed.');
+  }
+  {
+    location.hash='';applyLink();
+    search.value='Copernicus';listMatches();
+    assert.equal(results[0].id,'hyg-43464','keep the existing named star first');
+    assert.equal(results[1].id,'lunar-1296','also show the crater');
+    search.value='Copernicus crater';listMatches();
+    assert.equal(results[0].id,'lunar-1296');
+    selectObject(results[0],true);
+    let s=visit.walk;
+    assert(s&&!s.drop&&s.info==='moon'&&s.mapChoice.feature.id===1296);
+    assert(s.chart.zoom>=16&&!s.world.nav);
+    assert.equal($('#moon-plan b').textContent,'Copernicus');
+    assert.equal($('#moon-reference').href,'https://planetarynames.wr.usgs.gov/Feature/1296');
+    const old=s.world.selected;
+    const field=$('#moon-lookup');
+    field.value='shackleton';field.oninput();
+    assert.equal(s.world.selected,old);
+    field.onkeydown({key:'Enter',stopPropagation(){},preventDefault(){}});
+    assert.equal(s.mapChoice.feature.id,5450);
+    assert.equal(moonLeg(s.chart.point,s.mapChoice).length,0);
+    assert(walkHash().includes('&atlas=5450'));
+    $('#moon-global').onclick();assert(!s.chart);
+    $('#moon-plus').onclick();assert.equal(s.chart.zoom,2);
+    $('#moon-minus').onclick();assert(!s.chart);
+    walkPanel(s,'');assert.equal(s.world.selected,old);
+    assert(!walkHash().includes('&atlas='));
+    location.hash='#visit=lunar-atlas&place=6163';applyLink();
+    s=visit.walk;
+    assert(s&&!s.drop&&s.info==='moon'&&s.mapChoice.feature.id===6163);
+    $('#moon-go-to').onclick();
+    assert.equal(s.flight.mode,'route');
+    assert.equal(s.world.selected.feature.name,'Tycho');
+    moonFlightReadout(s);
+    assert($('#moon-stage').textContent.includes('Tycho'));
+    moonFly(s,30);
+    assert(!s.flight&&s.world.outside);
+    close(moonLeg(s.world.point,s.world.selected).length,0,'landing at named crater',.001);
+    assert.equal($('#walk-site b').textContent,'Tycho');
+    location.hash='#visit=lunar-atlas&place=bad';applyLink();
+    assert(visit.walk?.info==='moon'&&!visit.walk.mapChoice.feature,'unknown name falls back to a map');
+    location.hash='';applyLink();
+    console.log('Lunar atlas discovery, keyboard search, map links and Tycho landing passed.');
+  }
+  {
+    for(const id of [6163,1296,5450,6440,3685,16328]){
+      location.hash='#visit=lunar-atlas&place='+id;applyLink();
+      const s=visit.walk,goal=s.mapChoice;
+      $('#moon-survey').onclick();
+      const f=s.flight;
+      assert.equal(f.mode,'route');
+      assert(f.sweep&&!s.info&&f.sweep.height>4500);
+      moonFly(s,f.seconds-.001);
+      const a=s.world.point,up=f.height,y=s.yaw,t=s.tilt;
+      moonFly(s,.005);
+      assert.equal(f.mode,'survey');
+      close(moonLeg(a,s.world.point).length,0,'no jump into the circling camera',.005);
+      close(f.height,up,'no jump in altitude',.005);
+      close(shortAngle(y-s.yaw),0,'no jump in heading',.0005);
+      close(s.tilt,t,'no jump in pitch',.0005);
+      const b=s.world.point;
+      moonPause(s);moonFly(s,10);
+      assert.equal(s.world.point,b);
+      moonPause(s);
+      for(let i=1;i<=36;i++){
+        moonFly(s,f.seconds/36);
+        const leg=moonLeg(s.world.point,goal);
+        close(leg.length,f.sweep.range,'hold range over the sphere',.0001);
+        close(shortAngle(leg.bearing-s.yaw),0,'point camera at terrain',1e-8);
+        assert(f.height>0&&s.tilt<0&&s.tilt>-1.5);
+      }
+      close(moonLeg(b,s.world.point).length,0,'one turn',.01);
+      moonFly(s,3);
+      assert(walkHash().includes('&place='+id+'&sweep='));
+      moonLift(s);
+      assert(f.mode==='route'&&!f.sweep);
+      moonFly(s,30);
+      assert(!s.flight);
+      close(moonLeg(s.world.point,goal).length,0,'land at selected feature',.01);
+      assert(walkHash().includes('&place='+id));
+    }
+    location.hash='#visit=lunar-atlas&place=1296&survey=1';applyLink();
+    let s=visit.walk;
+    assert(!s.info&&s.flight.mode==='survey'&&s.world.selected.feature.id===1296);
+    s.flight.paused=false;moonFly(s,23);
+    const p=s.world.point;
+    location.hash='#visit=apollo-11'+walkHash();applyLink();s=visit.walk;
+    assert(s.flight.mode==='survey'&&s.flight.paused);
+    close(moonLeg(s.world.point,p).length,0,'reopen exact sweep',.03);
+    key('keydown','w');key('keyup','w');
+    assert(s.flight.mode==='free'&&s.world.nav&&!s.flight.sweep);
+    location.hash='';applyLink();
+    console.log('Circular terrain surveys, smooth entry, polar navigation, bookmarks and landing passed.');
+  }
+  {
+    const samples=readLunarEarth(farEarth,1);
+    assert.equal(samples.day.data.length,180*90*4);
+    assert.deepEqual(samples.night.data,Uint8Array.from(farEarth.slice(3*180*90,4*180*90)));
+    assert.throws(()=>readLunarEarth(farEarth.subarray(1),1));
+    const layers=loadEarthMaps;
+    const mainImage=earthMaps.day.image;
+    const before=$('#lunar-earth').dataset;
+    let full=0;
+    loadEarthMaps=()=>full++;
+    earthMaps.day.image=null;
+    const disk=$('#lunar-earth');
+    disk.dataset={map:'earth-from-moon.png'};
+    walkEarth({zoom:1},12);
+    assert.equal(full,0,'a tiny Earth never needs full planet maps');
+    assert.equal(disk.src,disk.dataset.map);
+    walkEarth({zoom:1},12);
+    assert.equal(full,0);
+    walkEarth({zoom:6},100);
+    assert(full,'magnification requests the original Earth layers');
+    disk.dataset=before;earthMaps.day.image=mainImage;loadEarthMaps=layers;
+    console.log('Small lunar Earth defers full planet maps until magnified.');
+  }
+  {
+    const keep={...riseAssets};
+    const small=decodeRisePreview(fastRise,1);
+    assert.throws(()=>decodeRisePreview(fastRise.slice(1),1));
+    for(const [key,w,h] of [['orbit',288,288],['height',896,384],['albedo',532,228]]){
+      assert.equal(small[key].length,w*h);
+      for(let j=0;j<h;j+=5)for(let i=0;i<w;i+=3){
+        let t=0;
+        for(let y=0;y<4;y++)for(let x=0;x<4;x++)t+=keep[key][(4*j+y)*4*w+4*i+x];
+        assert.equal(small[key][j*w+i],key==='albedo'?round(t/16):round(t/32)*2||0);
+      }
+    }
+    const whole=moonField.grid;
+    Object.assign(riseAssets,{height:null,orbit:null,albedo:null,preview:small});
+    moonField.grid=null;
+    location.hash='#visit=earthrise&t=237';applyLink();
+    const s=visit.walk;
+    assert(!s.reel.waiting&&s.skyPose&&s.flight);
+    for(const t of [204,228,237,272,306,336]){
+      seekSky(s,t);
+      const p=s.world.point,z=skyElevation(p.lat,p.lon);
+      close(s.flight.height+z+1.66,riseAltitude,'stable orbital radius before full detail',1e-6);
+      const c=walkCamera(s,390,844),rgba=riseStripPixels(s,c,140,303);
+      assert(rgba.some(v=>v>130));
+      assert(Number.isFinite(riseElevation(-12,99)));
+      assert(riseReflectance(-12,98)>0);
+    }
+    Object.assign(riseAssets,keep);moonField.grid=whole;
+    delete riseAssets.preview;
+    location.hash='';applyLink();
+    console.log('Earthrise compact fields, replay camera radius and software terrain passed.');
+  }
+  {
+    const original=document.createElement;
+    const w=3584,h=301,canvas={},input={naturalWidth:w,naturalHeight:h};
+    let calls=0,first=0;
+    document.createElement=tag=>{
+      assert.equal(tag,'canvas');
+      canvas.getContext=()=>({
+        drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh){
+          assert.equal(img,input);
+          assert.deepEqual([sx,sy,sw,dx,dy,dw,dh],[0,first,w,0,0,w,sh]);
+          assert(canvas.width*canvas.height*4<=524288);
+          calls++;
+        },
+        getImageData(x,y,width,n){
+          assert.equal(width,w);
+          const data=new Uint8ClampedArray(w*n*4);
+          for(let i=0;i<w*n;i++)data[i*4]=(first*w+i)%241;
+          first+=n;
+          return {data};
+        }
+      });
+      return canvas;
+    };
+    const bytes=moonImageChannel(input);
+    assert.equal(bytes.length,w*h);
+    assert(calls>1&&first===h&&canvas.width*canvas.height===1);
+    for(let k=0;k<bytes.length;k+=103)assert.equal(bytes[k],k%241);
+    document.createElement=original;
+    console.log('Regional field decoding uses bounded canvas strips and keeps every sample.');
+  }
+  {
+    for(const site of lunarSites){
+      const field=readWalkGrid(site),loaded=lunarHeights(site);
+      assert(field&&loaded);
+      site.relief=null;
+      const ground=walkGround(site,field,true);
+      const s=walkModel(ground,walkMesh(ground));
+      const atmosphere=walkGeometry(s),parts=atmosphere.parts,local=walkRockField(s);
+      const original=s.mesh,first=original.verts.slice(0,800);
+      site.relief=loaded;
+      walkExtendHorizon(s);
+      assert(s.hasHorizon&&s.mesh!==original);
+      assert.equal(original.faces,s.mesh.faces);
+      assert.equal(original.verts,s.mesh.verts);
+      assert(s.mesh.outer>0&&s.mesh.outer<s.mesh.verts.length);
+      assert.deepEqual(s.mesh.verts.subarray(0,800),first);
+      const exact=walkMesh(walkGround(site,field));
+      assert.deepEqual(s.mesh.verts,exact.verts,'partial horizon equals a complete terrain rebuild');
+      assert.deepEqual(s.mesh.faces,exact.faces);
+      const updated=walkGeometry(s);
+      assert.equal(updated.parts,parts,'keep the existing lander');
+      assert.deepEqual(updated.rocks,walkRocks({...s,mesh:exact}),'far outcrops follow the new heights');
+      assert.equal(walkRockField(s),local,'central stone field remains resident');
+      assert.deepEqual(local,walkRockField({...s,stones:null,mesh:exact}));
+    }
+    console.log('Late LOLA horizons retain near-field geometry and match full rebuilds.');
+  }
+  {
+    location.hash='#visit=yutu-2&camera=follow';applyLink();
+    const s=visit.walk,r=s.rover;
+    const start=[r.x,r.z,r.range];
+    for(let i=0;i<25;i++)driveRover(s,.04,1,0,false);
+    vector([r.x,r.z,r.range],start,'rotation in place');
+    assert(r.track.length>20,'turns leave arcs even when the center stands still');
+    const rings=r.track.map(t=>hypot(t.x-r.x,t.z-r.z));
+    assert(rings.some(d=>abs(d-.62)<.001)&&rings.some(d=>abs(d-hypot(.62,.604))<.001));
+    assert(r.spin[1]<0&&r.spin[4]>0,'opposite sides roll in opposite directions');
+    close(r.spin[1],-.62*1.28/.182,'left center angular travel',1e-6);
+    close(r.spin[4],-r.spin[1],'right center angular travel');
+    assert.equal(r.steer[1],0);assert.equal(r.steer[4],0);
+    close(r.steer[0],-r.steer[2],'front and rear oppose one another');
+    assert(r.steer[0]*r.steer[3]<0,'inner and outer corners pivot in opposite directions');
+    const pts=walkTracks(s),spec=yutuTransforms(s);
+    assert.equal(spec.spin.length,12*9);
+    assert.equal(spec.spin.byteLength+spec.body.byteLength+spec.offsets.byteLength,624);
+    for(let i=0;i<12;i++){
+      const col=j=>spec.spin.subarray(9*i+3*j,9*i+3*j+3);
+      for(let j=0;j<3;j++)close(hypot(...col(j)),1,'unit wheel basis',.00001);
+      const normal=cross(col(0),col(1));
+      for(let k=0;k<3;k++)close(normal[k],col(2)[k],'orthogonal joints',.00001);
+    }
+    const stillPose=spec.spin.slice(),printCount=r.track.length;
+    for(let i=0;i<10;i++)driveRover(s,.04,0,0,false);
+    assert.deepEqual(yutuTransforms(s).spin,stillPose);
+    assert.equal(walkTracks(s),pts,'reuse tracks while parked');
+    assert.equal(r.track.length,printCount);
+    for(let i=0;i<10;i++)driveRover(s,.04,0,1,false);
+    assert(r.steer.every(a=>abs(a)<1e-6));
+    const a=r.spin.slice(),distance=r.range;
+    for(let i=0;i<8;i++)driveRover(s,.04,0,1,false);
+    for(let j=0;j<6;j++)close((r.spin[j]-a[j])*.182,r.range-distance,'no tread slip on a straight',1e-5);
+    for(let i=0;i<10;i++)driveRover(s,.04,0,-1,false);
+    const b=r.spin.slice();
+    driveRover(s,.04,0,-1,false);
+    assert(r.spin.every((angle,i)=>angle<b[i]),'backing up reverses every wheel');
+    const before=r.spin.slice();
+    for(let i=0;i<20;i++)driveRover(s,.04,.42,-1,false);
+    assert(before[1]-r.spin[1]>before[4]-r.spin[4],'the outer wheel covers the longer arc');
+    for(let i=0;i<780;i++)driveRover(s,.04,.65,1,true);
+    assert(r.track.length<=1800&&r.track.every(p=>isFinite(p.x+p.z+p.heading)));
+    assert(walkTracks(s).every(Number.isFinite));
+    location.hash='';applyLink();
+    console.log('Independent Yutu 2 steering, reverse, pivots, tread arcs and parking passed.');
+  }
+  {
+    location.hash='#visit=yutu-2&camera=follow';applyLink();
+    const s=visit.walk,r=s.rover,staticMarks=walkTracks(s);
+    assert(!yutuTreads(s),'no wheel buffer before driving');
+    let sent=0,writes=0,cache,cursor=0;
+    for(let j=0;j<680;j++){
+      driveRover(s,.025,.7,1,false);
+      const batch=yutuTreads(s);
+      if(!batch)continue;
+      const {data,count}=batch;
+      if(!cache||cache.length!==batch.buffer.length){
+        cache=new Float32Array(batch.buffer.length);cursor=0;
+      }
+      yutuRanges(cursor,count,(a,b)=>{
+        const next=data.subarray(a*144,b*144);
+        sent+=next.byteLength;cache.set(next,a*144);writes++;
+      });
+      cursor=count;
+      assert.equal(walkTracks(s),staticMarks,'boots and approach marks stay resident during a drive');
+      assert.equal(data.length,144*r.track.length);
+      if(!(j%97))assert.deepEqual(cache.subarray(0,data.length),data);
+    }
+    assert(cursor>1800&&writes>200&&sent<6e6,'send new tread impressions, including across the ring seam');
+    const tape=yutuTreads(s);
+    assert.deepEqual(cache.subarray(0,tape.data.length),tape.data);
+    const full=yutuTreads({...s,rover:{...r,treads:null}}).data;
+    assert.deepEqual(full,tape.data,'incremental marks match a full rebuild');
+    assert.equal(full.length,1800*144);
+    assert.equal(yutuTreads(s).data,tape.data);
+    walkPrint(s);
+    assert.notEqual(walkTracks(s),staticMarks);
+    assert.equal(yutuTreads(s).data,tape.data);
+    location.hash='';applyLink();
+    console.log('Incremental tire imprints, independent boot prints and buffer wrap passed.');
+  }
+  {
+    const types=[['tycho',6163,-2977],['copernicus',1296,-3516],['south-pole',5450,1282]];
+    for(const [id,index,mid] of types){
+      const center=moonNamedPoint(moonPlaceById(index)),a=moonInsetAt(center);
+      assert.equal(a.id,id);
+      const f=reliefFiles[id],raw=readMoonRegion(f.data,a.w,a.h,1);
+      f.check(raw);
+      assert.equal(raw[a.w*a.h/2+a.w/2],mid);
+      const photo=decodeInsetReflectance(a,f.data);
+      if(a.pole)assert(!photo);
+      else{
+        assert.equal(photo.length,a.band*171);
+        assert.equal(photo.reduce((x,y)=>x+y),id==='tycho'?4123591:2265065,'preserve WAC samples at the crop offset');
+        assert.equal(photo[a.band*85+floor(a.band/2)],id==='tycho'?118:100);
+        assert.throws(()=>decodeInsetReflectance(a,f.data.subarray(0,-1800)),'reject missing reflectance bytes');
+      }
+      const layer={def:a,grid:decodeMoonInset(a,f.data),enabled:true};
+      assert.throws(()=>decodeMoonInset(a,f.data.slice(0,418)),'reject incomplete high resolution terrain');
+      let count=0,error=0;
+      const point=(x,y)=>{
+        if(!a.pole)return [a.north-(y+.5)/256,a.west+(x+.5)/256];
+        const u=(x+.5-a.w/2)*80,v=(a.h/2-y-.5)*80;
+        return [2*Math.atan(hypot(u,v)/(2*moonRadius))/RAD-90,Math.atan2(u,v)/RAD];
+      };
+      for(let j=80;j<a.h-80;j+=47)for(let i=80;i<a.w-80;i+=47){
+        const [lat,lon]=point(i,j),m=raw[i+j*a.w];
+        close(moonInsetHeight(layer,lat,lon,0),m,'registration at the sample center',.0001);
+        error+=abs(moonWorldElevation(lat,lon)-m);count++;
+      }
+      assert(error/count<115,'regional relief lines up with the lower resolution map');
+      for(const x of [-.5,a.w-.5]){
+        const [lat,lon]=point(x,311);
+        close(moonInsetHeight(layer,lat,lon,726),726,'a smooth boundary onto the underlying relief',.00001);
+      }
+      if(a.pole){
+        const h=moonInsetHeight(layer,-90,0,0);
+        for(const lon of [-180,-146,-39,106,179,180])close(moonInsetHeight(layer,-90,lon,0),h,'one physical south pole',.000001);
+        close(moonInsetHeight(layer,-89.51,-180,0),moonInsetHeight(layer,-89.51,180,0),'both sides of the date line',.000001);
+      }
+    }
+    assert(!moonInsetAt(moonSite(0))&&!moonInsetAt(moonFrame(89.8,0)));
+    console.log('Tycho, Copernicus and south pole data integrity, georeferencing and edge blending passed.');
+  }
+  {
+    const create=document.createElement,extract=moonImageChannel;
+    const issued=[];
+    document.createElement=tag=>{
+      const img=create(tag);
+      if(tag==='img')issued.push(img);
+      return img;
+    };
+    for(const d of moonInsets)$('#inset-'+d.id).dataset={map:d.id,bytes:990176};
+    moonImageChannel=img=>reliefFiles[img.src].data;
+    const arrive=img=>{
+      const f=reliefFiles[img.src];img.naturalWidth=f.w;img.naturalHeight=f.h;img.onload();
+    };
+    location.hash='#visit=lunar-atlas&place=6163&sweep=-2.34,1';applyLink();
+    const s=visit.walk,q=s.flight.sweep.center;
+    const base=moonElevation(q.lat,q.lon),before=s.flight.height;
+    assert.equal(issued.length,0,'circling on the standard map never requests the HD file');
+    const control=$('#moon-hd');
+    control.onclick();
+    assert.equal(issued.at(-1).src,'tycho');assert(s.inset.pending);
+    const oldAngle=s.flight.sweep.angle;
+    issued.at(-1).onerror();
+    assert(s.inset.failed&&!s.inset.grid&&!s.inset.pending);
+    assert.equal(moonElevation(q.lat,q.lon),base,'a failed download leaves the flight intact');
+    control.onclick();arrive(issued.at(-1));
+    assert.equal(issued.length,2);
+    assert(s.inset.grid&&moonActiveInset(s));
+    const high=moonElevation(q.lat,q.lon);
+    assert(abs(high-base)>1);
+    assert.notEqual(s.flight.height,before);
+    assert.equal(s.flight.sweep.angle,oldAngle);
+    assert(s.flight.paused);
+    assert(walkHash().includes('hd=tycho'));
+    control.onclick();
+    assert.equal(moonElevation(q.lat,q.lon),base);
+    close(s.flight.height,before,'comparison at the original camera');
+    control.onclick();
+    assert.equal(issued.length,2,'reuse the selected area');
+    assert.equal(moonElevation(q.lat,q.lon),high);
+    assert(moonSection(q).samples.length>=361,'sample the high resolution section at chart resolution');
+    const link='#visit=change-4'+walkHash();
+    location.hash=link;applyLink();
+    assert.equal(issued.at(-1).src,'tycho');
+    const late=issued.at(-1);
+    location.hash='#visit=lunar-atlas&place=5450&survey=1&hd=1';applyLink();
+    assert.equal(issued.at(-1).src,'south-pole');
+    const polar=visit.walk;
+    arrive(late);
+    assert(!moonActiveInset(polar),'a stale region cannot replace a new visit');
+    arrive(issued.at(-1));assert.equal(moonActiveInset(polar).def.id,'south-pole');
+    location.hash='#visit=lunar-atlas&place=1296';applyLink();
+    const map=visit.walk;
+    assert.equal(map.info,'moon');
+    $('#moon-map-hd').onclick();assert.equal(issued.at(-1).src,'copernicus');
+    arrive(issued.at(-1));assert.equal(map.inset.def.id,'copernicus');
+    assert.equal($('#moon-map-hd')['aria-pressed'],'true');
+    assert.match($('#moon-data').textContent,/SLDEM2015.*Simulated/);
+    const ctx={createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}}};
+    const region=map.chart;
+    const fine=moonDetailImage(ctx,region,416,208);
+    assert.equal(fine,moonDetailImage(ctx,region,416,208));
+    $('#moon-map-hd').onclick();
+    assert.match($('#moon-data').textContent,/LOLA/);
+    const soft=moonDetailImage(ctx,region,416,208);
+    assert.notEqual(soft,fine);
+    const contrast=data=>{
+      let sum=0;
+      for(let j=78;j<130;j++)for(let i=155;i<261;i++){
+        const k=4*(j*416+i);sum+=abs(data[k]-data[k+4]);
+      }
+      return sum;
+    };
+    assert(contrast(fine.data)>contrast(soft.data)*1.15,'show native local slopes in the map');
+    $('#moon-map-hd').onclick();
+    assert.deepEqual(moonDetailImage(ctx,region,416,208).data,fine.data);
+    assert.equal($('#moon-map-hd')['aria-pressed'],'true');
+    const amount=issued.length;
+    location.hash='#visit=apollo-11&view=surface&hd=1';applyLink();
+    assert.equal(issued.length,amount);assert(!visit.walk.inset);
+    location.hash='';applyLink();
+    document.createElement=create;moonImageChannel=extract;
+    console.log('Optional HD flyovers, comparison, retries, atlas controls and visit isolation passed.');
+  }
+  {
+    // A 1 km ridge on a 160 m grid at the pole shadows the ground on
+    // only one side. The line of sight has a grade of 1/2.
+    const n=64,layer={def:{pole:true,w:n,h:n},grid:new Int16Array(n*n)};
+    for(let j=0;j<n;j++)layer.grid.fill(2000,j*n+32,j*n+34);
+    const first=moonInsetShade(layer,norm([1,-.5,0]));
+    const get=(x,y)=>first.mask[y*first.w+x];
+    assert(first.w===32&&first.h===32&&first.mask.length===1024);
+    assert(get(17,8)>240&&get(15,8)<12&&get(5,8)<12&&get(2,8)>240);
+    const rev=first.revision;
+    assert.equal(moonInsetShade(layer,norm([1,-.5,1e-6])).revision,rev,'a fixed sun reuses the shadow field');
+    const second=moonInsetShade(layer,norm([-1,-.5,0]));
+    assert.equal(second.mask,first.mask,'reuse the work buffer at another Sun angle');
+    assert(second.revision>rev);
+    assert(get(15,25)>240&&get(17,25)<12&&get(30,25)>240);
+    const noon=moonInsetShade(layer,[0,-1,0]);
+    assert(noon.mask.every(a=>a===255),'overhead Sun');
+    const night=moonInsetShade(layer,[0,1,0]);
+    assert(night.mask.every(a=>a===0),'Sun below the local horizon');
+    const diag=moonInsetShade(layer,norm([1,-.44,.75]));
+    assert(diag.mask.every(Number.isFinite)&&diag.mask.some(a=>a>80));
+    console.log('Relief horizon direction, curvature, shadow length and caching passed.');
+  }
+  {
+    for(const id of ['tycho','south-pole']){
+      const def=moonInsets.find(a=>a.id===id),bytes=reliefFiles[id].data;
+      const layer={def,grid:decodeMoonInset(def,bytes),band:decodeInsetReflectance(def,bytes),enabled:true};
+      const pos=def.pole?moonFrame(-89.67,129.78):moonFrame(-43.2958,-11.2153);
+      const dir=norm([.5,-.065,.95]),shade=moonInsetShade(layer,dir);
+      const p=[0,0];
+      function read(t){
+        const out=moonInsetPixel(layer,shade,dir,t.lat,t.lon,...t.n,p);
+        assert(out===1&&Number.isFinite(p[0])&&Number.isFinite(p[1]),'finite contact sample');
+        return p[0];
+      }
+      const v=read(pos);
+      assert(v>=0&&v<300);
+      if(def.pole)close(read(moonFrame(-90,123)),read(moonFrame(-90,-57)),'matching pole shade',.00001);
+      assert.equal(moonInsetPixel(layer,shade,dir,35,87,...moonFrame(35,87).n,p),0);
+    }
+    console.log('Software slope, regional shadow and pole continuity passed.');
+  }
+  {
+    let names=0,landing=0;
+    const build=walkGround,gazetteer=needMoonNames;
+    walkGround=(...args)=>{landing++;return build(...args)};
+    needMoonNames=(...args)=>{names++;return gazetteer(...args)};
+    for(const id of [6163,1296,5450]){
+      location.hash='#visit=lunar-atlas&place='+id+'&sweep=0.12,2';
+      applyLink();
+      const s=visit.walk;
+      assert(s.wild&&!s.mesh&&!s.ground.field&&s.flight.paused&&s.flight.mode==='survey');
+      const d=s.flight.sweep.center.feature,reference=moonPlaceById(id);
+      for(const k of ['name','id','code','lat','lon','kind','km'])assert.equal(d[k],reference[k]);
+      assert.equal(landing,0,'the starter camera does not construct a distant landing site');
+      assert.equal(names,0,'launch a featured flyover without fetching the entire gazetteer');
+      assert.equal(s.flight.rate,2);
+      $('#moon-lift').onclick();
+      assert.equal(s.flight.mode,'route');
+      moonFly(s,30);
+      assert(!s.flight&&s.mesh&&s.world.outside);
+      assert(moonLeg(s.world.point,moonNamedPoint(d)).length<1);
+      if(id===5450){
+        moonDirect(s,0);moonFly(s,32);
+        assert(s.index===0&&!s.wild&&!s.flight&&s.ground.field&&s.mesh);
+      }
+    }
+    walkGround=build;needMoonNames=gazetteer;
+    location.hash='#visit=lunar-atlas&place=nonsense&survey=1';applyLink();
+    assert(visit.walk.info==='moon'&&!visit.walk.flight,'bad destination returns to the planner');
+    location.hash='';applyLink();
+    console.log('Direct flyovers start in space and build a site only when needed.');
+  }
+  {
+    for(const id of [5450,1296]){
+      const start='#visit=lunar-atlas&place='+id+'&sweep=-2.34,1';
+      location.hash=start;applyLink();
+      let s=visit.walk;
+      const center=s.flight.sweep.center,sun=moonGlobalSun(s);
+      const same=(a,b)=>a.forEach((v,i)=>close(v,b[i],'fixed sunlight through takeover and descent',1e-7));
+      moonBrake(s);s.keys.add('w');
+      for(let i=0;i<5;i++)moonFly(s,.1);
+      s.keys.clear();
+      same(moonGlobalSun(s),sun);
+      const link='#visit=apollo-11'+walkHash();
+      location.hash=link;applyLink();s=visit.walk;
+      same(moonGlobalSun(s),sun);
+      if(id===5450)for(const point of [moonFrame(-89.99,20),moonFrame(-90,0),moonFrame(-89.99,-160)]){
+        moonPlace(s,point);
+        same(moonGlobalSun(s),sun);
+      }
+      moonLand(s);moonFly(s,10);
+      assert(!s.flight);
+      same(moonGlobalSun(s),sun);
+      walkClock(s);
+      assert(dot(sun,moonGlobalSun(s))<.999,'lighting controls remain available');
+      location.hash=start;applyLink();s=visit.walk;
+      moonLift(s);
+      for(let i=0;i<30&&s.flight;i++){
+        moonFly(s,.52);same(moonGlobalSun(s),sun);
+      }
+      assert(!s.flight&&moonLeg(s.world.point,center).length<1);
+      moonDirect(s,0);
+      moonFly(s,.06);
+      same(moonGlobalSun(s),sun);
+      moonFly(s,30);
+      assert(!s.flight&&!s.world.outside&&s.index===0);
+      const arrive=moonGlobalSun(s);
+      location.hash='#visit=apollo-11&view=surface&start=ground';applyLink();
+      // Small differences between the site center and the spawn.
+      assert(dot(arrive,moonGlobalSun(visit.walk))>.9999999);
+    }
+    location.hash='';applyLink();
+    console.log('Stable lunar illumination on manual takeover, polar crossings, bookmarks and landings passed.');
+  }
   console.log('Continuous navigation checks passed.');
 }
 runInContext('(' + checkAtlas.toString() + ')()', context, {filename: 'atlas-checks.js'});
 
 // A delayed global tile must neither move a later visitor nor silently
 // replace a requested landing with the last surveyed site.
+async function checkSurveyScheduling(){
+  const old={...surveys},wide=W;
+  W=390;
+  const deferred=[],seen=[];
+  const paths=['catalog/m31-wide/m31-wide.js','catalog/m31-hst/phat.js','catalog/stars/star-data.js','catalog/galaxies/galaxy-data.js','catalog/magellanic/variables.js'];
+  const files=paths.map(survey=>({dataset:{survey}}));
+  const loader=f=>new Promise(resolve=>{seen.push(f.dataset.survey);deferred.push(resolve)});
+  const jobs=scheduleSurveyLoads(files,loader);
+  assert.equal(seen.length,2,'leave room for a navigation request on phones');
+  assert(seen.includes(paths[2]),'the nearby star field is an early priority');
+  resetVisit('moon');
+  deferred.splice(0).forEach(fn=>fn());
+  for(let i=0;i<4;i++)await Promise.resolve();
+  assert.equal(seen.length,2,'do not start another galaxy catalog while entering the Moon');
+  assert(surveys.deferred);
+  resetVisit('earth');
+  assert.equal(seen.length,4);
+  for(let i=0;i<5;i++){deferred.splice(0).forEach(fn=>fn());await Promise.resolve()}
+  await Promise.all(jobs);
+  assert.equal(new Set(seen).size,5);
+  assert.equal(seen.length,5,'each queued file is requested just once');
+  assert(!surveys.hold&&!surveys.deferred);
+  Object.assign(surveys,old);W=wide;
+  console.log('Mobile home page leaves connections for selected destinations and resumes surveys.');
+}
+await runInContext('('+checkSurveyScheduling.toString()+')()',context,{filename:'schedule.js'});
+
+async function checkProgressiveLunarFlight(){
+  const old={...moonField},fetchTile=loadMoonTile,overview=window.LUNAR_OVERVIEW;
+  {
+    const grid=moonField.grid,stream=moonField.progressive,ready=lunarMaps.requested;
+    const maps=loadLunarMaps,tile=loadMoonTile,extract=moonImageChannel,create=document.createElement;
+    const calls=[],requests=[];
+    try{
+      document.createElement=name=>{
+        const el=create(name);
+        if(name==='img')requests.push(el);
+        return el;
+      };
+      loadLunarMaps=()=>{calls.push('color')};
+      loadMoonTile=async id=>{
+        moonField.tiles[id]=readLolaRegion(lolaTiles[id],1);
+      };
+      moonImageChannel=img=>reliefFiles[img.src].data;
+      for(const success of [true,false]){
+        lunarMaps.requested=false;
+        moonField.grid=null;
+        calls.length=0;
+        location.hash='#visit=lunar-atlas&place=6163&survey=1&hd=1';
+        applyLink();
+        await moonField.loading;await Promise.resolve();
+        const s=visit.walk;
+        assert(s?.inset?.pending&&s.flight.mode==='survey');
+        assert.equal(calls.length,0,'do not delay the requested closeup with two global maps');
+        await Promise.all(moonStreaming().work.values());
+        const img=requests.at(-1);
+        if(success){
+          img.naturalWidth=1536;img.naturalHeight=656;img.onload();
+        }else img.onerror();
+        assert.equal(calls.length,1,'continue global color after HD success or failure');
+        assert.equal(!!moonActiveInset(s),success);
+        location.hash='';applyLink();
+      }
+    }finally{
+      loadLunarMaps=maps;loadMoonTile=tile;moonImageChannel=extract;document.createElement=create;
+      lunarMaps.requested=ready;moonField.grid=grid;moonField.progressive=stream;
+    }
+    console.log('HD scheduling preserves the first frame and resumes global maps after success or failure.');
+  }
+  assert(overview,'ship flight overview');
+  const data=decodeMoonSamples(overview,720,360);
+  assert.equal(data.length,720*360);
+  for(let j=0;j<360;j+=9)for(let i=0;i<720;i+=19){
+    let sum=0;
+    for(let v=0;v<8;v++)for(let u=0;u<8;u++)sum+=old.grid[(8*j+v)*5760+8*i+u];
+    assert.equal(data[j*720+i],Math.round(sum/512)||0,'8 × 8 means from native half-meter values');
+  }
+  Object.assign(moonField,{grid:null,ready:0,loading:null,tiles:[],failed:false});
+  const pulls=[];
+  loadMoonTile=async i=>{
+    pulls.push(i);
+    moonField.tiles[i]=readLolaRegion(lolaTiles[i],1);
+    moonField.ready++;
+  };
+  location.hash='#visit=apollo-11&view=surface&start=ground';applyLink();
+  const s=visit.walk;
+  moonLift(s);
+  assert(s.flight&&!s.pending&&!moonField.grid,'lift off using only the local field');
+  const task=moonField.loading;
+  assert(task&&task===prepareMoonField());
+  moonFly(s,.5);
+  assert(s.flight.height>1&&!s.pending);
+  moonAdjustAltitude(s,1);moonAdjustAltitude(s,1);moonAdjustAltitude(s,1);
+  s.keys.add('w');
+  for(let i=0;i<160;i++)moonFly(s,.05);
+  assert(s.flight.height<moonHandoff*.53&&s.world.distance<=walkLimit);
+  s.keys.clear();moonFly(s,.05);
+  moonFlightReadout(s);
+  assert.equal($('#moon-stage').textContent,'Loading flight map…','explain the temporary flight cap');
+  assert(!moonInMotion(s),'the map limit must not run the animation loop while idle');
+  await task;
+  assert(moonField.grid&&moonStreaming());
+  assert(!pulls.length,'local launch has no native tile dependency');
+  const g=moonField.grid;
+  const cell=k=>moonGridCell(g,k%5760,floor(k/5760));
+  const blank=moonOverviewGrid(overview);
+  const reference=(x,y)=>{
+    const u=(x+.5)/8-.5,v=clamp((y+.5)/8-.5,0,359);
+    const i=(floor(u)+720)%720,j=min(358,floor(v)),k=(i+1)%720;
+    const row=y=>lerp(data[i+y*720],data[k+y*720],u-floor(u));
+    return round(8*lerp(row(j),row(j+1),v-j))||0;
+  };
+  assert.equal(blank.order.length,0);
+  assert.equal(blank.raw.byteLength,518400);
+  for(const y of [0,1,4,311,319,320,1439,1440,2518,2879]){
+    for(let x=0;x<5760;x+=11)assert.equal(moonGridCell(blank,x,y),reference(x,y));
+  }
+  for(let y=0;y<2879;y+=13)for(let x=y%9;x<5760;x+=53){
+    const right=(x+1)%5760,fx=.27,fy=.86;
+    const sample=j=>lerp(reference(x,j),reference(right,j),fx);
+    assert.equal(moonGridHeight(blank,x,y,right,fx,fy),.5*lerp(sample(y),sample(y+1),fy),'interpolate rounded overview corners');
+  }
+  assert.equal(blank.order.length,0,'overview reads allocate no high-detail terrain');
+  for(const id of [0,17,80,161]){
+    const page=moonWritePage(blank,id);
+    assert.equal(page,moonWritePage(blank,id));
+    for(let j=0;j<320;j+=3)for(let i=0;i<320;i+=3)
+      assert.equal(page[j*320+i],reference(id%18*320+i,floor(id/18)*320+j));
+  }
+  assert.equal(blank.order.length,4);
+  for(const site of lunarSites){
+    const field=lunarHeights(site);
+    stitchMoonSite(site,field);
+    for(let j=2;j<510;j+=21)for(let i=2;i<510;i+=18){
+      const k=(field.y+j)*5760+(field.x+i+5760)%5760;
+      assert.equal(cell(k),old.grid[k]);
+    }
+  }
+  for(const [grid,x,y,n] of [[riseAssets.orbit,4160,1104,1152],[riseAssets.crisium,3776,1040,192]]){
+    for(let i=0;i<n;i+=7)for(let j=0;j<n;j+=7){
+      const k=x+i+5760*(y+j);
+      assert.equal(cell(k),grid[i+j*n],'replay field survives transition to the streaming globe');
+      assert.equal(cell(k),old.grid[k]);
+    }
+  }
+  const before=moonField.revision;
+  const tiles=moonStreaming().native;
+  const strip=Int16Array.from({length:5760},(_,x)=>cell(1439*5760+x));
+  await Promise.all([streamMoonTile(42),streamMoonTile(42)]);
+  assert.deepEqual(pulls,[42]);
+  for(let x=2880;x<3360;x++){
+    const k=1440*5760+x;
+    const covered=x>=4160||lunarSites.some(({relief:r})=>1439>=r.y&&1439<r.y+512&&(x-r.x+5760)%5760<512);
+    if(covered)assert.equal(cell(k-5760),old.grid[k-5760],'retain real slopes inside the landing fields');
+    else assert(abs(cell(k-5760)-cell(k))<=1+.03*abs(strip[x]-cell(k)),'feather the transition into the overview');
+  }
+  // The site window wraps; the fade on an adjacent tile never paints over it.
+  for(const {relief:r} of lunarSites)for(let j=0;j<512;j+=2){
+    for(const i of [0,1,40,210,400,510,511]){
+      const k=(r.y+j)*5760+(r.x+i+5760)%5760;
+      assert.equal(cell(k),old.grid[k]);
+    }
+  }
+  const ring=moonBorderSectors(moonFrame(16,179.3));
+  assert.deepEqual(ring,[35,24]);
+  assert.deepEqual(moonBorderSectors(moonFrame(.1,-115)),[26,38]);
+  assert.deepEqual(moonBorderSectors(moonFrame(45,-162.9)),[12]);
+  const patch=moonFrame(-48,-32),person={...s,flight:null,wild:false,world:{...s.world,areas:[]}};
+  const orig=visit.walk;
+  visit.walk=person;
+  moonPlace(person,patch);
+  assert(person.wild&&person.mesh);
+  const oldMesh=person.mesh,pt=person.world.point;
+  await streamMoonTile(52);
+  assert.notEqual(person.mesh,oldMesh,'rebase the live surface after the native sector arrives');
+  assert.equal(person.world.point,pt);
+  assert.equal(person.ground.ref,moonElevation(person.world.origin.lat,person.world.origin.lon));
+  const stableMesh=person.mesh,zoom=moonChartView(patch,32);
+  const ctx={createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)})};
+  const relief=moonDetailImage(ctx,zoom,80,40);
+  const planet=moonMapImage(ctx,960,480);
+  const center=Object.assign(moonFrame(75,-12),{feature:{km:60}});
+  const plan=moonSurveyPlan(center),point=moonSurveyPoint(plan,plan.angle);
+  const f={...moonSurveyLens(plan,point),mode:'survey',sweep:plan,paused:true,time:0};
+  const paused=visit.walk={world:{point},flight:f,tilt:f.tilt};
+  const initial=f.height;
+  await streamMoonTile(5);
+  const target=moonSurveyLens(plan,point);
+  assert(abs(initial-target.height)>1);
+  assert.equal(f.height,target.height,'correct the height of a paused bookmark after its tile arrives');
+  assert.equal(paused.tilt,target.tilt);
+  assert(f.paused&&!f.time&&paused.world.point===point);
+  visit.walk=person;
+  const changed=moonMapImage(ctx,960,480);
+  assert.equal(changed,planet,'update the map instead of reallocating its pixels');
+  moonField.wall=null;
+  assert.deepEqual(changed.data,moonMapImage(ctx,960,480).data,'partial shading agrees with a fresh render');
+  const fresh=moonField.wall;
+  const directMap=new Int16Array(5760*2880);
+  for(let y=0;y<2880;y++)for(let x=0;x<5760;x++)directMap[y*5760+x]=moonGridCell(g,x,y);
+  moonField.grid=directMap;
+  assert.deepEqual(moonMapImage(ctx,960,480).data,changed.data,'streamed global shading keeps every original pixel');
+  moonField.grid=g;moonField.wall=fresh;
+  assert.equal(person.mesh,stableMesh,'distant patches do not rebuild the current surface');
+  // The planner leaves the Moon visible through and around its panel.
+  // A tile on the far side does not require a new software raster.
+  const pausedMap={info:'moon',world:{point:patch},flight:{height:7000},mesh:s.mesh};
+  assert(!moonKeepBackdrop(pausedMap,340,720));
+  assert(moonKeepBackdrop(pausedMap,340,720));
+  const pendingChange=moonStreaming().changes;
+  pendingChange.push({x:2710,y:500,w:480,h:480});
+  assert(moonKeepBackdrop(pausedMap,340,720));
+  pendingChange.push({x:2110,y:1990,w:480,h:480});
+  assert(!moonKeepBackdrop(pausedMap,340,720));
+  pendingChange.length-=2;
+  assert(!moonKeepBackdrop(pausedMap,720,340));
+  pausedMap.info='';
+  assert(!moonKeepBackdrop(pausedMap,720,340)&&!pausedMap.backdrop);
+  assert.equal(moonDetailImage(ctx,zoom,80,40),relief,'skip irrelevant map shading');
+  assert(moonRectNear(moonFrame(7,179),3,{x:0,y:1270,w:80,h:105}));
+  assert(moonRectNear(moonFrame(-89,120),3,{x:0,y:2850,w:12,h:30}));
+  assert(!moonRectNear(moonFrame(-89,120),3,{x:0,y:1450,w:12,h:30}));
+  visit.walk=orig;
+  assert(tiles.has(42)&&moonField.revision>before);
+  for(let y=1440;y<1920;y+=27)for(let x=2880;x<3360;x+=11){
+    const i=y*5760+x;
+    assert.equal(cell(i),old.grid[i]);
+  }
+  const beforeRequests=pulls.slice();
+  let size=0;
+  const gl={
+    UNPACK_ALIGNMENT:1,getParameter(){return 4},pixelStorei(){},texImage2D(){},
+    texSubImage2D(t,l,x,y,w,h,fmt,ty,bytes){
+      size=max(size,bytes.length);
+      for(let j=0;j<h;j+=11)for(let i=0;i<w;i+=31){
+        const k=2*(j*w+i),v=(bytes[k]|bytes[k+1]<<8)-32768;
+        assert.equal(v,old.grid[(y+j)*5760+x+i],'GPU texture uploads match CPU elevation');
+      }
+    }
+  };
+  uploadMoonGrid(gl,old.grid,5760,2880);
+  assert(size<=1024*1024,'no extra 32 MB copy');
+  const assigned=new Set(),gpu={};
+  gl.texImage3D=(t,l,fmt,w,h,n)=>{if(w===1){assert.equal(h*n,1);return}assert.equal(w,322);assert.equal(h,322);assert(n<=162)};
+  gl.texSubImage3D=(t,l,x,y,z,w,h,d,fmt,ty,bytes)=>{
+    assert.equal(d,1);assert.equal(w,322);assert.equal(h,322);
+    const id=g.order[z],left=id%18*320,top=floor(id/18)*320;
+    assigned.add(id);
+    assert.equal(g.index[id],z+1);
+    for(const row of [0,1,84,234,320,321])for(const col of [0,1,81,133,320,321]){
+      const k=2*(row*w+col),v=(bytes[k]|bytes[k+1]<<8)-32768;
+      const i=(left+col+5759)%5760,j=clamp(top+row-1,0,2879);
+      assert.equal(v,cell(j*5760+i),'GPU gutters match numerical samples at both edges');
+    }
+  };
+  Object.assign(gl,{createTexture(){return {}},activeTexture(){},bindTexture(){},texParameteri(){}});
+  bindMoonPages(gl,gpu,moonStreaming());
+  assert.equal(assigned.size,g.order.length);
+  assert(gpu.layers<162);
+  assigned.clear();bindMoonPages(gl,gpu,moonStreaming());
+  assert.equal(assigned.size,0,'skip unchanged page uploads');
+  assert.deepEqual(pulls,beforeRequests);
+  assert(s.world&&!s.info);
+  const active=moonStreaming();
+  const finish=[];
+  let busy=0,peak=0;
+  const normal=loadMoonTile;
+  const channel=moonImageChannel;
+  const caps=[];
+  moonImageChannel=img=>capFiles[img.src].data;
+  for(const [sign,key,y] of [[1,'north',0],[-1,'south',2800]]){
+    const asset=capFiles[key],tag=$('#moon-cap-'+key);
+    tag.dataset={map:key};
+    tag.naturalWidth=asset.w;tag.naturalHeight=asset.h;
+    const grid=readMoonRegion(asset.data,5760,80,1);
+    asset.check(grid);
+    assert.deepEqual(grid,old.grid.subarray(y*5760,(y+80)*5760));
+    const where=moonFrame(sign*89.67,129.78);
+    const prior=active.native.size,priorReady=moonField.ready;
+    const last=active.changes.length;
+    const before=moonWorldElevation(sign*90,57);
+    loadMoonTile=i=>{caps.push(i);return fetchTile(i)};
+    requestMoonRegion(where);
+    requestMoonRegion(moonFrame(sign*89.8,-172));
+    assert.equal(caps.length,1,'one strip for all polar longitudes');
+    assert.equal(active.work.size,1);
+    assert.equal(tag.src,key);
+    if(sign===1){
+      tag.onerror();
+      await Promise.all(active.work.values());
+      assert(!moonNativeAt(where)&&active.work.size===0,'missing polar strip leaves the overview usable');
+      requestMoonRegion(where);
+      assert.equal(caps.length,1,'no hot retry or twelve-tile fallback on a weak connection');
+      active.retry.clear();
+      requestMoonRegion(where);
+      assert.equal(caps.length,2);
+    }
+    tag.onload();
+    await Promise.all(active.work.values());
+    assert(!tag.src&&moonNativeAt(where));
+    assert.equal(active.native.size,prior);
+    assert.equal(moonField.ready,priorReady);
+    assert.equal(active.changes.length,last+1);
+    assert(moonPatchNear(active,last,where,1.2));
+    assert(!moonPatchNear(active,last,moonFrame(70*sign,-128),1.2));
+    assert.equal(moonWorldElevation(sign*90,0),moonWorldElevation(sign*90,-179));
+    assert.notEqual(before,moonWorldElevation(sign*90,57));
+    for(let j=0;j<80;j++)for(let i=0;i<5760;i+=23){
+      assert.equal(moonGridCell(g,i,y+j),grid[i+5760*j]);
+      assert(exactMoonCell(active,i,y+j));
+    }
+    for(let lon=-180;lon<=180;lon+=7){
+      assert(localMoonCoverage(active,moonFrame(sign*87.5,lon),38));
+      requestMoonRegion(moonFrame(sign*87.6,lon),true);
+    }
+    assert.equal(active.work.size,0);
+    caps.length=0;delete tag.dataset;
+    loadMoonTile=normal;
+  }
+  moonImageChannel=channel;
+  console.log('One exact strip per polar footprint, failed-load isolation and pole cache updates passed.');
+  loadMoonTile=async id=>{
+    peak=max(peak,++busy);
+    await new Promise(resolve=>finish.push(resolve));
+    await normal(id);busy--;
+  };
+  const a=streamMoonTile(11),b=streamMoonTile(17);
+  const later=loadEclipseArea({tiles:[21,22]});
+  for(let n=0;n<10;n++){
+    for(const f of finish.splice(0))f();
+    for(let i=0;i<5;i++)await Promise.resolve();
+  }
+  await Promise.all([a,b,later]);
+  assert.equal(peak,2,'observers and free flight share the same download limit');
+  assert(active.native.has(21)&&active.native.has(22)&&!busy);
+  loadMoonTile=normal;
+  const download=moonDownloadAll(active);
+  active.canceled=true;
+  await download;
+  assert(active.native.size<72);
+  await moonDownloadAll(active);
+  assert.equal(active.native.size,72,'optional manual preload covers every sector');
+  assert.equal(new Set(pulls).size,72,'no duplicate downloads');
+  for(let i=0;i<72;i++)await streamMoonTile(i);
+  assert.equal(pulls.length,72);
+  assert.equal(g.order.length,162);
+  bindMoonPages(gl,gpu,moonStreaming());
+  assert.equal(gpu.layers,162);
+  assert.equal(assigned.size,162,'all pages survive a texture resize');
+  const complete=new Int16Array(5760*2880);
+  for(const id of g.order){
+    const page=g.pages[id],origin=floor(id/18)*320*5760+id%18*320;
+    for(let j=0;j<320;j++)complete.set(page.subarray(320*j,320*j+320),origin+j*5760);
+  }
+  assert.deepEqual(complete,old.grid,'complete coverage restores the original planet exactly');
+  for(let i=0;i<640;i++){
+    const x=(i*319)%5760,y=(i*97)%2879;
+    const r=(x+1)%5760;
+    const y1=moonGridHeight(g,x,y,r,.82,.27);
+    assert.equal(y1,moonGridHeight(old.grid,x,y,r,.82,.27),'native interpolation after paging');
+  }
+  console.log('Sparse terrain, page gutters, partial map shading and full elevation parity passed.');
+  for(const y of [-90,90])assert.equal(moonElevation(y,-159),moonElevation(y,178));
+  // Do not couple local flight or a planned arrival to other landers.
+  const actual=loadLunarSurvey,originalOverview=readMoonOverview;
+  const here=lunarSites[0],there=lunarSites[1];
+  const originals=[there.walkGrid,window.LUNAR_NAC[there.id]];
+  delete there.walkGrid;delete window.LUNAR_NAC[there.id];
+  {
+    const start=loadLunarSurvey,primer=prepareDisks;
+    let warm=0,release;
+    prepareDisks=()=>warm++;
+    loadLunarSurvey=()=>new Promise(resolve=>release=resolve);
+    atlasStarted=false;
+    location.hash='#visit=yutu-2&start=ground';
+    launchLocalVisit();
+    assert(visit.loadingWalk?.arrival&&!visit.walk,'cold direct links reserve a local approach');
+    assert(!warm&&deferDisks,'do not build a galaxy during lunar loading');
+    assert.equal($('#walk-approach b').textContent,'Yutu 2');
+    assert(!$('#walk-approach').hidden&&!$('#walk-load').hidden);
+    assert($('#walk-approach small').textContent.includes('S'));
+    $('#walk-cancel').onclick();release();await Promise.resolve();
+    assert(!visit.walk&&!visit.loadingWalk&&$('#walk-load').hidden,'cancel supersedes the loader');
+    loadLunarSurvey=()=>Promise.reject(Error('offline'));
+    atlasStarted=false;launchLocalVisit();await Promise.resolve();
+    assert(!visit.walk&&!visit.loadingWalk&&$('#walk-load').hidden&&dirty,'recover the orbit on failure');
+    prepareDisks=primer;loadLunarSurvey=start;deferDisks=false;
+    console.log('Direct lunar approach, cancellation and offline return to orbit passed.');
+  }
+  const calls=[];
+  loadLunarSurvey=async site=>{calls.push(site.id);throw Error('offline')};
+  readMoonOverview=async()=>{throw Error('outline offline')};
+  Object.assign(moonField,{grid:null,ready:0,loading:null,tiles:[],failed:false,progressive:null});
+  location.hash='#visit=apollo-11&view=surface&start=ground';applyLink();
+  const pilot=visit.walk;
+  const n=pulls.length;
+  moonLift(pilot);await moonField.loading;
+  assert(pilot.flight&&moonField.failed&&pulls.length===n,'a failed small request does not start a large transfer');
+  assert(!calls.length,'nearby lift needs no other survey');
+  readMoonOverview=originalOverview;
+  window.LUNAR_OVERVIEW={...overview,data:overview.data.slice(0,16)};
+  assert.equal(await prepareMoonField(),false);
+  assert(!window.LUNAR_OVERVIEW&&!moonField.grid,'discard a truncated overview so retry can fetch it again');
+  window.LUNAR_OVERVIEW=overview;
+  walkPanel(pilot,'moon');
+  await moonField.loading;await Promise.resolve();moonPlanHud(pilot);
+  assert(moonField.grid&&there.surveyFailed,'recover the overview even with a missing landing site');
+  assert.equal($('#moon-go-to').textContent,'Retry');
+  moonSelect(pilot,0);
+  assert(!$('#moon-go-to').disabled&&$('#moon-go-to').textContent.startsWith('Fly there'));
+  assert.equal(calls.length,1);
+  loadLunarSurvey=async site=>{calls.push(site.id);there.walkGrid=originals[0]};
+  moonSelect(pilot,1);
+  $('#moon-go-to').onclick();
+  await Promise.resolve();await Promise.resolve();moonPlanHud(pilot);
+  assert(!there.surveyFailed&&readWalkGrid(there));
+  assert(!$('#moon-go-to').disabled&&$('#moon-go-to').textContent.startsWith('Fly there'));
+  window.LUNAR_NAC[there.id]=originals[1];loadLunarSurvey=actual;
+  $('#moon-go-to').onclick();moonFly(pilot,30);
+  assert.equal(pilot.site,there);
+  assert.notEqual(pilot.site,here);
+  assert.equal(calls.join(','),there.id+','+there.id);
+  console.log('Missing sectors or landing grids stay local, with explicit recovery and no large fallback download.');
+  loadMoonTile=fetchTile;
+  location.hash='';applyLink();
+  delete moonField.progressive;
+  Object.assign(moonField,old);
+  delete window.LUNAR_OVERVIEW;
+  console.log('Immediate liftoff, bounded loading and complete native LOLA reconstruction passed.');
+}
+await runInContext('('+checkProgressiveLunarFlight.toString()+')()',context,{filename:'quick-flight.js'});
+
 async function checkMoonTravelLoading(){
   const original=moonField.grid;
   moonField.grid=null;moonField.failed=false;moonField.ready=0;
@@ -5393,7 +7301,7 @@ async function checkMoonTravelLoading(){
       attempts++;
       if(fail)await new Promise((resolve,reject)=>{settle=reject});
     }
-    moonField.tiles[i]=readMoonTile(lolaTiles[i],1);
+    moonField.tiles[i]=readLolaRegion(lolaTiles[i],1);
     moonField.ready++;
   };
   const h='#visit=change-4&view=surface&start=ground';
@@ -5410,14 +7318,14 @@ async function checkMoonTravelLoading(){
   assert(!first.flight,'ignore a superseded action');
   assert(second.mapError&&!second.flight&&!second.restoring);
   assert(second.retryPosition,'remember which point failed');
-  assert(moonField.ready>0&&moonField.ready<8);
+  assert(moonField.ready>0&&moonField.ready<72);
   fail=false;
   moonLift(second);await moonField.loading;
   assert.equal(attempts,2);
   assert(!second.mapError&&!second.retryPosition&&!second.restoring);
   assert.equal(second.flight.height,50400);
   assert.equal(second.world.point.lon,-126);
-  assert.equal(moonField.ready,8,'retry only unresolved tiles');
+  assert.equal(moonField.ready,72,'retry only unresolved tiles');
   assert.deepEqual(moonField.grid,original);
   moonField.grid=null;moonField.tiles=[];moonField.ready=0;
   location.hash=h;applyLink();
@@ -5445,6 +7353,76 @@ async function checkMoonTravelLoading(){
   console.log('Interrupted loading, restore retry, deduplication and cancellation passed.');
 }
 await runInContext('('+checkMoonTravelLoading.toString()+')()',context,{filename:'moon-travel-loading.js'});
+
+// A single observer needs the terrain within sight of the camera. Partial
+// maps must not unlock free travel or change any elevation sample.
+async function checkEclipseLoading(){
+  const whole=moonField.grid,load=loadMoonTile;
+  assert(whole);
+  const calls=[];
+  const reading=(p,d,b)=>{
+    const q=moonFrom(p,d*cos(b),d*sin(b));
+    return [q.lat,q.lon,moonElevation(q.lat,q.lon)];
+  };
+  const points=[[41,14],[-.03,90.08],[87.2,1],[89.999,-88],[-88,179],[-14,180],[.15,-175],[29,-91],[0,0],[81,12]];
+  for(const coords of points){
+    const p=moonFrame(...coords),area=eclipseArea(p);
+    const samples=[reading(p,0,0)];
+    for(let n=0;n<160;n++)samples.push(reading(p,145000*(1-n%5*.19),n*.77444));
+    moonField.grid=null;moonField.tiles=[];moonField.ready=0;
+    loadMoonTile=async i=>{
+      calls.push(i);
+      moonField.tiles[i]=readLolaRegion(lolaTiles[i],1);moonField.ready++;
+    };
+    await Promise.all([loadEclipseArea(area),loadEclipseArea(area)]);
+    assert(readyEclipseArea(area));
+    assert.equal(moonField.ready,area.tiles.length,'one request per tile');
+    assert(moonField.ready<=(abs(p.lat)>81?12:4)&&!moonField.grid,'no global grid needed');
+    for(const [lat,lon,height] of samples){
+      assert(Number.isNaN(moonElevation(lat,lon)),'partial terrain cannot be used for travel');
+      assert.equal(eclipseElevation(lat,lon),height,'exact elevation within the visible neighborhood');
+    }
+    moonField.grid=whole;
+  }
+  assert.equal(eclipseArea(moonFrame(18.56,61.81)).site.id,'blue-ghost');
+  moonField.grid=null;moonField.tiles=[];moonField.ready=0;
+  location.hash='#visit=lunar-eclipse&t=14980&compare=1';applyLink();
+  const s=visit.walk,initial=s.world.point;
+  let settle;
+  loadMoonTile=async i=>{
+    await new Promise((resolve,reject)=>{settle={resolve,reject}});
+    moonField.tiles[i]=readLolaRegion(lolaTiles[i],1);moonField.ready++;
+  };
+  const target=moonFrame(17,45);
+  moveEclipseObserver(s,target);
+  const first=s.reel.transfer;
+  assert(first&&settle&&!moonField.loading);
+  $('#sky-cancel').onclick();
+  settle.reject(new Error('unavailable'));await first.done;
+  assert(!s.reel.transfer&&initial===s.world.point,'a cancelled transfer leaves the same sky');
+  moveEclipseObserver(s,target);
+  settle.reject(new Error('offline'));
+  await s.reel.transfer.done;
+  assert(s.reel.transfer.failed&&!s.reel.custom);
+  $('#sky-retry').onclick();
+  settle.resolve();await s.reel.transfer.done;
+  assert(s.reel.custom&&!s.reel.transfer&&s.world.point===target&&s.mesh.verts.every(Number.isFinite));
+  assert.equal(moonField.ready,1);
+  moveEclipseObserver(s,moonFrame(-16,-16));
+  const stale=s.reel.transfer;
+  assert(stale);
+  location.hash='#visit=earthrise&t=298';applyLink();
+  const fresh=visit.walk;
+  settle.resolve();await stale.done;
+  assert.equal(visit.walk,fresh);
+  assert.equal(visit.walk.reel.t,298,'a stale transfer cannot jump into another event');
+  assert.equal(s.world.point,target);
+  location.hash='';applyLink();
+  moonField.grid=whole;moonField.tiles=[];moonField.ready=72;
+  loadMoonTile=load;
+  console.log('Partial observers, seams, poles, retry, cancellation and stale sky loads passed.');
+}
+await runInContext('('+checkEclipseLoading.toString()+')()',context,{filename:'sky-loading.js'});
 
 // The two image requests may stall or fail independently. Exercise the
 // actual rasterizer and the retry callbacks without a network connection.

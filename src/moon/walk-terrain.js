@@ -6,10 +6,8 @@ function readWalkGrid(site){
   const file=window.LUNAR_NAC?.[site.id];
   if(!file)return null;
   const {n,x,z,step,dx,base}=file;
-  const raw=atob(file.data);
-  if(raw.length!==2*n*n)return null;
-  const samples=new Int16Array(n*n);
-  for(let i=0;i<samples.length;i++)samples[i]=raw.charCodeAt(i*2)+256*raw.charCodeAt(i*2+1);
+  let samples;
+  try{samples=decodeMoonSamples(file,n)}catch{return null}
   return site.walkGrid={n,x,z,step,dx,base,samples};
 }
 function walkCell(samples,n,x,z){
@@ -38,9 +36,9 @@ function walkDimple(x,z){
   if(d>2.5)return 0;
   return r*(.034*exp(-7*(d-.92)**2)-.132*(1-smooth(d)));
 }
-function walkGround(site,field){
+function walkGround(site,field,deferHorizon=false){
   const ref=field?walkHeight(field,0,0):0;
-  const region=lunarHeights(site),scale=16/(1737400*RAD),east=scale/cos(site.lat*RAD);
+  const region=deferHorizon?site.relief:lunarHeights(site),scale=16/(1737400*RAD),east=scale/cos(site.lat*RAD);
   const rx=region?((site.lon+180)*16-.5-region.x+5760)%5760:0;
   const rz=region?(90-site.lat)*16-.5-region.y:0;
   const far=(x,z)=>region?walkCell(region.grid,512,rx+east*x,rz+scale*z)*.5:0;
@@ -79,12 +77,17 @@ function walkMesh(ground,width=0,base=.25,levels=14,ox=0,oz=0,prior=null){
     points+=count;quads+=4*(half*half-inner*inner);
     return {first,n,count,half,step,inner,extent:half*step};
   });
-  const verts=new Float32Array(points*6),faces=new Uint32Array(quads*6);
+  const extend=!width&&ground.field&&prior?.ground.field===ground.field&&prior.ground.site===ground.site&&
+    prior.base===base&&prior.ox===ox&&prior.oz===oz&&prior.verts.length===points*6&&prior.faces.length===quads*6;
+  const outer=extend?rings.find(r=>r.extent>390).first*6:0;
+  const verts=extend?prior.verts:new Float32Array(points*6);
+  const faces=extend?prior.faces:new Uint32Array(quads*6);
   // Reuse only identical sample positions. The previous outer edges
   // contain stitched heights, so always sample those rows again.
   const prev=prior?.ground===ground&&prior.base===base&&prior.verts.length===verts.length?prior:null;
   let f=0;
   for(const {first,n,count,half,step,inner} of rings){
+    if(first*6<outer)continue;
     const dx=prev?(ox-prev.ox)/step:0,dz=prev?(oz-prev.oz)/step:0;
     const cached=prev&&Number.isInteger(dx)&&Number.isInteger(dz);
     for(let j=-half;j<=half;j++)for(let i=-half;i<=half;i++){
@@ -93,7 +96,7 @@ function walkMesh(ground,width=0,base=.25,levels=14,ox=0,oz=0,prior=null){
       const edge=abs(i)===half||abs(j)===half;
       verts[q+1]=cached&&!edge&&abs(i+dx)<half&&abs(j+dz)<half?
         prev.verts[q+6*(dx+dz*n)+1]:ground.height(x,z,edge?step*2:step);
-      if(i===half||j===half||i>=-inner&&i<inner&&j>=-inner&&j<inner)continue;
+      if(extend||i===half||j===half||i>=-inner&&i<inner&&j>=-inner&&j<inner)continue;
       faces[f++]=k;faces[f++]=k+n;faces[f++]=k+1;
       faces[f++]=k+n;faces[f++]=k+n+1;faces[f++]=k+1;
     }
@@ -111,7 +114,26 @@ function walkMesh(ground,width=0,base=.25,levels=14,ox=0,oz=0,prior=null){
       verts[k+3]=a*l;verts[k+4]=l;verts[k+5]=b*l;
     }
   }
-  return {verts,faces,rings,base,ox,oz,ground};
+  return {verts,faces,rings,base,ox,oz,ground,outer};
+}
+// The local survey is already complete out to 390 m. When the 32°
+// horizon arrives, only the outer rings and distant outcrops can move.
+function walkExtendHorizon(s){
+  const previous=s.mesh;
+  s.ground=walkGround(s.site,s.ground.field);
+  s.mesh=walkMesh(s.ground,0,.25,14,0,0,previous);
+  s.hasHorizon=true;dirty=true;
+  if(!s.mesh.outer)return;
+  if(s.art?.mesh===previous){
+    s.art.mesh=s.mesh;
+    s.art.rocks=walkRocks(s);
+    s.art.softwareLight=null;
+  }
+  const field=s.stones;
+  if(field?.mesh===previous&&max(abs(field.cx+.5),abs(field.cz+.5))<=16.5){
+    // The 5 × 5 tile window plus a margin for triangle interpolation.
+    field.mesh=s.mesh;
+  }
 }
 // Match the actual triangle under each boot, including at level boundaries.
 function walkFloor(mesh,x,z){

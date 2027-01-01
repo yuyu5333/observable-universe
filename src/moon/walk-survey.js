@@ -123,7 +123,8 @@ function walkSurvey(s){
   $('#walk-photo').textContent=photo?.failed?'Retry photo':photo?.loading?'Loading…':'LROC photo';
   $('#walk-wide').setAttribute('aria-pressed',!!s.wide);
   $('#walk-wide').textContent=s.wide?'Nearby':'Wide';
-  $('#walk-elevation').textContent=(using?photo.day:'LROC stereo')+' · '+unit+' m/px · Elevation '+round(height).toLocaleString('en-US')+' m';
+  const date=using?photo.day+(s.index===3?' · Before landing':''):'LROC stereo';
+  $('#walk-elevation').textContent=date+' · '+unit+' m/px · Elevation '+round(height).toLocaleString('en-US')+' m';
   $('#walk-mark').hidden=!pin;
   if(pin){
     const d=round(pin.elevation-height);

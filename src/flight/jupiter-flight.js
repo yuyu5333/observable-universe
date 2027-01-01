@@ -148,4 +148,10 @@ function jupiterPreview(){
   };
   img.src=img.dataset.map;
 }
-requestAnimationFrame(jupiterPreview);
+if(typeof IntersectionObserver==='function'){
+  const poster=new IntersectionObserver(rows=>{
+    if(!rows.some(row=>row.isIntersecting))return;
+    poster.disconnect();jupiterPreview();
+  });
+  poster.observe($('#jupiter-preview'));
+}else requestAnimationFrame(jupiterPreview);

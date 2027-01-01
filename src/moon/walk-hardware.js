@@ -2,6 +2,7 @@
 // Interpretive reconstructions in local meters. Only the central lander is
 // placed at survey coordinates. Secondary hardware is positioned for study.
 function walkHardware(s,includeRover=true){
+  if(s.index===3)return blueGhostHardware(s);
   const kit=craftKit();
   const {vtx,X,Y,Z,al,ink,rim,shell,white,joint,foil,dark,box,tube,strut,collar,face,dish}=kit;
   const brass=[226,156,65,2],blanket=[238,176,81,2],black=[39,40,44,2];
@@ -180,70 +181,32 @@ function walkEagle(s,kit,deck,brass){
     strut(add(q,right,-.25),add(q,right,.25),.01,white);
   }
 }
-function walkRover(s,kit,template){
-  const {X,Y,Z,box,tube,face,strut,dish,cells,rim,foil,gold,al,ink,dark,shell,glass,joint}=kit;
-  const tiny=s.index===2,p=s.spots[1],scale=tiny?.31:1;
-  const c=template?[0,.54,0]:[p.x,walkFloor(s.mesh,p.x,p.z)+.54*scale,p.z];
+function walkMiniRover(s,kit){
+  const {X,box,tube,strut,foil,gold,al,ink,dark,shell,glass,joint}=kit;
+  const p=s.spots[1],scale=.31;
+  const c=[p.x,walkFloor(s.mesh,p.x,p.z)+.54*scale,p.z];
   const at=(x,y,z)=>add(c,[x,y,z],scale);
   const unit=(x,y,z,w,h,d,m)=>box(at(x,y,z),mul([w,h,d],scale),m);
   unit(0,0,0,.96,.41,1.34,gold);
   unit(0,.22,0,1,.036,1.4,foil);
-  if(!tiny){
-    for(const k of [-1,1]){
-      unit(0,.165,.679*k,.98,.026,.032,al);
-      unit(0,-.159,.679*k,.98,.032,.031,joint);
-      unit(0,.013,.685*k,.35,.189,.052,foil);
-      for(const side of [-1,1]){
-        unit(.36*side,.047,.69*k,.146,.124,.072,dark);
-        tube(at(.36*side,.047,.726*k),at(.36*side,.047,.764*k),.048,al);
-        tube(at(.36*side,.047,.765*k),at(.36*side,.047,.769*k),.036,glass);
-        strut(at(.45*side,-.14,.69*k),at(.208*side,.152,.69*k),.011,rim);
-      }
+  for(const sign of [-1,1])for(const j of [-1,1]){
+    const wheel=at(.62*sign,0,j*.604);
+    wheel[1]=walkFloor(s.mesh,wheel[0],wheel[2])+.182*scale;
+    const a=add(wheel,X,-.065*scale),b=add(wheel,X,.065*scale);
+    tube(a,b,.182*scale,joint,.182*scale,18);
+    tube(add(a,X,-.014*scale),add(b,X,.014*scale),.135*scale,ink,.135*scale,18);
+    tube(add(a,X,-.028*scale),add(b,X,.028*scale),.077*scale,al,.077*scale,12);
+    for(let i=0;i<16;i++){
+      const radial=[0,cos(TAU*i/16),sin(TAU*i/16)];
+      strut(add(a,radial,.18*scale),add(b,radial,.18*scale),.012*scale,al);
     }
-    for(let j=-4;j<=4;j++)unit(.05*j,.25,-.064,.021,.023,.376,joint);
-    unit(.286,.28,.425,.24,.107,.132,shell);
-    unit(.286,.303,.501,.194,.055,.022,ink);
-    unit(-.37,.26,-.438,.133,.08,.32,gold);
+    strut(at(.49*sign,-.05,.29*j),wheel,.038*scale,shell);
   }
-  for(const sign of [-1,1]){
-    for(const j of tiny?[-1,1]:[-1,0,1]){
-      const wheel=at(.62*sign,0,j*.604);
-      wheel[1]=template?.182:walkFloor(s.mesh,wheel[0],wheel[2])+.182*scale;
-      const start=kit.vtx.length;
-      const a=add(wheel,X,-.065*scale),b=add(wheel,X,.065*scale);
-      tube(a,b,.182*scale,joint,.182*scale,18);
-      tube(add(a,X,-.014*scale),add(b,X,.014*scale),.135*scale,ink,.135*scale,18);
-      tube(add(a,X,-.028*scale),add(b,X,.028*scale),.077*scale,al,.077*scale,12);
-      for(let i=0;i<16;i++){
-        const radial=[0,cos(TAU*i/16),sin(TAU*i/16)];
-        strut(add(a,radial,.18*scale),add(b,radial,.18*scale),.012*scale,al);
-      }
-      if(template){
-        template.wheels.push({start,end:kit.vtx.length,wheel});
-        strut(at(.49*sign,-.05,.29*j),wheel,.038,shell);
-        strut(at(.52*sign,-.071,.29*j-.14),wheel,.019,joint);
-      }else strut(at(.49*sign,-.05,.29*j),wheel,.038*scale,shell);
-    }
-    if(tiny)continue;
-    const q=at(.83*sign,.255,0),v=norm([-.22*sign,.98,0]),u=cross(v,Z);
-    box(q,[.69,.029,1.23],rim,[u,v,Z]);
-    face(add(q,v,.016),mul(u,.648),mul(Z,1.18),cells,v);
-    strut(at(.44*sign,.18,.48),at(1.12*sign,.308,.48),.012,al);
-  }
-  if(!tiny)dish(at(.22,.32,-.39),[.32,.86,-.38],.252);
-  if(template)template.mast=kit.vtx.length;
-  const t=tiny?.49:.84;
-  tube(at(-.18,.21,.44),at(-.18,t,.44),.047*scale,shell);
-  if(!tiny){
-    tube(at(-.18,.28,.44),at(-.18,.44,.44),.066,foil);
-    tube(at(-.18,.69,.44),at(-.18,.78,.44),.062,joint);
-    unit(-.18,.793,.455,.347,.068,.147,shell);
-    unit(-.18,.972,.47,.465,.029,.215,foil);
-  }
-  unit(-.18,t+.045,.45,.43,.176,.17,dark);
+  tube(at(-.18,.21,.44),at(-.18,.49,.44),.047*scale,shell);
+  unit(-.18,.535,.45,.43,.176,.17,dark);
   for(const u of [-.292,-.068]){
-    tube(at(u,t+.05,.52),at(u,t+.05,.637),.071*scale,al);
-    tube(at(u,t+.05,.64),at(u,t+.05,.65),.055*scale,glass);
+    tube(at(u,.54,.52),at(u,.54,.637),.071*scale,al);
+    tube(at(u,.54,.64),at(u,.54,.65),.055*scale,glass);
   }
 }
 // The chassis follows a plane fitted to six samples of the same triangular
@@ -270,7 +233,7 @@ function walkVehicle(s){
   if(s.index===2){
     if(s.cameraModel?.mesh===s.mesh)return s.cameraModel.data;
     const kit=craftKit(),p=s.spots[1],yaw=Math.atan2(-p.x,p.z),a=cos(yaw),b=sin(yaw);
-    walkRover(s,kit);
+    walkMiniRover(s,kit);
     const data=new Float32Array(kit.vtx);
     for(let i=0;i<data.length;i+=12)for(let j=i;j<=i+3;j+=3){
       const cx=j===i?p.x:0,cz=j===i?p.z:0,x=data[j]-cx,z=data[j+2]-cz;
@@ -280,28 +243,16 @@ function walkVehicle(s){
   }
   const r=s.rover;
   if(!r)return null;
-  if(!r.model){
-    const kit=craftKit(),t=r.model={wheels:[]};
-    walkRover(s,kit,t);
-    t.src=new Float32Array(kit.vtx);t.dst=t.src.slice();
-  }
-  const t=r.model;
+  const t=yutuModel(r);
   if(t.rev===r.revision&&t.mesh===s.mesh)return t.dst;
   t.rev=r.revision;t.mesh=s.mesh;
-  const {feet,origin,X,Y,Z}=roverPose(s);
-  const c=cos(r.roll),d=sin(r.roll),{src,dst}=t;
-  let wheel=0;
+  const {body,spin,offsets}=yutuTransforms(s);
+  const {src,bones}=t,dst=t.dst??=src.slice();
   for(let i=0;i<src.length;i+=12){
-    if(i===t.wheels[wheel]?.end)wheel++;
-    const part=t.wheels[wheel],mobile=part&&i>=part.start;
-    const base=mobile?feet[wheel]:origin;
+    const id=bones[i/12],mat=id>1?spin:body,offset=id>1?(id-2)*9:0;
     for(let j=i;j<=i+3;j+=3){
-      let x=src[j],y=src[j+1],z=src[j+2];
-      if(mobile){
-        if(j===i){x-=part.wheel[0];y-=part.wheel[1];z-=part.wheel[2]}
-        const q=y*c-z*d;z=y*d+z*c;y=q;
-      }
-      for(let k=0;k<3;k++)dst[j+k]=(j===i?base[k]:0)+X[k]*x+Y[k]*y+Z[k]*z;
+      const x=src[j],y=src[j+1],z=src[j+2];
+      for(let k=0;k<3;k++)dst[j+k]=mat[offset+k]*x+mat[offset+k+3]*y+mat[offset+k+6]*z+(i===j?offsets[3*(id-1)+k]:0);
     }
   }
   return dst;
@@ -309,38 +260,71 @@ function walkVehicle(s){
 // Coarse basalt-like fragments. Small-scale scatter is a seeded illustration.
 // A coarse field of outcrops is visible at all distances. Smaller stones
 // are generated in world-space tiles with a repeatable seed per site.
+// Write triangles straight into the GPU format. Reuse the same small
+// scratch space for every stone instead of building arrays per facet.
+function walkStoneBuffer(sides){
+  return {
+    data:new Float32Array(sides*9*12),length:0,
+    point:new Float64Array(15*8),
+    finish(){return this.data.subarray(0,this.length)}
+  };
+}
 function walkStone(s,kit,rand,x,z,w,local){
   const y=walkFloor(s.mesh,x,z),a=rand()*TAU,c=cos(a),d=sin(a);
   const h=w*(.27+rand()*.63),depth=.44+rand()*.53,shoulder=.45+.38*rand();
-  const sides=w>.24?7:5,k=101+rand()*88,m=[k,k*.975,k*.956,7],rim=[],base=[];
+  const sides=w>.24?7:5,k=101+rand()*88;
   const lean=(rand()-.5)*.42,cut=(rand()-.5)*.31;
-  function point(u,v,t,top){
-    const dx=(w*u+t*lean*h),dz=w*v*depth;
-    const p=x+dx*c-dz*d,q=z+dz*c+dx*d;
-    const floor=walkFloor(s.mesh,p,q);
-    const py=top?max(floor+.012*w,y+h*t):floor-.24*w;
-    return {p:[p,py,q],n:norm([p-x,top?h*t*.64:-.19*w,q-z]),
-      sink:local?max(0,py-floor+.024):0,tone:top?m:[k*.57,k*.551,k*.55,7]};
+  const p=kit.point;
+  if(kit.length+sides*9*12>kit.data.length){
+    const grown=new Float32Array(max(kit.data.length*2,kit.length+sides*9*12));
+    grown.set(kit.data);kit.data=grown;
   }
-  const crown=point(rand()*.32-.16,rand()*.29-.145,1,true);
+  function point(i,u,v,t,top){
+    const dx=w*u+t*lean*h,dz=w*v*depth;
+    const px=x+dx*c-dz*d,pz=z+dz*c+dx*d;
+    const floor=walkFloor(s.mesh,px,pz);
+    const py=top?max(floor+.012*w,y+h*t):floor-.24*w;
+    const ny=top?h*t*.64:-.19*w,scale=1/(hypot(px-x,ny,pz-z)||1);
+    p[i]=px;p[i+1]=py;p[i+2]=pz;
+    p[i+3]=(px-x)*scale;p[i+4]=ny*scale;p[i+5]=(pz-z)*scale;
+    p[i+6]=local?max(0,py-floor+.024):0;p[i+7]=+top;
+  }
+  // Crown, then alternating base and rim positions.
+  point(0,rand()*.32-.16,rand()*.29-.145,1,true);
   for(let j=0;j<sides;j++){
     const angle=(j+rand()*.36)*TAU/sides,r=.73+.31*rand();
     const u=cos(angle)*r,v=sin(angle)*r,l=shoulder+rand()*.14;
-    base.push(point(u,v,0,false));
-    rim.push(point(u*l,v*l,.44+.37*rand()+cut*u,true));
+    point(8+16*j,u,v,0,false);
+    point(16+16*j,u*l,v*l,.44+.37*rand()+cut*u,true);
   }
-  const mix=.18+.68*rand();
-  function tri(a,b,c){
-    const n=norm(cross(add(b.p,a.p,-1),add(c.p,a.p,-1)));
-    for(const v of [a,b,c])kit.vertex(v.p,norm(add(n,v.n,mix)),v.sink,0,v.tone);
+  const mix=.18+.68*rand(),out=kit.data;
+  let off=kit.length;
+  function vertex(i,nx,ny,nz){
+    const dx=nx+p[i+3]*mix,dy=ny+p[i+4]*mix,dz=nz+p[i+5]*mix;
+    const scale=1/(hypot(dx,dy,dz)||1),top=p[i+7];
+    out[off++]=p[i];out[off++]=p[i+1];out[off++]=p[i+2];
+    out[off++]=dx*scale;out[off++]=dy*scale;out[off++]=dz*scale;
+    out[off++]=p[i+6];out[off++]=0;
+    out[off++]=(top?k:k*.57)/255;out[off++]=k*(top?.975:.551)/255;
+    out[off++]=k*(top?.956:.55)/255;out[off++]=7;
+  }
+  function tri(i,j,l){
+    const u=p[j]-p[i],v=p[j+1]-p[i+1],w=p[j+2]-p[i+2];
+    const a=p[l]-p[i],b=p[l+1]-p[i+1],c=p[l+2]-p[i+2];
+    const x=v*c-w*b,y=w*a-u*c,z=u*b-v*a;
+    const inv=1/(hypot(x,y,z)||1);
+    vertex(i,x*inv,y*inv,z*inv);
+    vertex(j,x*inv,y*inv,z*inv);
+    vertex(l,x*inv,y*inv,z*inv);
   }
   for(let j=0;j<sides;j++){
-    const k=(j+1)%sides;
-    tri(rim[j],crown,rim[k]);tri(base[j],rim[j],rim[k]);tri(base[j],rim[k],base[k]);
+    const i=8+16*j,next=8+16*((j+1)%sides);
+    tri(i+8,0,next+8);tri(i,i+8,next+8);tri(i,next+8,next);
   }
+  kit.length=off;
 }
 function walkRocks(s){
-  const kit=craftKit(),rand=rng(492+s.index*71);
+  const kit=walkStoneBuffer(1080*7),rand=rng(492+s.index*71);
   for(let i=0;i<1080;i++){
     const a=rand()*TAU,r=i<330?4.3+121*rand()**1.43:45+453*sqrt(rand());
     const x=cos(a)*r,z=sin(a)*r;
@@ -348,22 +332,22 @@ function walkRocks(s){
     const w=(.127+.53*rand()**2.3)*min(1,r*.045);
     walkStone(s,kit,rand,x,z,w,false);
   }
-  return new Float32Array(kit.vtx);
+  return kit.finish();
 }
 function walkRockTile(s,i,j){
   if(s.world&&(s.wild||hypot(i+.5,j+.5)>22)){
-    const kit=craftKit();
+    const kit=walkStoneBuffer(50*5);
     moonStones(s.world.origin,i,j,(x,z,w,seed)=>walkStone(s,kit,rng(seed^0xa37261fd),x,z,w,true));
-    return new Float32Array(kit.vtx);
+    return kit.finish();
   }
   const seed=walkSeed(i+s.index*6127,j-3931)*4294967296;
-  const kit=craftKit(),rand=rng(seed),count=29+floor(rand()*36);
+  const rand=rng(seed),count=29+floor(rand()*36),kit=walkStoneBuffer(count*5);
   for(let n=0;n<count;n++){
     const x=20*(i+rand()),z=20*(j+rand());
     if(abs(x)<3.2&&z>0&&z<6.1)continue;
     walkStone(s,kit,rand,x,z,.024+.16*rand()**3.26,true);
   }
-  return new Float32Array(kit.vtx);
+  return kit.finish();
 }
 function walkRockField(s){
   const p=walkCenter(s),cx=floor(p.x/20),cz=floor(p.z/20),old=s.stones;
@@ -381,38 +365,43 @@ function walkRockField(s){
   s.stones={mesh:s.mesh,tiles,cx,cz,data};
   return data;
 }
-function walkTracks(s){
-  const {vertex,vtx}=craftKit(),n=[0,1,0];
-  const ink=[73,68,65,8],edge=[184,177,165,8];
-  function tread(x,z,yaw,w,d,m,off=0){
+function walkTreadWriter(s,out,cursor=0){
+  return function tread(x,z,yaw,w,d,m,off=0){
     const a=cos(yaw),b=sin(yaw);
     function v(i,j){
       const u=x+i*w*a/2-(j*d/2+off)*b,t=z+i*w*b/2+(j*d/2+off)*a;
-      vertex([u,walkFloor(s.mesh,u,t)+.007,t],n,i,j,m);
+      const k=cursor;cursor+=12;
+      out[k]=u;out[k+1]=walkFloor(s.mesh,u,t)+.007;out[k+2]=t;
+      out[k+4]=1;out[k+6]=i;out[k+7]=j;
+      out[k+8]=out[k+9]=out[k+10]=m/255;out[k+11]=8;
     }
     v(-1,-1);v(-1,1);v(1,1);v(-1,-1);v(1,1);v(1,-1);
+  };
+}
+function walkTracks(s){
+  const built=s.trackMesh??={},ramp=!s.wild&&s.index===1,last=s.prints.at(-1);
+  if(built.data&&built.last===last&&built.mesh===s.mesh&&built.ramp===ramp)return built.data;
+  const count=(ramp?108:0)+s.prints.length*18;
+  if(!built.buffer||built.buffer.length<count*72){
+    const capacity=count?max(128,2**Math.ceil(Math.log2(count))):0;
+    built.buffer=new Float32Array(capacity*72);
   }
-  if(!s.wild&&s.index===1)for(let i=0;i<54;i++){
+  const tread=walkTreadWriter(s,built.buffer);
+  if(ramp)for(let i=0;i<54;i++){
     const t=i/53;
     const a=Math.atan2(2.65*6*t*(1-t),1.57),x=2.65*smooth(t),z=3.38+t*1.57;
     const axle=lerp(.51,.62,t);
-    for(const sign of [-1,1])tread(x+axle*sign*cos(a),z-axle*sign*sin(a),-a,.15,.029,ink);
-  }
-  if(s.rover)for(const {x,z,heading:a} of s.rover.track){
-    for(const sign of [-1,1]){
-      const u=x+.62*sign*cos(a),v=z+.62*sign*sin(a);
-      tread(u,v,a,.154,.051,ink);
-      tread(u,v,a,.147,.009,edge,.034);
-    }
+    for(const sign of [-1,1])tread(x+axle*sign*cos(a),z-axle*sign*sin(a),-a,.15,.029,73);
   }
   for(const {x,z,yaw} of s.prints){
     for(let i=-4;i<=4;i++){
       const w=abs(i)===4?.113:i>1?.136:.164;
-      tread(x,z,yaw,w,.029,ink,i*.036);
-      tread(x,z,yaw,w,.005,edge,i*.036+.016);
+      tread(x,z,yaw,w,.029,73,i*.036);
+      tread(x,z,yaw,w,.005,184,i*.036+.016);
     }
   }
-  return new Float32Array(vtx);
+  built.last=last;built.mesh=s.mesh;built.ramp=ramp;
+  return built.data=built.buffer.subarray(0,count*72);
 }
 
 // Use one skeleton for the shadow and the close-up first-person suit.

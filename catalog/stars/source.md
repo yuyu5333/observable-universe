@@ -2,6 +2,10 @@
 
 The offline file `star-data.js` contains 24,577 stellar entries adapted from the [HYG Database v4.0](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT) by [David Nash / Astronexus](https://github.com/astronexus). The source and the adapted star catalog are licensed under [Creative Commons Attribution–ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). See the [version-specific license notice](https://github.com/astronexus/HYG-Database/blob/main/hyg/version-info.md) and [field definitions](https://github.com/astronexus/HYG-Database/blob/main/hyg/README.md). Keep the attribution, license link and description of changes when redistributing this catalog. Share further adaptations of these data under the same or a compatible license.
 
+## Lunar sky
+
+A separate `moon-stars.js` file keeps the 6,922 rows with apparent magnitude at most 6.3 used by the lunar renderer. Each row stores right ascension, declination, the zero-based row number in `star-data.js`, visual magnitude and B−V. The subset shares the attribution and license above. Run `node catalog/stars/build-moon.mjs` after rebuilding the full catalog.
+
 ## Selection and limits
 
 The extract excludes the Sun and the source's unknown or dubious distances (zero or at least 100,000 parsecs). It retains stars within 200 light-years of the Sun as well as stars of apparent visual magnitude 7 or brighter. These groups overlap. The sample favors nearby and intrinsically bright stars. Its density cannot be extrapolated to measure stellar populations across the Milky Way. Multiple-star components may share coordinates. Historical parallax estimates may differ from modern measurements.

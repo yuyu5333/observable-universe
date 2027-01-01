@@ -177,7 +177,11 @@ function save(){
   if(!atlasStarted)return;
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
-    if(visit.walk?.lifting||visit.walk?.retryPosition||visit.loadingWalk)return;
+    if(visit.walk?.lifting||visit.walk?.retryPosition||visit.walk?.restoring||visit.loadingWalk)return;
+    if(visit.walk?.reel){
+      try{history.replaceState(null,'','#'+skyReelHash(visit.walk))}catch{}
+      return;
+    }
     // At a distant target, rounding the log radius and pan independently
     // would move a paused camera sideways when a shared URL reopens.
     const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift]
@@ -339,6 +343,7 @@ function selectObject(o,fromSearch=false){
   resetPilot();
   haltFlight({keepOrbit:fromSearch&&isEarthOrbit(o.id)});
   stopMove();stopTour();setSpin(false);closeSearch();closeOptions();showHover(null);
+  if(o===lunarAtlas||o.atlasFeature){openMoonAtlas(o.atlasFeature?.id);return}
   if(o===M31&&waitForM31(()=>selectObject(o,fromSearch)))return;
   if(typeof o.source==='number'||o.planet!==undefined){
     if(!m31.active){m31Frame(true);state={...baseState(),...M31_POSE};focus=null;m31SetRadius(M31_DISK)}
@@ -488,7 +493,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.target.closest('#options,#layers'))closeOptions();
 });
 const simplify=s=>s.toLowerCase().replace(/[\s'’\-−·]/g,'');
-const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','satellites','cupola','triple-transit','m87-star',
+const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','satellites','cupola','earthrise','lunar-atlas','lunar-eclipse','triple-transit','m87-star',
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
@@ -497,15 +502,17 @@ function suggestedObjects(){
   return [...new Set([...local,...standard])];
 }
 function searchSymbol(o){
+  if(isSkyReplay(o.id))return icon('dawn');
   if(o===walkEntry||o===roverEntry)return icon('walk');
   if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
-    o===moon?'moon':o===wormhole?'throat':blackHoles.includes(o)?'shadow':
+    o===moon||o===lunarAtlas||o.atlasFeature?'moon':o===wormhole?'throat':blackHoles.includes(o)?'shadow':
     multipleStars[o.id]?.outer?'triple':multipleStars[o.id]?'binary':'';
   return glyph?'<i aria-hidden="true" class="preview '+glyph+'"></i>':icon('locate');
 }
 function listMatches(){
+  if(search.value)resumeAtlasSurveys();
   haltFlight({keepOrbit:true});stopTour();stopMove();setSpin(false);
   closeOptions();const q=simplify(search.value);
   solarPicker($('#solar-picker'),!q&&solarRegion());
@@ -517,7 +524,9 @@ function listMatches(){
     const survey=m31Search(q);
     results.push(...searchSources(search.value));
     // HST names both the telescope and a field in Andromeda.
-    results=results[0]&&rating(results[0])<=0?results.concat(survey):survey.concat(results);
+    const exact=results[0]&&rating(results[0])<=0;
+    results=exact?results.concat(survey):survey.concat(results);
+    results=addLunarMatches(results,search.value,exact);
   }
   cursor=0;matches.hidden=false;search.setAttribute('aria-expanded','true');
   exploreButton.hidden=!!q;exploreButton.setAttribute('aria-expanded','true');
@@ -917,14 +926,16 @@ window.addEventListener('resize',resize);
 motionQuery.addEventListener?.('change',e=>{
   still=e.matches;
   if(!still)return;
-  if(visit.walk)skipWalkFlight();
+  if(visit.walk?.reel){visit.walk.reel.playing=false;dirty=true}
+  else if(visit.walk)skipWalkFlight();
+  if(visit.walk?.epoch)visit.walk.epoch.playing=false;
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   if(touring){stopTour();stopMove()}
   if(spinning)setSpin(false);
   if(visit.playing)setVisitPlaying(false);
 });
-let atlasStarted=false;
+let atlasStarted=false,deferDisks=false;
 function followFlightLink(){
   const p=new URLSearchParams(location.hash.slice(1)),route=p.get('flight');
   if(p.has('visit')||p.has('m31')||p.has('v'))return;
@@ -933,7 +944,9 @@ function followFlightLink(){
 }
 function launchAtlas(){
   initVisitControls();
-  restore();resize();prepareDisks();
+  restore();resize();
+  deferDisks=!!(visit.loadingWalk?.arrival||visit.walk);
+  if(!deferDisks)prepareDisks();
   $('main').inert=false;$('main').setAttribute('aria-busy',false);
   render();requestAnimationFrame(tick);atlasStarted=true;
   followFlightLink();
@@ -963,9 +976,44 @@ function catalogArrived(){
   }
   if(!matches.hidden&&search.value&&searchSources(search.value).some(o=>!results.includes(o)))listMatches();
 }
+// Keep mobile entry responsive while optional sky catalogs are arriving.
+// Downloads already in progress finish. Unstarted ones can wait behind a
+// lunar visit without canceling or refetching any file.
+function scheduleSurveyLoads(files,load){
+  let active=0,paused=false;
+  const queue=[];
+  const jobs=files.map(file=>new Promise(resolve=>queue.push({file,resolve})));
+  const priority=o=>/\/(stars|magellanic)\//.test(o.file.dataset.survey)?0:1;
+  queue.sort((a,b)=>priority(a)-priority(b));
+  function pump(){
+    while(!paused&&active<2&&queue.length){
+      const {file,resolve}=queue.shift();
+      active++;
+      const done=()=>{active--;resolve();pump()};
+      load(file).then(done,done);
+    }
+    if(!queue.length)surveys.hold=null;
+  }
+  surveys.hold=()=>{
+    if(!queue.length||paused||surveys.pending)return;
+    paused=true;$('#survey-state').hidden=true;
+    surveys.deferred=()=>{paused=false;$('#survey-state').hidden=false;pump()};
+  };
+  pump();
+  return jobs;
+}
+function resumeAtlasSurveys(){
+  const resume=surveys.deferred;
+  if(!resume)return;
+  surveys.deferred=null;
+  resume();
+}
 window.addEventListener('hashchange',()=>{
   if(!atlasStarted){launchLocalVisit();return}
   const h=new URLSearchParams(location.hash.slice(1));
+  const destination=h.get('visit')||h.get('body');
+  const lunar=moonView(destination)||isSkyReplay(destination)||[lunarAtlas.id,'moonwalk','yutu-2'].includes(destination);
+  if(!lunar||h.has('m31')||linkCatalogs(h).missing)resumeAtlasSurveys();
   const pending=!surveys.andromeda&&h.has('m31')?'andromeda':
     !surveys.loaded&&linkCatalogs(h).missing?'catalog':null;
   if(pending){
@@ -1017,7 +1065,7 @@ function launchLocalVisit(){
   const catalogs=linkCatalogs(h);
   if(catalogs.missing)return;
   const id=h.get('visit'),host=h.get('near'),course=h.get('course');
-  const local=id?id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
+  const local=id?isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
   if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
@@ -1037,16 +1085,35 @@ window.addEventListener('DOMContentLoaded',()=>{
   const priority=file=>Number(needed.stars&&linkSource(file)==='star'||
     needed.galaxies&&linkSource(file)==='galaxy');
   files.sort((a,b)=>priority(b)-priority(a));
-  const loads=files.map(file=>new Promise(resolve=>{
+  const load=file=>new Promise(resolve=>{
     const script=document.createElement('script');
-    script.src=file.dataset.survey;
+    script.src=file.dataset.survey;script.fetchPriority='low';
     script.onload=script.onerror=()=>{
       dirty=true;resolve();
       if(linkSource(file))catalogArrived();
     };
     document.head.append(script);
-  }));
-  // A slow download for another field must not block an M31 departure.
-  Promise.all(loads.filter((_,i)=>files[i].dataset.survey.startsWith('catalog/m31-'))).then(finishAndromeda);
-  Promise.all(loads).then(finishSurveys);
+  });
+  const local=moonView(visit.body)||visit.walk||visit.loadingWalk;
+  const first=files.map(()=>null);
+  const stars=()=>files.forEach((file,i)=>{
+    if(linkSource(file)==='star'&&!first[i])first[i]=load(file);
+  });
+  const rest=()=>{
+    surveys.wakeStars=null;
+    const loads=!location.hash&&min(W,H)<=760?scheduleSurveyLoads(files,load):files.map((file,i)=>first[i]||load(file));
+    // A slow download for another field must not block an M31 departure.
+    Promise.all(loads.filter((_,i)=>files[i].dataset.survey.startsWith('catalog/m31-'))).then(finishAndromeda);
+    Promise.all(loads).then(finishSurveys);
+  };
+  if(local){
+    $('#survey-state').hidden=true;
+    surveys.deferred=rest;
+    const brief=$('script[data-terrain*="/stars/moon-stars.js"]')?.dataset?.terrain;
+    if(brief){
+      surveys.wakeStars=()=>loadMoonStars(brief,stars);
+      if(visit.walk)surveys.wakeStars();
+    }else if(visit.loadingWalk)surveys.wakeStars=stars;
+    else stars();
+  }else rest();
 },{once:true});

@@ -15,15 +15,15 @@ function moonFine(x,y,z,step){
   return ((a>.00001?a*plane(y,z):0)+(b>.00001?b*plane(z,x):0)+
     (c>.00001?c*plane(x,y):0))/(a+b+c);
 }
-function moonTerrain(frame){
-  const ref=moonElevation(frame.lat,frame.lon);
+function moonTerrain(frame,elevation=moonElevation){
+  const ref=elevation(frame.lat,frame.lon);
   const aroundSite=lunarSites.some(site=>site.lat===frame.lat&&site.lon===frame.lon);
   function height(x,z,step=.5){
     const r=hypot(x,z),a=r/moonRadius,k=r?sin(a)/r:0,c=cos(a);
     const v=i=>c*frame.n[i]+k*(frame.e[i]*x+frame.s[i]*z);
     const X=v(0),Y=v(1),Z=v(2);
     const lat=Math.atan2(Y,hypot(X,Z))/RAD,lon=Math.atan2(X,Z)/RAD;
-    const sample=moonElevation(lat,lon);
+    const sample=elevation(lat,lon);
     // Outside the stereo survey, blend small simulated features into
     // the global terrain. Do not include them in elevation readouts.
     const weight=aroundSite?smooth((r-moonSiteFrame)/240):1;

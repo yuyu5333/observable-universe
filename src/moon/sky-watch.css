@@ -1,0 +1,132 @@
+/* Sky replay controls share the Moonwalk viewport and photo tool. */
+#walk-console.skywatch>:not(#sky-watch,#walk-card){display:none!important}
+#sky-watch{position:absolute;inset:0;pointer-events:none}
+#sky-top{position:absolute;top:max(var(--edge),env(safe-area-inset-top));left:max(var(--rim),env(safe-area-inset-left));right:max(var(--rim),env(safe-area-inset-right));display:flex;align-items:center;gap:14px}
+#sky-title h2{font-size:22px;line-height:1.2;margin:0 0 3px;letter-spacing:-.02em;font-weight:580}
+#sky-title small{font-size:12px;color:#c8d5e2}
+#sky-tools{margin-left:auto;display:flex;gap:8px}
+#sky-top button,#walk-console #sky-close{width:42px;padding:0}
+#sky-lock[aria-pressed=true],#sky-stars[aria-pressed=true]{color:var(--tint)}
+#sky-dock,#sky-source,#sky-message{position:absolute;left:50%;transform:translateX(-50%);pointer-events:auto;color:#ecf4ff;background:#070f1bea;border:1px solid var(--line);box-shadow:0 9px 40px #0005;backdrop-filter:blur(18px);border-radius:22px}
+#sky-dock{bottom:max(var(--edge),env(safe-area-inset-bottom));width:min(550px,100% - var(--rim) * 2);padding:12px 16px 14px;font-size:13px;font-variant-numeric:tabular-nums}
+#sky-readout,#sky-scrub,#sky-choices,#sky-source header,#moon-events,#walk-events{display:flex;align-items:center;gap:10px}
+#sky-readout{padding:0 4px}
+#sky-hint{position:absolute;bottom:calc(max(var(--edge),env(safe-area-inset-bottom)) + 144px);text-align:center;left:12px;right:12px;color:#bdcddc;font-size:12px}
+#sky-readout strong{font-weight:570;color:var(--tint)}
+#sky-time{margin-left:auto;color:#f2f7ff}
+#sky-metric{color:#bbccdc;font-size:12px}
+#sky-scrub{margin:3px 0 6px;gap:13px}
+#sky-track{flex:1;position:relative}
+#sky-clock{display:block;width:100%;height:37px;margin:0;touch-action:pan-y;cursor:pointer;accent-color:var(--tint)}
+#sky-ticks{position:absolute;inset:0 7px;pointer-events:none}
+#sky-ticks i{position:absolute;top:3px;width:1px;height:6px;background:#b6d5e8}
+#sky-dock #sky-play,#sky-dock #sky-rate{background:none;min-height:37px;padding:0;border:0;backdrop-filter:none}
+#sky-dock #sky-play{width:28px;color:var(--tint)}
+#sky-dock #sky-rate{min-width:43px}
+#sky-dock #sky-play svg{width:24px;height:24px}
+#sky-choices{gap:6px}
+#sky-dock #sky-choices button{flex:1;min-height:36px;padding:0 9px;font-size:13px;gap:6px}
+#sky-choices svg{width:15px;height:15px}
+#sky-dock #sky-leave{border-color:#9aeddb73;background:#113134ee;color:var(--tint)}
+#sky-source,#sky-message{width:min(478px,94vw);top:50%;transform:translate(-50%,-50%);max-height:88dvh;overflow:auto;padding:20px 24px;line-height:1.55;font-size:14px}
+#sky-message{width:auto;max-width:92vw;text-align:center}
+#sky-message{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;width:max-content}
+#sky-source h3{font-size:19px;font-weight:560;margin:0 auto 0 0}
+#sky-source a{display:block;width:fit-content;line-height:2;color:var(--tint)}
+#sky-source p{color:#c5d2e1}
+#sky-source b{color:#f5faff}
+#moon-events{gap:6px}
+#walk-sheet #moon-events button{flex:1;padding:0 6px;background:none;border-color:transparent;color:#b3d6ec;min-height:28px;font-size:12px}
+#walk-sheet #moon-events button:hover{color:var(--tint);border-color:var(--line)}
+#walk-events{margin-top:17px;padding-top:16px;border-top:1px solid var(--stroke);gap:12px}
+#walk-events button{position:relative;overflow:hidden;gap:12px;flex:1;justify-content:start;padding:10px 14px;text-align:left;border-radius:14px;background:linear-gradient(115deg,#08101d,#152a3b);border:1px solid var(--stroke)}
+#walk-events button:hover{border-color:#8eedde88}
+#walk-events button:last-child{background:linear-gradient(125deg,#0b0d17,#271f2c)}
+#walk-events span{display:grid;gap:3px}
+#walk-events b{font-size:15px;font-weight:570}
+#walk-events small{font-size:12px;color:#b5c6d9}
+#walk-events i:first-child{position:relative;width:50px;height:42px;overflow:hidden;border-radius:8px;background:radial-gradient(circle at 50% 39%,#8dd4ff 0 10%,#487ba9 13%,#14253d 17%,#02050a 20%)}
+#pick-rise i:first-child:after{content:'';position:absolute;inset:61% -20% -30%;border-radius:50%;transform:rotate(7deg);background:linear-gradient(#c7c6c6,#797b87 25%,#41454c)}
+#walk-events #pick-shadow i:first-child{background:radial-gradient(circle at 69% 26%,#fff 0 3%,#fff0c4a1 5%,transparent 26%),radial-gradient(circle,#02040a 36%,#ffeebc 39%,#f56930 42%,#38121d 49%,#02040b 68%)}
+#walk-events i:last-child{margin-left:auto;color:var(--a)}
+@media(max-width:620px),(max-height:520px){
+  #sky-title h2{font-size:17px}
+  #sky-title small{font-size:11px;line-height:1.13;display:block}
+  #sky-top{gap:9px}
+  #sky-tools{gap:5px}
+  #sky-top button{width:34px;min-height:34px}
+  #sky-top svg{width:17px}
+  #sky-tools #sky-full,#sky-tools #sky-hide{display:none}
+  #sky-dock{width:min(500px,100% - 20px);padding:11px 12px;border-radius:18px}
+  #sky-choices{gap:5px}
+  #sky-dock #sky-choices button{font-size:12px;padding:0 7px}
+  #sky-choices i{display:none}
+  #walk-events{gap:7px;padding-top:10px;margin-top:10px}
+  #walk-events button{gap:7px;padding:8px}
+  #walk-events small{font-size:10px}
+  #walk-events b{font-size:13px}
+  #walk-events i:first-child{width:34px;height:35px;flex:none}
+  #walk-events i:last-child{display:none}
+}
+@media(max-width:395px){
+  #sky-readout{font-size:11px;gap:6px}
+  #sky-metric{font-size:10px}
+  #sky-dock #sky-choices button{font-size:11px;padding:0 4px}
+  #sky-dock{padding:10px 8px}
+  #walk-events i:first-child{display:none}
+  #walk-events small{font-size:9px}
+  #moon-events{gap:1px}
+  #walk-sheet #moon-events button{font-size:11px;padding:0 2px}
+}
+@media(max-width:349px){
+  #walk-events{padding-top:6px;margin-top:6px}
+  #walk-events button{padding:6px}
+  #sky-choices{gap:4px}
+  #sky-readout{gap:4px;padding:0}
+  #sky-dock #sky-choices button{font-size:10px;padding:0 3px}
+  #sky-dock #sky-leave{flex-grow:1.21}
+  #sky-dock #sky-metric{font-size:9px}
+}
+@media(max-height:450px) and (orientation:landscape){
+  #walk-events{padding-top:7px;margin-top:6px}
+  #walk-events button{padding:6px 10px}
+  #sky-hint{top:61px;bottom:auto;left:15px;max-width:114px;text-align:left;font-size:11px}
+  #sky-dock{padding:5px 10px 8px;bottom:7px;font-size:11px}
+  #sky-dock #sky-choices button{min-height:30px}
+  #sky-clock,#sky-dock #sky-play,#sky-dock #sky-rate{height:29px;min-height:29px}
+  #sky-scrub{margin:0}
+  #sky-ticks i{top:1px;height:5px}
+  #moon-events{grid-column:1;grid-row:5}
+  #walk-sheet #moon-events button{font-size:10px;padding:0}
+}
+#walk-light[aria-expanded=true]{color:var(--tint);border-color:#82dec589}
+#epoch-panel{position:absolute;right:max(var(--rim),env(safe-area-inset-right));top:calc(max(var(--edge),env(safe-area-inset-top)) + 53px);width:268px;border:1px solid var(--line);border-radius:18px;background:#08111fdb;backdrop-filter:blur(18px);padding:7px 12px 11px;pointer-events:auto;font-size:12px;font-variant-numeric:tabular-nums}
+#epoch-panel>div{display:flex;align-items:center;gap:8px}
+#epoch-panel time{flex:1;color:#d8e5f8;letter-spacing:.01em}
+#epoch-panel button{min-height:30px;padding:0 9px;font-size:12px}
+#epoch-panel svg{width:17px;height:17px}
+#epoch-panel #epoch-watch{color:var(--tint)}
+#epoch-panel #epoch-close,#epoch-panel #epoch-controls button{padding:0;min-width:26px;background:none;border-color:transparent;backdrop-filter:none}
+#epoch-panel #epoch-play{color:var(--tint)}
+#epoch-panel #epoch-rate{width:42px}
+#epoch-slider{flex:1;width:0;margin:0;min-width:0;height:26px;accent-color:var(--tint);cursor:pointer}
+#epoch-actions{margin-top:5px}
+#epoch-actions button{flex:1}
+@media(max-width:700px),(max-height:450px){
+  #epoch-panel{top:calc(max(var(--edge),env(safe-area-inset-top)) + 45px);width:237px;padding:4px 9px 9px;font-size:11px}
+  #epoch-panel button{font-size:11px;min-height:27px}
+  #epoch-actions{margin-top:2px}
+}
+@media(max-width:519px){
+  #epoch-panel{top:calc(max(var(--edge),env(safe-area-inset-top)) + 86px)}
+  #epoch-panel:has(~ #moon-course:not([hidden])){margin-top:36px}
+}
+#sky-dock #sky-detail{font-size:11px;line-height:1;padding:0 9px;min-height:28px;font-weight:560;color:#96eadf;background:#103038;border-color:#7ce3de4a;white-space:nowrap}
+#sky-dock #sky-detail:disabled{color:#c1d5dd;background:none}
+@media(max-width:440px){
+  #sky-readout:has(#sky-detail:not([hidden])){gap:7px}
+  #sky-dock #sky-detail{font-size:10px;padding-inline:7px}
+}
+@media(max-width:365px){
+  #sky-readout:has(#sky-detail:not([hidden])) #sky-metric{display:none}
+}

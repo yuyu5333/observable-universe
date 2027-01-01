@@ -1,6 +1,10 @@
-#moon-go{position:absolute;top:calc(max(var(--edge),env(safe-area-inset-top)) + 54px);left:max(var(--rim),env(safe-area-inset-left));display:flex;gap:8px}
-#moon-go button{min-height:38px;font-size:13px}
-#moon-go i{color:var(--tint)}
+#moon-go,#walk-cameras{position:absolute;top:calc(max(var(--edge),env(safe-area-inset-top)) + 54px);left:max(var(--rim),env(safe-area-inset-left));display:flex;gap:8px}
+#moon-go button,#walk-cameras button{min-height:38px;font-size:13px}
+#moon-go i,#walk-cameras button[aria-pressed=true] i{color:var(--tint)}
+#walk-cameras{gap:0}
+#walk-cameras button:first-child{border-radius:12px 0 0 12px}
+#walk-cameras button:last-child{border-radius:0 12px 12px 0;margin-left:-1px}
+#walk-cameras button[aria-pressed=true]{position:relative;color:#bcfff4;background:#113436eb;border-color:#9aeddb79;z-index:1}
 #moon-go #moon-lift,#moon-deck :is(#moon-cruise,#moon-pilot){color:var(--tint);border-color:#9aeddb73;background:#0d292dcc}
 #moon-go #moon-lift:hover,#moon-deck :is(#moon-cruise,#moon-pilot):hover{background:#155054}
 #moon-lift.land i{transform:rotate(180deg)}
@@ -39,7 +43,7 @@
 #moon-legend span:last-child{margin-left:auto}
 #moon-legend span:not(:last-child):before{content:'';display:inline-block;margin-right:6px;width:8px;height:8px;border-radius:50%;background:#ffcd83}
 #moon-legend span:first-child:before{background:#80fff0}
-#moon-sites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#moon-sites{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 #moon-sites button{display:grid;justify-items:center;border-radius:13px;gap:2px;padding:10px 0;color:#fff}
 #moon-sites small{font-size:12px;font-weight:450;color:#b5c6d5}
 #moon-sites [aria-pressed=true]{border-color:#99eadaaa;background:#183439;color:var(--tint)}
@@ -56,8 +60,9 @@
   #moon-deck{left:auto;right:max(var(--rim),env(safe-area-inset-right));transform:none}
 }
 @media (max-width:700px),(max-height:450px){
-  #moon-go{top:calc(max(var(--edge),env(safe-area-inset-top)) + 45px);gap:6px}
-  #moon-go button{min-height:35px;font-size:12px}
+  #moon-go,#walk-cameras{top:calc(max(var(--edge),env(safe-area-inset-top)) + 45px)}
+  #moon-go{gap:6px}
+  #moon-go button,#walk-cameras button{min-height:35px;font-size:12px}
   #moon-deck{padding:10px;gap:7px;border-radius:17px;min-width:0}
   #moon-readings,#moon-manual,#moon-auto{gap:6px}
   #moon-readings{font-size:11px}
@@ -95,4 +100,12 @@
   #moon-sites button{padding:5px 0}
   #moon-plan{font-size:11px;flex-wrap:wrap;gap:2px}
   #moon-plan b{font-size:12px}
+}
+#moon-quality{display:flex;align-items:center;gap:7px;justify-content:center}
+#moon-quality #moon-detail-load{flex:none;color:#a8eae8;background:#0e222b;width:140px;min-height:40px;padding:0 8px;font-size:11px;letter-spacing:.005em}
+#moon-quality #moon-detail-load:hover{border-color:var(--tint)}
+@media(max-width:500px),(max-height:450px){
+  #moon-quality #moon-detail-load{width:119px;padding-inline:3px;font-size:10px}
+  #moon-quality{min-height:42px}
+  #moon-quality #moon-data{text-align:left;line-height:1.25}
 }
