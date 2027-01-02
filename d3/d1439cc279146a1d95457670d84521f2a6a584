@@ -1,0 +1,67 @@
+README.md
+  s_47f679b77beba2::t_b307286fca5c36 47-50,53
+catalog/walk/README.md
+  s_47f679b77beba2::t_ed4777647dfdc5 25-28,44
+index.html
+  s_47f679b77beba2::t_559f48e1b5c075 10-14,214-220,1403-1406,1415
+src/core/controls.js
+  s_47f679b77beba2::t_df577a4078f952 204,755-757,804-806
+src/core/scene.js
+  s_47f679b77beba2::t_2fd314ed7d2f62 84-107
+src/core/visits.js
+  s_47f679b77beba2::t_9b99c2dc10b4ce 27,142,145,164,192-200,378
+src/expeditions/registry.js
+  s_47f679b77beba2::t_0fe5da6d5cba0e 61
+src/flight/lunar-flight.js
+  s_47f679b77beba2::t_41f0463a363302 46-48,52,135,137,143,146-147,160,166,190-259,263-264,267-276,278-279,282,285-288,294-298
+src/moon/early-visit.js
+  s_47f679b77beba2::t_d50ba8d796a17a 9-17,23,93,120
+src/moon/moon-stream.js
+  s_47f679b77beba2::t_d00c1065a7a617 74,76-77,80
+src/moon/moon-travel.js
+  s_47f679b77beba2::t_9f07cfcd92b43f 61-64,97,118,138,156-157,242,287,342
+src/moon/moon-ui.js
+  s_47f679b77beba2::t_1947ee2aefc129 62-66,85,102,176,209,237
+src/moon/moon.js
+  s_47f679b77beba2::t_d8746f40dc34e0 39-95,349-351
+src/moon/sky-clock.js
+  s_47f679b77beba2::t_3197534a080f9c 13,80
+src/moon/walk-controls.js
+  s_47f679b77beba2::t_33ce53db219583 20,22-29,39-40,79-110,113-117,150,203,361,374-375,395,496
+src/moon/walk-view.js
+  s_47f679b77beba2::t_87ff7f1d1e4506 165-167
+src/moon/walk.css
+  s_47f679b77beba2::t_a6612d7c239a7e 5-62
+src/moon/walk.js
+  s_47f679b77beba2::t_be623a5f6b4c2e 86-89,242-247
+test.mjs
+  s_47f679b77beba2::t_ab214798b772f6 653-661,10748-11019
+web/atlas.css
+  s_47f679b77beba2::t_63761605358c8a 1277-1334
+web/explore.js
+  s_47f679b77beba2::t_546e9c3fbf01f0 1406,1521,1524,1543,1571-1579,1757,3620-3622,4406,4957-4959,5006-5008
+web/lunar-flight.js
+  s_47f679b77beba2::t_b93db2a5304a71 48-50,54,137,139,145,148-149,162,168,192-261,265-266,269-278,280-281,284,287-290,296-300
+web/missions.js
+  s_47f679b77beba2::t_f3bd96d836d415 907
+web/moon.js
+  s_47f679b77beba2::t_0001c9ffd31560 107-163,417-419,670,672-673,676,1806-1809,1962-1967,2260-2263,2296,2317,2337,2355-2356,2441,2486,2541,3199-3203,3222,3239,3313,3346,3374,5228,5295,5960,5962-5969,5979-5980,6019-6050,6053-6057,6090,6143,6301,6314-6315,6335,6436
+web/sky.js
+  s_47f679b77beba2::t_58a8aaa04d2692 1929-1937,1943,2013,2040,2292-2315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "d3d1439cc279146a1d95457670d84521f2a6a584",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  }
+}
