@@ -1,0 +1,190 @@
+catalog/comet/README.md
+  s_47f679b77beba2::t_d42b15d2f03833 1-40
+src/voyages/comet-software.js
+  s_47f679b77beba2::t_0907049a59feab 20,22,34-39,45-54,56,58-70,73,76,86
+  s_47f679b77beba2::t_927b4ced09c841 1-3,18-19,21,31-33,40-44,55,71-72,74-75,77-85,87-88,94-131
+  s_47f679b77beba2::t_2312773007ccad 4-17,23-30,57,89-93
+src/voyages/comet-data.js
+  s_47f679b77beba2::t_22bb72122fd76c 57-59
+  s_47f679b77beba2::t_5c96febfdff768 1-17,19-20,22-39,41-48,60-71
+  s_47f679b77beba2::t_2cee7e09d11b5e 49-56
+  s_47f679b77beba2::t_513cf5e111ebe0 18,21,40
+src/voyages/comet-scene.js
+  s_47f679b77beba2::t_f71367a9bb38b2 19
+  s_47f679b77beba2::t_025a60671485df 1-18,20-24,28,30,32-34
+  s_47f679b77beba2::t_14b87cdf3b04db 25-27,31
+  s_47f679b77beba2::t_56b1b6edb9d4c2 29
+catalog/comet/67p.js
+  s_47f679b77beba2::t_7cc42db6d4222c 2
+  s_47f679b77beba2::t_63dd2a810d21d8 1
+src/voyages/comet-gpu.js
+  s_47f679b77beba2::t_cc3adc62c9f432 67-74,85-88
+  s_47f679b77beba2::t_9201ea804bea6f 11,13-23,30-33,143,145,163-171,173-185,209-216,241
+  s_47f679b77beba2::t_56b1b6edb9d4c2 150,228-238
+  s_47f679b77beba2::t_83cdb20f55eeaa 267-317
+  s_47f679b77beba2::t_c33a1400889c6c 50,245-247
+  s_47f679b77beba2::t_f71367a9bb38b2 121,162,172
+  s_47f679b77beba2::t_0369355a44ee25 1-10,12,24-29,34-49,51-66,75-84,89-120,122-142,144,146-149,151-161,186-208,217-227,239-240,242-244,248-266
+src/voyages/comet-chart.js
+  s_47f679b77beba2::t_f71367a9bb38b2 41,44
+  s_47f679b77beba2::t_5224b3543d4e97 1-40,42-43,45-117
+index.html
+  s_47f679b77beba2::t_6e6247746b77ba 12,14,1470
+  s_47f679b77beba2::t_a5bae02fdf8218 99-100,961-972,974-978,984
+  s_47f679b77beba2::t_bb6debbc46f106 1472
+  s_47f679b77beba2::t_1ba2742c46ebe2 13,1471
+  s_47f679b77beba2::t_a71b4b9e8de086 1110
+  s_47f679b77beba2::t_175999dfd2eaf9 973
+  s_47f679b77beba2::t_8d83dc43bd9e48 1474
+src/voyages/launch.js
+  s_47f679b77beba2::t_a5bae02fdf8218 22-48
+  s_47f679b77beba2::t_a71b4b9e8de086 9
+  s_47f679b77beba2::t_34591b23d403e7 8,10-12
+  s_47f679b77beba2::t_775a6bd73f4107 83-87
+src/voyages/viewer.js
+  s_47f679b77beba2::t_14b87cdf3b04db 203
+catalog/comet/build.mjs
+  s_47f679b77beba2::t_513cf5e111ebe0 64-66
+  s_47f679b77beba2::t_2cee7e09d11b5e 90-93
+  s_47f679b77beba2::t_22bb72122fd76c 89
+  s_47f679b77beba2::t_aa65e30c906746 1-63,67-80,82-88,94-122
+  s_47f679b77beba2::t_82e61b41406388 81
+src/voyages/comet-deck.js
+  s_47f679b77beba2::t_d3f00443fb678b 1-17,19-37,39-41,51-69,79-111
+  s_47f679b77beba2::t_14b87cdf3b04db 38,42-50,70-78
+  s_47f679b77beba2::t_7f9cd889275a56 18
+src/voyages/comet-approach.js
+  s_47f679b77beba2::t_9fe0c80af0fac2 1-65
+README.md
+  s_47f679b77beba2::t_a71b4b9e8de086 9-10,13
+  s_47f679b77beba2::t_717242aee44a9a 14
+src/voyages/voyage.css
+  s_47f679b77beba2::t_775a6bd73f4107 33
+  s_47f679b77beba2::t_a5bae02fdf8218 42,44
+  s_47f679b77beba2::t_39eae9091d5aff 114-153
+src/voyages/comet-flight.js
+  s_47f679b77beba2::t_f71367a9bb38b2 9-13
+  s_47f679b77beba2::t_cc3adc62c9f432 93,109-124,130
+  s_47f679b77beba2::t_7845012914c61b 64-65
+  s_47f679b77beba2::t_95a898968b702d 1-8,14-63,66-92,94-108,125-129,131-133
+src/core/controls.js
+  s_47f679b77beba2::t_a5bae02fdf8218 530,783,1035
+test/voyages.mjs
+  s_47f679b77beba2::t_7a5040b3045c3d 364-409
+  s_47f679b77beba2::t_0f478454b82578 619-633
+  s_47f679b77beba2::t_d0452e058134d3 500-508
+  s_47f679b77beba2::t_0af8f593f2f00a 509-524
+  s_47f679b77beba2::t_6c0645a986aad0 463-479
+  s_47f679b77beba2::t_4abde3d991bb7a 564-584
+  s_47f679b77beba2::t_d19745d4283c76 439-462
+  s_47f679b77beba2::t_a53055b0cdcf88 585-618
+  s_47f679b77beba2::t_8ba63e6a7e9a65 480-498
+  s_47f679b77beba2::t_5c4874240c28c7 634-648
+  s_47f679b77beba2::t_563ea455a90584 536
+  s_47f679b77beba2::t_d68b09398b3fe5 550-563
+  s_47f679b77beba2::t_4028746a82dc38 410-438
+  s_47f679b77beba2::t_1b0dbadcb7f909 317-363
+  s_47f679b77beba2::t_46ebdb851e079c 499,525-535,537-549
+web/entries.mjs
+  s_47f679b77beba2::t_34591b23d403e7 24-25,190-193,195-200
+  s_47f679b77beba2::t_14b87cdf3b04db 194
+  s_47f679b77beba2::t_2b38ac5c2121d4 201
+src/core/visits.js
+  s_47f679b77beba2::t_a5bae02fdf8218 497
+src/voyages/comet-mesh.js
+  s_47f679b77beba2::t_f71367a9bb38b2 103
+  s_47f679b77beba2::t_43b1e5e81af809 95-102,104-109
+  s_47f679b77beba2::t_eab29eeeabb62d 1-94
+src/voyages/comet.css
+  s_47f679b77beba2::t_b26f837d3a04f5 1-23
+web/atlas.css
+  s_47f679b77beba2::t_4f4561be75292a 2626,2635,2637,2707-2746,2786-2809
+web/comet.js
+  s_47f679b77beba2::t_9b3fc55ef84fda 1-1110
+web/explore.js
+  s_47f679b77beba2::t_88634acbe14732 10-14,24-50,85-89,1991,4849,5102,5354
+web/voyage.js
+  s_47f679b77beba2::t_ae24548ec03ed2 455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4d01304a6d48c3cde5f2c53822d6a2e20caadcf9",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_025a60671485df": 68,
+    "t_0369355a44ee25": 68,
+    "t_0907049a59feab": 68,
+    "t_0af8f593f2f00a": 68,
+    "t_0f478454b82578": 68,
+    "t_140c5704eb8280": 68,
+    "t_14b87cdf3b04db": 68,
+    "t_159ae3746d4e39": 68,
+    "t_175999dfd2eaf9": 68,
+    "t_1b0dbadcb7f909": 68,
+    "t_1ba2742c46ebe2": 68,
+    "t_22bb72122fd76c": 68,
+    "t_2312773007ccad": 68,
+    "t_2a38c1154b479f": 68,
+    "t_2cee7e09d11b5e": 68,
+    "t_34591b23d403e7": 68,
+    "t_39eae9091d5aff": 68,
+    "t_3f15685bea8360": 68,
+    "t_4028746a82dc38": 68,
+    "t_43b1e5e81af809": 68,
+    "t_46ebdb851e079c": 68,
+    "t_4abde3d991bb7a": 68,
+    "t_4d3de2e0ef3a5f": 68,
+    "t_513cf5e111ebe0": 68,
+    "t_5224b3543d4e97": 68,
+    "t_563ea455a90584": 68,
+    "t_56b1b6edb9d4c2": 68,
+    "t_5c4874240c28c7": 68,
+    "t_5c96febfdff768": 68,
+    "t_63dd2a810d21d8": 68,
+    "t_6c0645a986aad0": 68,
+    "t_6e6247746b77ba": 68,
+    "t_775a6bd73f4107": 68,
+    "t_7845012914c61b": 68,
+    "t_7a5040b3045c3d": 68,
+    "t_7cc42db6d4222c": 68,
+    "t_7f9cd889275a56": 68,
+    "t_82e61b41406388": 68,
+    "t_83cdb20f55eeaa": 68,
+    "t_8ba63e6a7e9a65": 68,
+    "t_8d83dc43bd9e48": 68,
+    "t_8fbe615d6b00ad": 68,
+    "t_9201ea804bea6f": 68,
+    "t_927b4ced09c841": 68,
+    "t_95a898968b702d": 68,
+    "t_9fe0c80af0fac2": 68,
+    "t_a53055b0cdcf88": 68,
+    "t_a5bae02fdf8218": 68,
+    "t_a71b4b9e8de086": 68,
+    "t_aa65e30c906746": 68,
+    "t_b0d632c768c6b9": 68,
+    "t_b26f837d3a04f5": 68,
+    "t_bb6debbc46f106": 68,
+    "t_c33a1400889c6c": 68,
+    "t_cc3adc62c9f432": 68,
+    "t_d0452e058134d3": 68,
+    "t_d19745d4283c76": 68,
+    "t_d3f00443fb678b": 68,
+    "t_d42b15d2f03833": 68,
+    "t_d68b09398b3fe5": 68,
+    "t_e1ddc5468d17b0": 68,
+    "t_eab29eeeabb62d": 68,
+    "t_f3e9b1c7bac002": 68,
+    "t_f71367a9bb38b2": 68
+  }
+}
