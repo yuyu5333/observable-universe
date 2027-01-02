@@ -567,6 +567,7 @@ load('catalog/saturn/profile.js');
   assert(read('index.html').includes('data-terrain="web/comet.js?'));
   assert(!read('index.html').includes('src="web/comet.js?'));
   load('src/voyages/comet-scene.js');
+  load('src/voyages/philae-selector.js');
   load('src/voyages/comet-deck.js');
   run(`{
     const route=voyageLink(new URLSearchParams('flight=comet'));
@@ -1898,3 +1899,292 @@ run(`{
   voyageDialogKey(modal,{...e,key:'Escape'});
   assert.equal(stopped,2);assert.equal(cancelled,1);assert(!modal.open);
 }`);
+
+{
+  const product='catalog/comet/philae.js';
+  assert(existsSync(file(product)),'Fly with Philae along the two ESA reconstructions');
+  assert(gzipSync(read(product)).length<18000,'small, independently loaded trajectory');
+  load(product);
+  load('src/voyages/philae-track.js');
+  run(`{
+    // Independent SPICE samples in 67P/C-G_CK, with off-grid checks.
+    const states=[
+      [0,[-17169937,10150778,10689812]],
+      [6431.038,[-2378509,15467518,8220787]],
+      [21777.201,[4823820,-1194187,2062796]],
+      [25142.98,[2124798,-967212,502857]],
+      [25143.98,[2123468,-959272,497006]],
+      [25644.092,[2229473,-901127,389573]],
+      [27900.98,[2422859,-572916,-169830]],
+      [27921.574,[2426261,-570456,-172421]],
+      [31252.05,[2515874,-172416,-362550]],
+      [31826.98,[2450316,-85915,-337500]],
+      [32167,[2446492,-67884,-347674]],
+      [32177,[2446170,-67350,-347848]]
+    ];
+    for(const [sec,mm] of states){
+      const p=philaeState(sec);
+      assert(hypot(...add(mul(p.position,1e6),mm,-1))<5,'reconstruction sample '+sec);
+      assert(abs(hypot(...p.sun)-1)<1e-9);
+      assert(dot(cross(p.x,p.y),p.north)>.9999999);
+    }
+    assert(abs(philaeState(25143.9799).speed-1.0101)<.0001);
+    assert(abs(philaeState(25143.98).speed-.3298)<.001);
+    assert(abs(philaeState(32177).sun[1]+.383117)<.00001);
+    assert.equal(philaeAt(0).utc,'08:35:00');
+    assert.equal(philaeAt(40).utc,'15:34:04');
+    assert.equal(philaeAt(59).utc,'16:20:01');
+    assert.equal(philaeAt(81).utc,'17:25:27');
+    assert.equal(philaeAt(95).utc,'17:31:17');
+    let last=null;
+    for(let i=0;i<=1920;i++){
+      const p=philaeAt(i*.05);
+      assert(p.sec>=0&&p.sec<=32177&&(!last||p.sec>=last.sec-1e-8));
+      assert(hypot(...add(p.position,p.anchor,-1))<.00921,'display registration stays local');
+      if(last){
+        assert(dot(p.x,last.x)>.997);
+        if(abs(i*.05-40)<.075)assert(hypot(...add(p.anchor,last.anchor,-1))<.001);
+      }
+      last=p;
+    }
+  }`);
+}
+
+{
+  const product='catalog/comet/philae-attitude.js';
+  assert(existsSync(file(product)),'Use reconstructed attitudes only where supported');
+  load(product);
+  load('src/voyages/philae-attitude.js');
+  run(`{
+    const at=philaeAttitude;
+    for(const [sec,normal] of [
+      [0,[-.8466,.1494,.5108]],[8000,[-.76085,.40368,.50809]],
+      [12500,[.20383,.85565,.47572]],[24250,[.97636,-.2038,.07202]],
+      [25143.98,[.83122,-.45365,.32138]],[32177,[-.1447,-.5522,.8211]]
+    ]){
+      const p=at(sec);
+      assert(p.reconstructed,'kernel coverage '+sec);
+      assert(dot(p.up,normal)>.999,'attitude '+sec);
+    }
+    for(const sec of [2,6000,11000,15600,17900,22200,25130,25145,27176,31827]){
+      assert(!at(sec).reconstructed,'gaps are illustrative '+sec);
+    }
+    let last;
+    for(let t=0;t<=32177;t+=3){
+      const p=at(t);
+      assert(abs(hypot(...p.up)-1)<1e-8&&dot(cross(p.front,p.left),p.up)>.99999);
+      if(last)assert(dot(last.up,p.up)>.99,'continuous up at '+t);
+      last=p;
+    }
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/philae-craft.js')),'Tripod lander with solar hood');
+  load('src/voyages/philae-craft.js');
+  run(`{
+    for(const cheap of [true,false]){
+      const v=philaeCraft(cheap);
+      assert(v instanceof Float32Array&&v.length%36===0);
+      assert(v.every(isFinite));
+      assert(v.length/36<(cheap?1800:7100));
+      const feet=new Set();
+      for(let i=0;i<v.length;i+=12){
+        assert(abs(hypot(v[i+3],v[i+4],v[i+5])-1)<1e-4);
+        assert(hypot(v[i],v[i+1],v[i+2])<1.88);
+        if(v[i+2]<-.89)feet.add(round(3*Math.atan2(v[i+1],v[i])/TAU)+0);
+      }
+      assert.equal(feet.size,3);
+      assert(v.some((value,i)=>i%12===10&&value>4),'tiled solar arrays');
+    }
+  }`);
+}
+
+{
+  const product='catalog/comet/agilkia.js';
+  assert(existsSync(file(product)),'Local stereo terrain for the Philae corridor');
+  load(product);load('src/voyages/philae-terrain.js');
+  assert(gzipSync(read(product)).length<46000);
+  run(`{
+    const base=cometShape(),land=philaeTerrain(base);
+    assert(land.points.length/3<65536&&land.points.length>base.points.length);
+    assert(land.faces instanceof Uint16Array);
+    const counts=new Map();
+    for(let i=0;i<land.faces.length;i++){
+      const a=land.faces[i],b=land.faces[i%3===2?i-2:i+1];
+      assert(a!==b&&a*3<land.points.length);
+      const id=a*65536+b;
+      assert(!counts.has(id),'edges occur once per direction');
+      counts.set(id,1);
+    }
+    for(const id of counts.keys())assert(counts.has((id%65536)*65536+floor(id/65536)),'closed terrain');
+    for(const [t,x] of [[40,2.118923],[59,2.421636],[81,2.445372],[95,2.443005]]){
+      const [,y,z]=philaeAt(t).position;
+      const hit=cometImpact(land,[4,y,z],[-1,0,0]);
+      assert(abs(hit.point[0]-x)<.0012,'SHAP4S ray intercept at '+t);
+    }
+    console.log('Philae terrain is watertight. Plate count',land.faces.length/3);
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/philae-camera.js')),'Follow Philae all the way down');
+  load('src/voyages/philae-camera.js');
+  run(`{
+    const terrain=philaeTerrain(cometShape());
+    const flight=philaeRoute(terrain);
+    for(const t of [40,59,81,95]){
+      const p=philaeFrame(flight,t);
+      assert(abs(flight.clearance(p))<.00012,'visible contact at '+t);
+    }
+    const s={yaw:0,pitch:0,zoom:1};
+    for(let i=0;i<=384;i++){
+      const p=philaeFrame(flight,i/4);
+      if(i>=160)assert(flight.clearance(p)>=-1e-6);
+      for(const cam of ['chase','aboard','map']){
+        const c=philaeCamera(flight,p,s,cam,390,744);
+        assert(abs(dot(c.up,c.forward))<1e-6);
+        assert(abs(hypot(...c.right)-1)<1e-6);
+        assert(c.focal>0&&c.focal<7000);
+        if(cam==='chase'){
+          const target=voyagePoint(c,add(p.center,c.eye,-1));
+          assert(target&&abs(target.x-195)<2&&target.y>220&&target.y<470);
+        }
+        if(i%5===0){
+          const ray=norm(c.eye);
+          const hit=cometImpact(terrain,c.eye,ray);
+          assert(!hit,cam+' eye below terrain at '+p.time);
+        }
+      }
+    }
+    console.log('All Philae contact fits and three stabilized camera tracks passed.');
+  }`);
+}
+
+{
+  const request=run("voyageSearch.find(o=>o.id==='philae')");
+  assert(request&&request.link==='flight=comet&view=philae','directly discover the lander');
+  assert.match(read('index.html'),/data-terrain="web\/philae\.js/);
+  load('src/voyages/philae-map.js');
+  run(`{
+    assert.equal(philaePick({targets:[{x:36,y:63,width:74,t:40}]},10,75),40);
+    assert.equal(philaePick({targets:[{x:36,y:63,t:40}]},120,75),null);
+    assert.equal(philaePick({targets:[{x:36,y:63,t:40}]},31,65),40);
+    for(const cam of ['chase','aboard','map']){
+      const q=new URLSearchParams(philaeHash(cam));
+      assert.equal(q.get('view'),'philae');
+      assert.equal(philaeCam(q),cam);
+    }
+    assert.equal(philaeCam(new URLSearchParams('cam=__proto__')),'chase');
+    assert.equal(philaeCam(new URLSearchParams('cam=xyz')),'chase');
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/philae-ground.js')),'Resolved close-up material, free of derivative grids');
+  load('src/voyages/philae-ground.js');
+  run(`{
+    const texture=philaeStoneField(128);
+    assert.equal(texture.length,128*128*4);
+    assert.deepEqual(texture,philaeStoneField(128));
+    const metric=[0,1,2].map(k=>texture.reduce((s,x,i)=>s+(i%4===k?abs(x-128):0),0)/16384);
+    assert(metric[0]>7&&metric[1]>7&&metric[2]>8);
+    const mesh=philaeTerrain(cometShape()),f=philaeRoute(mesh);
+    const v=philaeStones(f);
+    assert(v.length/8>2000&&v.length/8<12000);
+    for(let i=0;i<v.length;i+=8){
+      const [x,y,z,r]=v.subarray(i,i+4);
+      assert(abs(x-f.ground(y,z))<1e-5);
+      assert(r<=.0012&&r>0);
+      for(const site of f.sites)assert(hypot(y-site.point[1],z-site.point[2])>.002+r);
+    }
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/philae-software.js')),'Depth-test the solar hood against the body in software');
+  load('src/voyages/philae-software.js');
+  run(`{
+    const terrain=bodyVertices(philaeTerrain(cometShape()));
+    const f=philaeRoute(terrain),w=448,h=300;
+    for(const t of [0,23,40,59,81,95]){
+      const p=philaeFrame(f,t);
+      const c=philaeCamera(f,p,{zoom:1,pitch:0,yaw:0},'chase',w,h);
+      const pixels=new Uint8ClampedArray(w*h*4),depth=new Float32Array(w*h);
+      paintBodySurface(terrain,p,c,w,h,pixels,depth);
+      const solid=depth.slice(),before=pixels.slice();
+      paintPhilae(p,c,w,h,pixels,depth);
+      let craft=0,shadow=0;
+      for(let j=0;j<w*h;j++){
+        assert(depth[j]>=solid[j]);
+        if(depth[j]>solid[j]+1){
+          assert.equal(pixels[4*j+3],255);
+          craft++;
+        }else if(before[4*j]-pixels[4*j]>20)shadow++;
+      }
+      assert(craft>410,'visible hardware '+t);
+      if(t===40)assert(shadow>50,'ground shadow');
+    }
+  }`);
+}
+
+{
+  // The linked landing time must never be used as a year-long orbit time
+  // while the optional replay is still being fetched or after it failed.
+  const make=Function('needSurfaceScript','$','$$','voyage','cometStops','still','philaeStops','makePhilaeReplay',
+    read('src/voyages/philae-selector.js')+';return installPhilae(voyage,{},[])');
+  const el={hidden:true,innerHTML:'',textContent:''};
+  let release;
+  const initial={yaw:-.44,pitch:.16,zoom:1.66,time:81};
+  const s={...initial,playing:false,mount:'follow',h:new URLSearchParams('view=philae&cam=map'),
+    listen(){},save(){},refresh(){},guide(){},pause(){this.playing=false},
+    reset(){this.yaw=this.pitch=0;this.zoom=1},seek(time){this.time=time}};
+  const replay=make(()=>new Promise(resolve=>{release=resolve}),()=>el,()=>[],s,[],false,[],()=>({}));
+  const request=replay.enter(true);
+  assert.equal(s.time,23,'show the mission date while waiting');
+  assert.equal(replay.bookmark().time,81);
+  assert.equal(replay.bookmark().yaw,-.44);
+  assert.equal(replay.hash(),'&view=philae&cam=map');
+  replay.cancel();release();await request;
+  assert.equal(s.mount,'follow');
+  assert.equal(s.time,23);
+  assert.equal(replay.hash(),'');
+}
+
+{
+  run(`{
+    // Rapid SPK transitions fall on the UTC second boundaries. Position
+    // quantization must not show up as large velocity spikes between knots.
+    for(const [sec,v] of [
+      [27900.427,[.17351751,.11736544,-.12130638]],
+      [27901.013,[.16631259,.11960964,-.12606227]],
+      [31826.427,[.01390152,.05004807,-.04276071]],
+      [31827.013,[.0092688,.0531882,-.04180709]]
+    ])assert(hypot(...add(philaeState(sec).velocity,v,-1))<.0001,'velocity at '+sec);
+  }`);
+}
+
+{
+  load('src/voyages/philae-replay.js');
+  run(`{
+    assert(philaeFacts(philaeAt(40)).includes('1.010 → 0.330 m/s'),'show arrival and rebound separately');
+    assert(philaeFacts(philaeAt(95)).includes('Arrival'));
+    assert.equal(philaeTip(philaeAt(79),'map'),'Earlier contacts unresolved');
+    assert.equal(philaeTip(philaeAt(40),'map'),'Tap the path or a site');
+  }`);
+}
+
+{
+  // An optional shader can fail at first draw on an otherwise usable
+  // WebGL device. The software renderer must take over on the same frame.
+  let disposed=0,rendered=0;
+  const noop=()=>{};
+  const fallback=Function('drawVoyageSky','cometToSky','dot','renderCometCPU','console',
+    read('src/voyages/comet-scene.js')+';return drawCometScene')
+    (noop,noop,()=>0,()=>{rendered++},{warn:noop});
+  const scene={gpu:{lost:()=>false,draw(){throw Error('No optional shader')},dispose(){disposed++}}};
+  const p={philae:{mesh:{}},camera:{},cam:'chase'};
+  for(let i=0;i<2;i++)fallback(scene,{mount:'philae',keys:new Set()},p,{},320,568);
+  assert.equal(rendered,2);
+  assert.equal(disposed,1);
+}

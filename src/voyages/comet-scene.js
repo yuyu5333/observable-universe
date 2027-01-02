@@ -20,15 +20,24 @@ function drawCometGas(ctx,p,c){
   ctx.restore();
 }
 function drawCometScene(scene,s,p,ctx,w,h){
-  scene.jets=s.emit;
+  scene.jets=!p.philae&&s.emit;
+  scene.mesh=p.philae?.mesh||s.shape;
   if(s.mount==='orbit')return drawCometChart(scene,s,p,ctx,w,h);
-  const end=s.mount==='ride'?cometRide(s.site,s,w,h):cometFollow(p,s,w,h);
+  const end=p.camera||(s.mount==='ride'?cometRide(s.site,s,w,h):cometFollow(p,s,w,h));
   const a=s.approach;
   const c=scene.camera=a?cometApproach(a.from,end,a.path,a.t):end;
   drawVoyageSky(ctx,cometToSky(c,p),scene.stars,.95);
   if((!scene.gpu||scene.gpu.lost())&&(s.mount==='follow'||a)&&scene.jets&&hypot(...c.eye)>2.9)drawCometGas(ctx,p,c);
   if(dot(p.sun,c.forward)>.14)voyageSun(ctx,c,p.sun,.00465/p.au,.85);
   const frozen=!s.playing&&!a&&!s.keys.size;
-  if(scene.gpu&&!scene.gpu.lost())scene.gpu.draw(ctx,p,c,frozen);
-  else renderCometCPU(scene,ctx,p,c,frozen);
+  if(scene.gpu&&!scene.gpu.lost()){
+    try{scene.gpu.draw(ctx,p,c,frozen);return}
+    catch(error){
+      // Lander shaders are compiled on demand. Preserve the active
+      // camera and clock even if a driver rejects that separate pass.
+      console.warn('Continuing with the software comet projection.',error);
+      scene.gpu.dispose();scene.gpu=null;
+    }
+  }
+  renderCometCPU(scene,ctx,p,c,frozen);
 }

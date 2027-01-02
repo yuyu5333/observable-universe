@@ -90,7 +90,12 @@ function paintBodySurface(mesh,p,c,w,h,pixels,depth){
         const gx=A+(xf+sx*xr+sy*xu)/iv,gy=B+(yf+sx*yr+sy*yu)/iv;
         const coarse=gravel[(floor(gx*97)&255)+(floor(gy*97)&255)*256];
         const fine=gravel[(floor(gy*569)&255)+(floor(gx*569)&255)*256];
-        const grain=coarse*(1+(fine-1)*min(1,.38*iv));
+        let grain=coarse*(1+(fine-1)*min(1,.38*iv));
+        if(iv>7&&p.philae){
+          const medium=gravel[(floor(gx*6583)&255)+256*(floor(gy*6583)&255)];
+          const dust=gravel[(floor(gy*55210)&255)+256*(floor(gx*55210)&255)];
+          grain*=.95+(medium-1)*.64+(dust-1)*.87;
+        }
         const light=albedo*(mesh.material==='icy'?1+(grain-1)*.31:grain);
         pixels[j*4]=2+209*light;
         pixels[j*4+1]=6+191*light;

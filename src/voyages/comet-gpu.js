@@ -37,7 +37,11 @@ precision highp float;
 precision highp sampler2DShadow;
 precision highp sampler3D;
 uniform sampler3D grain;
-uniform sampler2DShadow shade;
+uniform sampler2DShadow shade,landerDepth,nearDepth;
+uniform sampler2D gravel;
+uniform bool closeSurface;
+uniform bool castLander;
+uniform vec3 landerCenter;
 uniform vec3 eye,sun;
 uniform mat3 solar;
 uniform float activity;
@@ -75,15 +79,42 @@ void main(){
   vec3 tx=cross(dpdy,normal),ty=cross(normal,dpdx);
   float det=dot(dpdx,tx);
   vec3 gradient=sign(det)*(dFdx(height)*tx+dFdy(height)*ty)/max(abs(det),1e-11);
-  vec3 detail=normalize(normal-gradient*(.69+region*.58));
+  vec3 detail=normalize(normal-gradient*(.69+region*.58)*smoothstep(.018,.11,length(v-eye)));
+  float tint=1.;
+  if(closeSurface){
+    // Continuous, mipmapped slopes at three scales. The optical detail
+    // here is illustrative and stays registered to the comet.
+    vec2 uv=v.yz+v.x*vec2(.162,.074);
+    mat2 rotate=mat2(.8,-.6,.6,.8);
+    vec3 bulk=texture(gravel,uv*52.).rgb-.5;
+    vec3 soil=texture(gravel,rotate*uv*181.).rgb-.5;
+    vec3 sand=texture(gravel,uv*835.).rgb-.5;
+    float gain=1.-smoothstep(.047,.165,length(eye-v));
+    vec2 slope=bulk.xy*.95+soil.xy*rotate*1.32+sand.xy*1.14;
+    vec3 perturb=vec3(dot(slope,vec2(.162,.074)),slope);
+    detail=normalize(detail+gain*(perturb-normal*dot(perturb,normal)));
+    tint=mix(1.,clamp(.91+.55*bulk.z+.61*soil.z+.5*sand.z,.45,1.32),gain);
+  }
   float angle=max(dot(normal,sun),0.);
   float vis=shadow(v,angle);
+  if(castLander){
+    vec3 pos=((v-landerCenter)*solar)*1000.;
+    float edge=max(abs(pos.x),abs(pos.y));
+    if(edge<26.){
+      vec3 tile=vec3(pos.xy/54.+.5,.5-pos.z/6400.-.000002);
+      vis=mix(texture(nearDepth,tile),vis,smoothstep(20.,26.,edge));
+    }
+    if(edge<1.74&&pos.z<1.8){
+      vec3 coord=vec3(pos.xy/3.6+.5,clamp(.5-.25*pos.z,.001,.999));
+      vis*=texture(landerDepth,coord);
+    }
+  }
   float l=max(dot(detail,sun),0.);
   float m=max(.05,dot(detail,view));
   float rim=pow(1.-max(dot(normal,view),0.),3.);
   float response=mix(sqrt(l),l/(.44*m+l+.13),.46)*smoothstep(-.21,.08,dot(normal,sun));
   float albedo=(.86+.27*(region-.5)+.14*(lo+mid-1.)+.12*(hi-.5)+.14*(fleck-.5)
-    +.16*(micro-.5)+.15*(fine-.5)-.15*split)*light;
+    +.16*(micro-.5)+.15*(fine-.5)-.15*split)*light*tint;
   vec3 baseColor=mix(vec3(.72,.735,.76),vec3(1.,.87,.73),.43+.46*lo);
   vec3 direct=baseColor*1.13*albedo*response*vis;
   vec3 ambient=vec3(.093,.126,.17)*albedo*(.39+.54*light+.39*rim);
@@ -142,7 +173,9 @@ function makeCometGPU(scene){
   const shade=program(`#version 300 es
     ${cometPlacement}
     uniform mat3 solar;
-    void main(){gl_Position=vec4((placed()*solar)*vec3(1.,1.,-1.)/3.2,1.);}`,
+    uniform vec3 origin;
+    uniform float width;
+    void main(){gl_Position=vec4(((placed()-origin)*solar)*vec3(1./width,1./width,-.3125),1.);}`,
     `#version 300 es
     precision highp float;
     void main(){}`);
@@ -154,7 +187,8 @@ function makeCometGPU(scene){
     gl.bindVertexArray(v);return v;
   };
   const solid=vao();
-  kit.buffer(scene.mesh.vertices);
+  let uploaded=scene.mesh,lander;
+  const solidData=kit.buffer(scene.mesh.vertices);
   kit.attribute(0,3,7,0);kit.attribute(1,3,7,3);kit.attribute(2,1,7,6);
   const indices=keep('Buffer',gl.createBuffer());
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
@@ -167,15 +201,15 @@ function makeCometGPU(scene){
   const anchors=kit.buffer(sources.byteLength,gl.DYNAMIC_DRAW);
   kit.attribute(3,4,8,0,1);kit.attribute(4,4,8,4,1);
   let count=0;
-  const sortBlocks=c=>{
+  const sortBlocks=(c,set=sources)=>{
     const [x,y,z]=c.eye;
     const minSize=min(c.w,c.h)<550?1.58:1.28;
     const density=(c.focal/minSize)**2;
     count=0;
-    for(let i=0;i<sources.length;i+=8){
-      const dx=sources[i]-x,dy=sources[i+1]-y,dz=sources[i+2]-z;
-      if(sources[i+3]**2*density<dx*dx+dy*dy+dz*dz)continue;
-      for(let j=0;j<8;j++)visible[count*8+j]=sources[i+j];
+    for(let i=0;i<set.length;i+=8){
+      const dx=set[i]-x,dy=set[i+1]-y,dz=set[i+2]-z;
+      if(set[i+3]**2*density<dx*dx+dy*dy+dz*dz)continue;
+      for(let j=0;j<8;j++)visible[count*8+j]=set[i+j];
       count++;
     }
     if(count){
@@ -206,6 +240,9 @@ function makeCometGPU(scene){
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){kit.dispose();return null}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(rock.id);gl.uniform1i(rock.loc.grain,0);gl.uniform1i(rock.loc.shade,1);
+  gl.uniform1i(rock.loc.landerDepth,1);
+  gl.uniform1i(rock.loc.nearDepth,1);gl.uniform1i(rock.loc.gravel,3);
+  kit.texture(3,1,1,new Uint8Array([128,128,128,255]));
   function triangles(){
     gl.bindVertexArray(solid);
     gl.drawElements(gl.TRIANGLES,scene.mesh.faces.length,gl.UNSIGNED_SHORT,0);
@@ -238,18 +275,43 @@ function makeCometGPU(scene){
     }
     const r=bodyShadowFrame(p.sun),light=[...r.x,...r.y,...p.sun];
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-    sortBlocks(c);
+    if(scene.mesh!==uploaded){
+      gl.bindVertexArray(solid);
+      gl.bindBuffer(gl.ARRAY_BUFFER,solidData);
+      gl.bufferData(gl.ARRAY_BUFFER,scene.mesh.vertices,gl.STATIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,scene.mesh.faces,gl.STATIC_DRAW);
+      uploaded=scene.mesh;
+    }
+    if(p.philae){
+      lander||=philaeGPU(kit,p.philae);
+      if(p.cam!=='map'&&p.time>22)sortBlocks(c,lander.rocks);else count=0;
+    }else sortBlocks(c);
+    const cast=p.philae&&p.time>26&&p.cam!=='map'&&lander.cast(p,light);
     gl.useProgram(shade.id);gl.uniformMatrix3fv(shade.loc.solar,false,light);
+    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
+    if(cast){
+      gl.uniform3fv(shade.loc.origin,p.center);gl.uniform1f(shade.loc.width,.027);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,lander.tile);
+      gl.viewport(0,0,768,768);gl.clear(gl.DEPTH_BUFFER_BIT);
+      triangles();
+    }
+    gl.uniform3f(shade.loc.origin,0,0,0);gl.uniform1f(shade.loc.width,3.2);
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);
     gl.viewport(0,0,size,size);gl.clear(gl.DEPTH_BUFFER_BIT);
     // With a closed mesh the back side gives a second depth surface.
     // This keeps grazing sunlight from casting a grid on the lit face.
-    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);triangles();
+    triangles();
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,kit.surface.width,kit.surface.height);
     gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     setup(rock,c,p);gl.uniformMatrix3fv(rock.loc.solar,false,light);
+    gl.uniform1i(rock.loc.castLander,cast?1:0);
+    gl.uniform1i(rock.loc.landerDepth,cast?2:1);
+    gl.uniform1i(rock.loc.nearDepth,cast?4:1);
+    gl.uniform1i(rock.loc.closeSurface,!!p.philae&&p.cam!=='map'?1:0);
+    if(cast)gl.uniform3fv(rock.loc.landerCenter,p.center);
     triangles();
+    if(p.philae)lander.draw(p,c,light);
     if(scene.jets){
       gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);

@@ -9,6 +9,7 @@ function renderCometCPU(scene,ctx,p,c,still){
   }
   const {z,image,paint,board}=scene.cpu;
   paintBodySurface(scene.mesh,p,c,w,h,image.data,z);
+  if(p.philae&&p.cam==='chase')paintPhilae(p,c,w,h,image.data,z);
   paint.putImageData(image,0,0);
   ctx.drawImage(board,0,0,c.w,c.h);
   if(!scene.jets)return;

@@ -204,7 +204,23 @@ export const bundles={
     'src/voyages/comet-gpu.js',
     'src/voyages/comet-chart.js',
     'src/voyages/comet-scene.js',
+    'src/voyages/philae-selector.js',
     'src/voyages/comet-deck.js'
+  ],
+  'web/philae.js':[
+    'catalog/comet/philae.js',
+    'catalog/comet/philae-attitude.js',
+    'catalog/comet/agilkia.js',
+    'src/voyages/philae-track.js',
+    'src/voyages/philae-attitude.js',
+    'src/voyages/philae-terrain.js',
+    'src/voyages/philae-craft.js',
+    'src/voyages/philae-camera.js',
+    'src/voyages/philae-ground.js',
+    'src/voyages/philae-gpu.js',
+    'src/voyages/philae-map.js',
+    'src/voyages/philae-software.js',
+    'src/voyages/philae-replay.js'
   ],
   'web/star.js':[
     'catalog/stellar/tracks.js',

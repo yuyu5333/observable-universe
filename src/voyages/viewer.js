@@ -17,7 +17,7 @@ function beginVoyage(s){
   Object.assign(s,readVoyageTime(s.h,s.duration,still));
   s.save=()=>{
     if(voyage!==s)return;
-    const url=voyageSnapshot(s,Object.values(flags).map(Number).join(''),module.hash?.(s)||'');
+    const url=voyageSnapshot(module.bookmark?.()||s,Object.values(flags).map(Number).join(''),module.hash?.(s)||'');
     if(url!==location.hash)try{history.replaceState(null,'',url)}catch{}
   };
   const saveSoon=()=>{clearTimeout(timer);timer=setTimeout(s.save,200)};

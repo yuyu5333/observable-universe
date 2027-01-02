@@ -306,6 +306,7 @@ function renderCometCPU(scene,ctx,p,c,still){
   }
   const {z,image,paint,board}=scene.cpu;
   paintBodySurface(scene.mesh,p,c,w,h,image.data,z);
+  if(p.philae&&p.cam==='chase')paintPhilae(p,c,w,h,image.data,z);
   paint.putImageData(image,0,0);
   ctx.drawImage(board,0,0,c.w,c.h);
   if(!scene.jets)return;
@@ -366,7 +367,11 @@ precision highp float;
 precision highp sampler2DShadow;
 precision highp sampler3D;
 uniform sampler3D grain;
-uniform sampler2DShadow shade;
+uniform sampler2DShadow shade,landerDepth,nearDepth;
+uniform sampler2D gravel;
+uniform bool closeSurface;
+uniform bool castLander;
+uniform vec3 landerCenter;
 uniform vec3 eye,sun;
 uniform mat3 solar;
 uniform float activity;
@@ -404,15 +409,42 @@ void main(){
   vec3 tx=cross(dpdy,normal),ty=cross(normal,dpdx);
   float det=dot(dpdx,tx);
   vec3 gradient=sign(det)*(dFdx(height)*tx+dFdy(height)*ty)/max(abs(det),1e-11);
-  vec3 detail=normalize(normal-gradient*(.69+region*.58));
+  vec3 detail=normalize(normal-gradient*(.69+region*.58)*smoothstep(.018,.11,length(v-eye)));
+  float tint=1.;
+  if(closeSurface){
+    // Continuous, mipmapped slopes at three scales. The optical detail
+    // here is illustrative and stays registered to the comet.
+    vec2 uv=v.yz+v.x*vec2(.162,.074);
+    mat2 rotate=mat2(.8,-.6,.6,.8);
+    vec3 bulk=texture(gravel,uv*52.).rgb-.5;
+    vec3 soil=texture(gravel,rotate*uv*181.).rgb-.5;
+    vec3 sand=texture(gravel,uv*835.).rgb-.5;
+    float gain=1.-smoothstep(.047,.165,length(eye-v));
+    vec2 slope=bulk.xy*.95+soil.xy*rotate*1.32+sand.xy*1.14;
+    vec3 perturb=vec3(dot(slope,vec2(.162,.074)),slope);
+    detail=normalize(detail+gain*(perturb-normal*dot(perturb,normal)));
+    tint=mix(1.,clamp(.91+.55*bulk.z+.61*soil.z+.5*sand.z,.45,1.32),gain);
+  }
   float angle=max(dot(normal,sun),0.);
   float vis=shadow(v,angle);
+  if(castLander){
+    vec3 pos=((v-landerCenter)*solar)*1000.;
+    float edge=max(abs(pos.x),abs(pos.y));
+    if(edge<26.){
+      vec3 tile=vec3(pos.xy/54.+.5,.5-pos.z/6400.-.000002);
+      vis=mix(texture(nearDepth,tile),vis,smoothstep(20.,26.,edge));
+    }
+    if(edge<1.74&&pos.z<1.8){
+      vec3 coord=vec3(pos.xy/3.6+.5,clamp(.5-.25*pos.z,.001,.999));
+      vis*=texture(landerDepth,coord);
+    }
+  }
   float l=max(dot(detail,sun),0.);
   float m=max(.05,dot(detail,view));
   float rim=pow(1.-max(dot(normal,view),0.),3.);
   float response=mix(sqrt(l),l/(.44*m+l+.13),.46)*smoothstep(-.21,.08,dot(normal,sun));
   float albedo=(.86+.27*(region-.5)+.14*(lo+mid-1.)+.12*(hi-.5)+.14*(fleck-.5)
-    +.16*(micro-.5)+.15*(fine-.5)-.15*split)*light;
+    +.16*(micro-.5)+.15*(fine-.5)-.15*split)*light*tint;
   vec3 baseColor=mix(vec3(.72,.735,.76),vec3(1.,.87,.73),.43+.46*lo);
   vec3 direct=baseColor*1.13*albedo*response*vis;
   vec3 ambient=vec3(.093,.126,.17)*albedo*(.39+.54*light+.39*rim);
@@ -471,7 +503,9 @@ function makeCometGPU(scene){
   const shade=program(`#version 300 es
     ${cometPlacement}
     uniform mat3 solar;
-    void main(){gl_Position=vec4((placed()*solar)*vec3(1.,1.,-1.)/3.2,1.);}`,
+    uniform vec3 origin;
+    uniform float width;
+    void main(){gl_Position=vec4(((placed()-origin)*solar)*vec3(1./width,1./width,-.3125),1.);}`,
     `#version 300 es
     precision highp float;
     void main(){}`);
@@ -483,7 +517,8 @@ function makeCometGPU(scene){
     gl.bindVertexArray(v);return v;
   };
   const solid=vao();
-  kit.buffer(scene.mesh.vertices);
+  let uploaded=scene.mesh,lander;
+  const solidData=kit.buffer(scene.mesh.vertices);
   kit.attribute(0,3,7,0);kit.attribute(1,3,7,3);kit.attribute(2,1,7,6);
   const indices=keep('Buffer',gl.createBuffer());
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
@@ -496,15 +531,15 @@ function makeCometGPU(scene){
   const anchors=kit.buffer(sources.byteLength,gl.DYNAMIC_DRAW);
   kit.attribute(3,4,8,0,1);kit.attribute(4,4,8,4,1);
   let count=0;
-  const sortBlocks=c=>{
+  const sortBlocks=(c,set=sources)=>{
     const [x,y,z]=c.eye;
     const minSize=min(c.w,c.h)<550?1.58:1.28;
     const density=(c.focal/minSize)**2;
     count=0;
-    for(let i=0;i<sources.length;i+=8){
-      const dx=sources[i]-x,dy=sources[i+1]-y,dz=sources[i+2]-z;
-      if(sources[i+3]**2*density<dx*dx+dy*dy+dz*dz)continue;
-      for(let j=0;j<8;j++)visible[count*8+j]=sources[i+j];
+    for(let i=0;i<set.length;i+=8){
+      const dx=set[i]-x,dy=set[i+1]-y,dz=set[i+2]-z;
+      if(set[i+3]**2*density<dx*dx+dy*dy+dz*dz)continue;
+      for(let j=0;j<8;j++)visible[count*8+j]=set[i+j];
       count++;
     }
     if(count){
@@ -535,6 +570,9 @@ function makeCometGPU(scene){
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){kit.dispose();return null}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(rock.id);gl.uniform1i(rock.loc.grain,0);gl.uniform1i(rock.loc.shade,1);
+  gl.uniform1i(rock.loc.landerDepth,1);
+  gl.uniform1i(rock.loc.nearDepth,1);gl.uniform1i(rock.loc.gravel,3);
+  kit.texture(3,1,1,new Uint8Array([128,128,128,255]));
   function triangles(){
     gl.bindVertexArray(solid);
     gl.drawElements(gl.TRIANGLES,scene.mesh.faces.length,gl.UNSIGNED_SHORT,0);
@@ -567,18 +605,43 @@ function makeCometGPU(scene){
     }
     const r=bodyShadowFrame(p.sun),light=[...r.x,...r.y,...p.sun];
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-    sortBlocks(c);
+    if(scene.mesh!==uploaded){
+      gl.bindVertexArray(solid);
+      gl.bindBuffer(gl.ARRAY_BUFFER,solidData);
+      gl.bufferData(gl.ARRAY_BUFFER,scene.mesh.vertices,gl.STATIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,scene.mesh.faces,gl.STATIC_DRAW);
+      uploaded=scene.mesh;
+    }
+    if(p.philae){
+      lander||=philaeGPU(kit,p.philae);
+      if(p.cam!=='map'&&p.time>22)sortBlocks(c,lander.rocks);else count=0;
+    }else sortBlocks(c);
+    const cast=p.philae&&p.time>26&&p.cam!=='map'&&lander.cast(p,light);
     gl.useProgram(shade.id);gl.uniformMatrix3fv(shade.loc.solar,false,light);
+    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);
+    if(cast){
+      gl.uniform3fv(shade.loc.origin,p.center);gl.uniform1f(shade.loc.width,.027);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,lander.tile);
+      gl.viewport(0,0,768,768);gl.clear(gl.DEPTH_BUFFER_BIT);
+      triangles();
+    }
+    gl.uniform3f(shade.loc.origin,0,0,0);gl.uniform1f(shade.loc.width,3.2);
     gl.bindFramebuffer(gl.FRAMEBUFFER,target);
     gl.viewport(0,0,size,size);gl.clear(gl.DEPTH_BUFFER_BIT);
     // With a closed mesh the back side gives a second depth surface.
     // This keeps grazing sunlight from casting a grid on the lit face.
-    gl.enable(gl.CULL_FACE);gl.cullFace(gl.FRONT);triangles();
+    triangles();
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,kit.surface.width,kit.surface.height);
     gl.enable(gl.CULL_FACE);gl.cullFace(gl.BACK);
     setup(rock,c,p);gl.uniformMatrix3fv(rock.loc.solar,false,light);
+    gl.uniform1i(rock.loc.castLander,cast?1:0);
+    gl.uniform1i(rock.loc.landerDepth,cast?2:1);
+    gl.uniform1i(rock.loc.nearDepth,cast?4:1);
+    gl.uniform1i(rock.loc.closeSurface,!!p.philae&&p.cam!=='map'?1:0);
+    if(cast)gl.uniform3fv(rock.loc.landerCenter,p.center);
     triangles();
+    if(p.philae)lander.draw(p,c,light);
     if(scene.jets){
       gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);
       gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -787,23 +850,131 @@ function drawCometGas(ctx,p,c){
   ctx.restore();
 }
 function drawCometScene(scene,s,p,ctx,w,h){
-  scene.jets=s.emit;
+  scene.jets=!p.philae&&s.emit;
+  scene.mesh=p.philae?.mesh||s.shape;
   if(s.mount==='orbit')return drawCometChart(scene,s,p,ctx,w,h);
-  const end=s.mount==='ride'?cometRide(s.site,s,w,h):cometFollow(p,s,w,h);
+  const end=p.camera||(s.mount==='ride'?cometRide(s.site,s,w,h):cometFollow(p,s,w,h));
   const a=s.approach;
   const c=scene.camera=a?cometApproach(a.from,end,a.path,a.t):end;
   drawVoyageSky(ctx,cometToSky(c,p),scene.stars,.95);
   if((!scene.gpu||scene.gpu.lost())&&(s.mount==='follow'||a)&&scene.jets&&hypot(...c.eye)>2.9)drawCometGas(ctx,p,c);
   if(dot(p.sun,c.forward)>.14)voyageSun(ctx,c,p.sun,.00465/p.au,.85);
   const frozen=!s.playing&&!a&&!s.keys.size;
-  if(scene.gpu&&!scene.gpu.lost())scene.gpu.draw(ctx,p,c,frozen);
-  else renderCometCPU(scene,ctx,p,c,frozen);
+  if(scene.gpu&&!scene.gpu.lost()){
+    try{scene.gpu.draw(ctx,p,c,frozen);return}
+    catch(error){
+      // Lander shaders are compiled on demand. Preserve the active
+      // camera and clock even if a driver rejects that separate pass.
+      console.warn('Continuing with the software comet projection.',error);
+      scene.gpu.dispose();scene.gpu=null;
+    }
+  }
+  renderCometCPU(scene,ctx,p,c,frozen);
+}
+;
+/* src/voyages/philae-selector.js */
+'use strict';
+function philaeCam(h){
+  const mode=h.get('cam');
+  return mode==='aboard'||mode==='map'?mode:'chase';
+}
+function philaeHash(cam){
+  return '&view=philae'+(cam==='chase'?'':'&cam='+cam);
+}
+function philaeTools(){
+  return `<div role="group" aria-label="Philae camera" id="philae-views" hidden>
+      <button value="chase">Chase</button>
+      <button value="aboard">Aboard</button>
+      <button value="map">Map</button>
+    </div>
+    <div id="philae-wait" role="status" hidden>
+      <span></span><button id="philae-retry" hidden>Retry</button>
+      <button id="philae-cancel">Cancel</button>
+    </div>`;
+}
+function installPhilae(s,scene,buttons){
+  const controls=$('#philae-views'),wait=$('#philae-wait');
+  const retry=$('#philae-retry'),cameras=$$('#philae-views button');
+  const details=$('#philae-details'),main=$('#comet-details');
+  let pending=null,flight=null,mode='chase';
+  function cancel(){
+    if(!pending)return;
+    pending=null;wait.hidden=true;s.save();
+  }
+  function change(cam,reset){
+    mode=cam;
+    for(const b of cameras)b.setAttribute('aria-pressed',b.value===cam);
+    if(reset)s.reset();
+    s.refresh();
+  }
+  function leave(){
+    cancel();
+    if(s.mount!=='philae')return false;
+    const jd=philaeAt(s.time).jd;
+    controls.hidden=details.hidden=true;main.hidden=false;
+    $('#voyage-title').textContent=s.route.name;
+    s.guide(cometStops);
+    s.seek(cometTimeAt(jd));
+    return true;
+  }
+  async function enter(restore=false,old=null){
+    if(s.mount==='philae'||(pending&&!old))return;
+    const {time,yaw,pitch,zoom}=s;
+    const saved=restore?{time,yaw,pitch,zoom}:{time:0,yaw:0,pitch:0,zoom:1};
+    const ticket=pending=old||{restore,play:s.playing,cam:restore?philaeCam(s.h):'chase',saved};
+    if(restore){s.time=23;s.reset()}
+    s.approach=null;s.pause();
+    wait.hidden=false;retry.hidden=true;
+    $('#philae-wait span').textContent='Preparing Philae…';
+    const active=()=>s===voyage&&pending===ticket;
+    try{
+      const request=s.philaeRequest;
+      s.philaeRequest=null;
+      if(request){
+        if(!await request)throw Error('Landing module unavailable');
+      }else await needSurfaceScript('philae',()=>typeof makePhilaeReplay==='function');
+      if(!active())return;
+      if(!flight){
+        flight=makePhilaeReplay(s,scene);
+        details.innerHTML=flight.notes;
+      }
+      pending=null;
+      wait.hidden=main.hidden=true;
+      controls.hidden=details.hidden=false;
+      for(const b of buttons)b.setAttribute('aria-pressed',b.value==='philae');
+      s.mount='philae';s.guide(philaeStops);
+      $('#voyage-title').textContent='Philae · 67P';
+      change(ticket.cam,!restore);
+      const play=(restore?ticket.play:!still)&&!document.hidden&&$('#voyage-notes').hidden;
+      Object.assign(s,ticket.saved);
+      s.seek(ticket.saved.time,play);s.save();
+      if(!$('#voyage-notes').hidden)flight.data();
+    }catch(error){
+      if(!active())return;
+      console.warn('Could not prepare Philae.',error);
+      retry.hidden=false;
+      $('#philae-wait span').textContent='Philae unavailable';
+    }
+  }
+  for(const b of cameras)s.listen(b,'click',()=>change(b.value,true));
+  s.listen($('#philae-cancel'),'click',cancel);
+  s.listen(retry,'click',()=>{if(pending)enter(pending.restore,pending)});
+  return {enter,leave,cancel,
+    hash:()=>pending?philaeHash(pending.cam):s.mount==='philae'?philaeHash(mode):'',
+    bookmark:()=>pending?{...s,...pending.saved}:null,
+    hold:()=>!!pending,
+    esc(){if(!pending)return false;cancel();return true},
+    pick:(x,y)=>mode==='map'&&flight.pick(x,y),
+    draw:(ctx,w,h)=>flight.draw(mode,ctx,w,h),
+    contact:()=>flight.contact(),
+    data:()=>flight.data()
+  };
 }
 ;
 /* src/voyages/comet-deck.js */
 'use strict';
 const cometStops=[
-  [0,'Far out'],[12,'Arrival'],[23,'Philae'],[47,'Perihelion'],[55,'Jets'],[80,'Farewell']
+  [0,'Far out'],[12,'Arrival'],[23,'Landing'],[47,'Perihelion'],[55,'Jets'],[80,'Farewell']
 ];
 function cometMilestone(p){
   if(p.jd<2456875.5)return p.time<1?'Far from the Sun':'Inbound to the Sun';
@@ -828,21 +999,24 @@ function createCometFlight(s){
       <button value="follow">Follow</button>
       <button value="ride">Ride</button>
       <button value="orbit">Orbit</button>
+      <button value="philae">Philae</button>
     </div>
+    ${philaeTools()}
     <small id="comet-tip"></small>
   </div>`;
-  const notes=`<h3>67P / Churyumov–Gerasimenko</h3>
+  const notes=`<section id="philae-details" hidden></section><section id="comet-details"><h3>67P / Churyumov–Gerasimenko</h3>
     <p id="comet-position"></p>
     <p><b>Images → shape</b> · Rosetta’s OSIRIS cameras imaged the nucleus. The SHAP5 reconstruction has 49,748 triangles, including the deep saddle between the lobes. Credit to R. Gaskell, L. Jorda, C. Capanna, S. Hviid and P. Gutierrez.</p>
     <p><b>Orbit solution</b> · Sun-centered position and speed come from JPL Horizons K284/1. We interpolate states in the J2000 ecliptic frame over the 2012–2018 return. Dates are TDB. Solar latitude uses an approximate fixed pole.</p>
     <p><b>Observed activity</b> · Rosetta found peak water production roughly three weeks after the 13 August 2015 perihelion. The model follows the broad rise and fall. Individual plumes are illustrative.</p>
     <h3>Choose a viewpoint</h3>
     <p><b>Follow</b> · Drag around the nucleus or tap its surface to board there. <b>Ride</b> · Look around from just above a facet as it travels around the Sun. <b>Orbit</b> · Tap the path to visit a date. The dashed circle marks 1 AU. Solid guides are spaced 1 AU apart.</p>
-    <p><strong>Simulated</strong> · The camera, shadows, boulders, fine relief, colors, dust, gas and tail are illustrative. Time runs at a variable rate, with a separate, deliberately slow rotation. The viewpoints do not replay Rosetta’s spacecraft track. Dates name mission events. Landing locations are not marked.</p>
-    <p><a href="https://naif.jpl.nasa.gov/pub/naif/ROSETTA/kernels/dsk/" target="_blank" rel="noopener noreferrer">Rosetta shapes</a> · <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener noreferrer">Horizons</a> · <a href="https://blogs.esa.int/rosetta/2016/09/27/rosetta-measures-production-of-water-at-comet-over-two-years/" target="_blank" rel="noopener noreferrer">Water activity</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/comet" target="_blank" rel="noopener noreferrer">Data notes</a></p>`;
-  let scene,buttons;
+    <p><strong>Simulated</strong> · The camera, shadows, boulders, fine relief, colors, dust, gas and tail are illustrative. Time runs at a variable rate, with a separate, deliberately slow rotation. The viewpoints do not replay Rosetta’s spacecraft track. Dates name mission events. Choose <b>Philae</b> for the separate landing reconstruction.</p>
+    <p><a href="https://naif.jpl.nasa.gov/pub/naif/ROSETTA/kernels/dsk/" target="_blank" rel="noopener noreferrer">Rosetta shapes</a> · <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener noreferrer">Horizons</a> · <a href="https://blogs.esa.int/rosetta/2016/09/27/rosetta-measures-production-of-water-at-comet-over-two-years/" target="_blank" rel="noopener noreferrer">Water activity</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/comet" target="_blank" rel="noopener noreferrer">Data notes</a></p></section>`;
+  let scene,buttons,replay;
   function select(mode){
-    const from=scene.camera,prior=s.mount;
+    if(mode==='philae'){replay.enter();return}
+    const from=replay.leave()?null:scene.camera,prior=s.mount;
     s.approach=null;s.mount=mode;s.reset();
     if(from&&prior!=='orbit'&&mode!=='orbit'&&!still){
       const end=mode==='ride'?cometRide(s.site,s,W,H):cometFollow(cometFlightAt(s.time),s,W,H);
@@ -862,15 +1036,21 @@ function createCometFlight(s){
     init(){
       scene=makeCometScene(s);
       buttons=$$('#comet-views button');
+      replay=installPhilae(s,scene,buttons);
       for(const b of buttons)s.listen(b,'click',()=>select(b.value));
       const {yaw,pitch,zoom}=s;
       select(s.mount);
       Object.assign(s,{yaw,pitch,zoom});
+      if(view==='philae')replay.enter(true);
     },
+    bookmark:()=>replay?.bookmark(),
     hash(){
+      const ph=replay?.hash()||(!replay&&view==='philae'?philaeHash(philaeCam(s.h)):'');
+      if(ph)return ph+(s.emit?'':'&jets=0');
       return (s.mount==='follow'?'':'&view='+s.mount)+(s.mount==='ride'?'&face='+s.site.index:'')+(s.emit?'':'&jets=0');
     },
-    holdTime:()=>!!s.approach,
+    holdTime:()=>!!s.approach||replay.hold(),
+    escape:()=>replay.esc(),
     step(_,dt){
       const a=s.approach;
       if(!a)return;
@@ -878,8 +1058,10 @@ function createCometFlight(s){
       if(a.t>=1||still)s.approach=null;
       s.dirty=true;
     },
-    seek(){s.approach=null},
+    seek(){s.approach=null;replay.cancel()},
+    resume(){replay.cancel()},
     pick(_,x,y){
+      if(s.mount==='philae')return replay.pick(x,y);
       if(s.mount==='orbit'){
         const t=cometChartTime(scene.chart,x,y);
         if(t===null)return false;
@@ -891,6 +1073,7 @@ function createCometFlight(s){
       s.site=cometPerch(s.shape,hit.index);select('ride');return true;
     },
     action(){
+      if(s.mount==='philae')return replay.contact();
       if(s.mount==='orbit')select('follow');
       else{
         s.emit=!s.emit;
@@ -898,6 +1081,7 @@ function createCometFlight(s){
       }
     },
     draw(_,ctx,w,h){
+      if(s.mount==='philae')return replay.draw(ctx,w,h);
       const p=cometFlightAt(s.time);
       drawCometScene(scene,s,p,ctx,w,h);
       const label=s.mount==='orbit'?'JPL Horizons · Simulated tail':
@@ -906,6 +1090,7 @@ function createCometFlight(s){
       s.hud(label,cometMilestone(p),stats);
     },
     data(){
+      if(s.mount==='philae')return replay.data();
       const p=cometFlightAt(s.time);
       $('#comet-position').textContent=p.date+' TDB · '+p.au.toFixed(4)+' AU · '+p.kms.toFixed(3)+' km/s · Sun over '+abs(p.latitude).toFixed(1)+'° '+(p.latitude>=0?'N':'S');
     },

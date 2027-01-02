@@ -3186,6 +3186,49 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #voyage #comet-views button{min-width:56px;min-height:31px;font-size:12px}
   #comet-tip{font-size:11px}
 }
+
+#philae-views,#philae-wait{
+  display:flex;gap:4px;align-items:center;border:var(--edge);border-radius:13px;
+  background:#071424df;padding:4px
+}
+#philae-wait{font-size:12px;padding-left:10px;gap:6px}
+#voyage #philae-views button,#voyage #philae-wait button{
+  font-size:13px;min-height:36px;min-width:72px;padding:0 9px;border-radius:9px
+}
+#voyage #philae-views button:not([aria-pressed=true]):not(:hover){background:none;border-color:transparent}
+#philae-fit{color:var(--a)}
+@media(max-width:700px){
+  #voyage #comet-views button{min-width:min(76px,21vw);padding:0 5px}
+  #voyage #philae-views button{min-height:38px}
+  #voyage:has(#philae-views:not([hidden])) #voyage-scene{font-size:clamp(18px,5.6vw,26px)}
+}
+@media(max-height:530px){
+  #voyage #philae-views button,#voyage #philae-wait button{min-height:30px;min-width:58px;font-size:12px}
+  #voyage #comet-views button{min-width:56px}
+  #comet-deck{gap:4px}
+}
+
+/* Reserve a clear center for the trajectory and both nearby site labels. */
+@media(max-width:700px) and (min-height:531px){
+  #voyage:has(#philae-views:not([hidden])) #voyage-actions{
+    position:fixed;top:calc(var(--top) + 114px);right:var(--vp);bottom:auto;gap:4px
+  }
+  #voyage:has(#philae-views:not([hidden])) #voyage-extra{
+    min-height:40px;padding:0 8px;font-size:clamp(11px,3.1vw,13px)
+  }
+  #voyage #philae-views{gap:1px}
+  #voyage #philae-views button{min-width:clamp(46px,15vw,72px);min-height:40px;padding:0 4px;font-size:clamp(11px,3.1vw,13px)}
+  #voyage #comet-views button{min-height:39px}
+}
+@media(max-width:344px) and (min-height:531px){
+  #voyage:has(#philae-views:not([hidden])) #voyage-extra{padding:0 5px}
+  #voyage #philae-views button{padding:0 2px}
+  #voyage #philae-views{padding-inline:2px}
+}
+@media(max-height:530px){
+  #voyage:has(#philae-views:not([hidden])) #voyage-scene{font-size:18px}
+  #voyage:has(#philae-views:not([hidden])) #voyage-extra{font-size:12px;padding:0 7px}
+}
 /* src/voyages/star.css */
 #star-deck{
   position:absolute;left:var(--vp);top:calc(var(--top) + 55px);

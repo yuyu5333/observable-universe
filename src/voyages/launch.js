@@ -7,7 +7,7 @@ const voyageRoutes=[
     back:'Saturn',destination:'visit=saturn',prepare:()=>window.saturnBandsJob(),
     ready:()=>typeof createRingFlight==='function',create:s=>createRingFlight(s)},
   {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
-    aliases:['67P','Comet','Ride a comet','Rosetta','Philae','Churyumov-Gerasimenko'],
+    aliases:['67P','Comet','Ride a comet','Rosetta','Churyumov-Gerasimenko'],
     back:'Solar System',destination:'v=0,0,0.22,1,0,0,0',
     ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)},
   {id:'star',name:'A star’s life',kind:'Flight',en:'From birth to a white dwarf or supernova',
@@ -22,6 +22,8 @@ const voyageRoutes=[
 // Optional destinations appear on a typed search without crowding the
 // four starting points. They reuse the same shareable URL as a flight.
 const voyageSearch=voyageRoutes.concat([
+  {id:'philae',name:'Philae',kind:'Lander',en:'Rosetta · 67P · Touchdown and rebounds',
+    aliases:['Abydos','Agilkia','Rosetta lander','Land on a comet'],link:'flight=comet&view=philae'},
   {id:'pan',name:'Pan',kind:'Moon',en:'Saturn · Encke Gap · Flyby',
     aliases:['Encke Gap','Saturn XVIII','Saturn 18','Cassini Pan','Ring moon'],link:'flight=rings&flyby=pan'},
   {id:'daphnis',name:'Daphnis',kind:'Moon',en:'Saturn · Keeler Gap · Flyby',
@@ -97,6 +99,12 @@ function requestVoyage(route,h=new URLSearchParams(),deep=false){
   const modules=[needSurfaceScript('voyage',()=>typeof beginVoyage==='function'),
     needSurfaceScript(route.id,route.ready)];
   if(ring)modules.push(ringProfileRequest());
+  // Fetch an explicitly linked landing in parallel. On a slow connection
+  // the comet can still open, and failed requests can be retried in place.
+  if(route.id==='comet'&&h.get('view')==='philae'){
+    s.philaeRequest=needSurfaceScript('philae',()=>typeof makePhilaeReplay==='function')
+      .then(()=>true,()=>false);
+  }
   return Promise.all(modules).then(async()=>{
     if(voyage!==s)return;
     const step=route.prepare?.();
