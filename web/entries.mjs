@@ -226,6 +226,8 @@ export const bundles={
     'catalog/saturn/vims.js',
     'src/voyages/optics.js',
     'src/voyages/ring-flight.js',
+    'src/voyages/ring-projection.js',
+    'src/voyages/ring-panorama.js',
     'src/voyages/ring-plane.js',
     'src/voyages/ring-gpu.js',
     'src/voyages/ice-gpu.js',

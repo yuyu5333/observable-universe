@@ -17,7 +17,7 @@ function ringReadout(s,p){
   const m=ringMeasure(onScan?p.r:s.target);
   const v=m.cassini,zone=ringZone(v.km);
   const format=n=>n.toLocaleString('en-US');
-  const tau=(v.flags&1?'Limit ':v.flags&2?'Interp. τ ':'τ ')+v.tau.toFixed(4);
+  const tau=ringOpticalText(v);
   const height=abs(p.h),above=p.h<0?'below':'above';
   const alt=height>=1000?format(round(height*.001))+' km':height>=20?round(height)+' m':height.toFixed(1)+' m';
   const status=height<.05?'At ring plane':alt+' '+above+' plane';
@@ -120,7 +120,9 @@ function createRingFlight(s){
       <i id="ring-flight-pin"></i>
       <input id="ring-flight-range" type="range" min="72000" max="142500" step="1" aria-label="Fly to ring radius in km">
     </div>
-    <div><span>Cassini · VIMS</span><b id="ring-scan-tau"></b></div>
+    <div class="ring-measure"><span>VIMS</span><b id="ring-scan-tau"></b>
+      <button id="ring-open-photo" aria-label="Explore Cassini photo" aria-haspopup="dialog" aria-controls="ring-photo">Photo</button>
+    </div>
     <div id="ring-choices" role="group" aria-label="Enter a ring">
       <button value="80000">C</button><button value="105000">B</button><button value="119000">Cassini</button>
       <button value="128000">A</button><button value="133570">Encke</button>
@@ -133,23 +135,28 @@ function createRingFlight(s){
     <p><b>Observed · Voyager 2 PPS</b><br>26 Aug 1981 · δ Scorpii · 0.264 μm · nearest 5 km sample</p>
     <p id="pps-local"></p>
     <p>τ is normal optical depth derived from starlight. These scans crossed different longitudes in different bands and years. A limit marks a saturated measurement. Interp. marks an archive interpolation. Noise can produce negative estimates.</p>
+    <h3>Fly from a photograph</h3>
+    <p><b>Observed</b> · <a href="https://science.nasa.gov/photojournal/panoramic-rings/" target="_blank" rel="noopener noreferrer">PIA06175</a> combines six Cassini camera views from 12 Dec 2004. NASA/JPL/Space Science Institute.</p>
+    <p><b>Estimated</b> · The guide follows the curved rings using a fit to six landmarks. Photo picks are rounded to 100 km. Calibration residuals reach 163 km. The fit can miss a narrow gap. VIMS gives the 2008 measurement at the chosen radius, at a different longitude. The gold strip shows the average fraction of starlight blocked along the ring normal across the photo’s radial range. Use the main profile for fine control.</p>
     <h3>From a line to a world</h3>
     <p>The plot uses 1 − exp(−max(τ, 0)) from Cassini. Select a point to enter that radius from Saturn’s center. The speed is a circular orbit estimate, independent of camera speed.</p>
     <p><strong>Simulated</strong> · We repeat the scan around Saturn. A roughly 10 m sheet of model ice follows its optical contrast. Particle positions, spin, sizes, motion, shadows, clouds, color, orientation and the compressed flight are illustrative. Bright stars use HYG. Faint stars are procedural.</p>
     <p>Choose <b>Fly free</b> near the rings. Drag to steer. Use W/S for thrust, A/D to strafe, E/Q to rise or descend and Shift to accelerate. Select <b>Rejoin flight</b> to resume.</p>
     <p><a href="https://pds-rings.seti.org/ringocc/" target="_blank" rel="noopener noreferrer">PDS ring occultations</a> · <a href="https://science.nasa.gov/mission/cassini/science/rings/" target="_blank" rel="noopener noreferrer">Cassini rings</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/saturn" target="_blank" rel="noopener noreferrer">Data notes</a></p>`;
-  let scene;
+  let scene,disposePhoto;
   return {duration:ringDuration,chapters:ringGuide,tools,notes,
     init(){
       if(s.manual)s.playing=false;
       scene=makeRingScene(ringNavigator(s));
+      disposePhoto=installPanorama(s,scene.profile);
     },
     hash(state=s){
       const m=state.manual;
       const list=a=>a.map(n=>+n.toFixed(7)).join(',');
       const a=state.launch;
       const start=a?'&depart='+list([a.tilt,a.roll,a.cx,a.cy,a.lens,a.az]):'';
-      return '&ring='+state.target+start+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
+      const plate=state.photo?'&photo='+state.photo.km+(state.photo.zoom>1?'&scale='+state.photo.zoom:''):'';
+      return '&ring='+state.target+start+plate+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
     },
     seek(){s.manual=s.join=null},
     action(){
@@ -174,6 +181,6 @@ function createRingFlight(s){
       drawRingScene(scene,p,s,ctx,w,h);
       ringReadout(s,p);
     },
-    dispose(){scene?.gpu?.dispose()}
+    dispose(){disposePhoto?.();scene?.gpu?.dispose()}
   };
 }

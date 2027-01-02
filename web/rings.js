@@ -27,6 +27,10 @@ function readVims(radius){
   const [high,low]=limits[code[i]>>2];
   return {km,tau:depth[i]/1e4,maxTau:high/1e4,minTau:low/1e4,flags:code[i]&3};
 }
+
+function ringOpticalText(v){
+  return (v.flags&1?'Limit ':v.flags&2?'Interp. τ ':'τ ')+v.tau.toFixed(4);
+}
 ;
 /* src/voyages/ring-flight.js */
 'use strict';
@@ -104,6 +108,314 @@ function moveRingPilot(s,thrust,dt){
   p.x+=along;
   p.r=clamp(p.r+v[2]*d*.001,ringMin,ringMax);
   p.h=clamp(p.h+v[1]*d,-60000000,60000000);
+}
+;
+/* src/voyages/ring-projection.js */
+'use strict';
+// PIA06175 is a tilted mosaic. Estimate the inverse projection in its
+// 5,890 × 1,000 pixel frame using named features at different heights.
+// The scale is deliberately much coarser than the occultation samples.
+const ringPlate={width:5890,height:1000,min:74700,max:136700};
+const photoPlane=[105914.88739,32618.52715,1452.53041,11183.12755,75840.88336,.0007048027,.0419997454];
+function cassiniRadius(x,y){
+  const u=(x-2900)/3000,v=(y-500)/500;
+  const [a,b,c,d,e,f,g]=photoPlane;
+  return hypot(a+b*u+c*v,d+e*v)/(1+f*u+g*v);
+}
+function cassiniColumn(km,y){
+  // The visible ansa is on the increasing-radius branch of this conic.
+  if(!(km>=cassiniRadius(0,y)&&km<=cassiniRadius(ringPlate.width,y)))return null;
+  const v=(y-500)/500,[a,b,c,d,e,f,g]=photoPlane;
+  const p=a+c*v,q=d+e*v,m=km*(1+g*v),n=km*f;
+  const A=b*b-n*n,B=p*b-m*n,C=p*p+q*q-m*m;
+  return 2900-3000*C/(B+sqrt(max(0,B*B-A*C)));
+}
+function panoramaTarget(x,y){
+  const {width,height,min:low,max:high}=ringPlate;
+  if(!(x>=0&&x<width&&y>=0&&y<height))return null;
+  const r=cassiniRadius(x,y);
+  if(r<74565||r>136780)return null;
+  return clamp(round(r/100)*100,low,high);
+}
+
+// Use the aspect ratio of the actual viewport. A phone shows a local
+// portion, with a separate full-width track to move across the panorama.
+function panoramaWindow(width,height,km,zoom){
+  const aspect=width/height;
+  const h=min(ringPlate.height,ringPlate.width/aspect)/zoom,w=aspect*h;
+  const column=cassiniColumn(km,448);
+  const x=clamp(column-w*.5,0,ringPlate.width-w);
+  const y=clamp(448-h*.5,0,ringPlate.height-h);
+  return {x,y,w,h};
+}
+function panoramaPick(f,u,v){
+  if(!(u>=0&&u<=1&&v>=0&&v<=1))return null;
+  return panoramaTarget(f.x+u*f.w,f.y+v*f.h);
+}
+
+function panoramaSelection(s){
+  const r=s.manual?.r??s.target;
+  return {km:clamp(round(r/100)*100,ringPlate.min,ringPlate.max),zoom:1};
+}
+// Average normal blocked-light fractions over each display column.
+// The range is restricted to the part covered by the photo.
+function panoramaProfile(field,width){
+  const {min:low,max:high}=ringPlate,step=(high-low)/width;
+  const strip=new Float32Array(width);
+  for(let i=0;i<width;i++){
+    const left=low+i*step,right=left+step;
+    let integral=0;
+    for(let j=round(left);j<=round(right);j++){
+      const km=min(right,j+.5)-max(left,j-.5);
+      integral+=km*field[0][j-ringMin];
+    }
+    strip[i]=integral/step;
+  }
+  return strip;
+}
+
+function panoramaBlocked(v){
+  const note=v.flags&1?'Limit · ':v.flags&2?'Interp. · ':'';
+  return note+(100*ringOpacity(v.tau)).toFixed(1)+'%';
+}
+// A radial arc can enter a crop through the top or bottom. Its horizontal
+// intercept alone would understate the bounds of the visible sector.
+function panoramaSpan(frame){
+  const {x,y,w,h}=frame,[a,b,c,d,e,f,g]=photoPlane;
+  const u=(x-2900)/3000,X=a+b*u,Z=1+f*u;
+  const p=c*c+e*e,q=X*c+e*d,r=X*X+d*d;
+  const vertex=500+500*(g*r-Z*q)/(Z*p-g*q);
+  const left=cassiniRadius(x,clamp(vertex,y,y+h));
+  const right=max(cassiniRadius(x+w,y),cassiniRadius(x+w,y+h));
+  const fraction=r=>clamp((r-ringPlate.min)/(ringPlate.max-ringPlate.min));
+  return [fraction(left),fraction(right)];
+}
+;
+/* src/voyages/ring-panorama.js */
+'use strict';
+// Looking at a photo is a preview. Change the actual radius only when
+// one of the two flight actions is selected.
+function readPanorama(h){
+  const raw=h.get('photo');
+  if(!/^\d{5,6}$/.test(raw))return null;
+  const km=round(Number(raw)/100)*100,scale=Number(h.get('scale'));
+  if(km<ringPlate.min||km>ringPlate.max)return null;
+  return {km,zoom:[2,4,8].includes(scale)?scale:1};
+}
+function enterPanoramaFlight(s,inside,reduced){
+  s.target=s.photo.km;
+  s.photo=null;
+  s.reset();
+  s.seek(inside?52:32,!inside&&!reduced);
+}
+function panoramaUI(){
+  return `<dialog id="ring-photo" class="panel" aria-labelledby="ring-photo-title">
+    <div class="plate-header">
+      <div><small>Observed · Cassini<span> · </span><time datetime="2004-12-12">12 Dec 2004</time></small><h2 id="ring-photo-title">Panoramic Rings</h2></div>
+      <div class="plate-zoom">
+        <button id="plate-less" aria-label="Zoom out of photo">${icon('minus')}</button>
+        <output id="plate-mag">1×</output>
+        <button id="plate-more" aria-label="Zoom in on photo">${icon('plus')}</button>
+      </div>
+      <button id="plate-close" aria-label="Close Cassini photo">${icon('close')}</button>
+    </div>
+    <div class="plate-frame">
+      <canvas id="plate-image" role="img" aria-label="Cassini’s natural-color mosaic of the C, B and A rings, with a guide tracing the selected radius"></canvas>
+      <div id="plate-load" role="status"><span>Loading Cassini photo…</span><button hidden>Retry</button></div>
+      <div id="plate-help">Tap a band to trace it</div>
+    </div>
+    <div class="plate-rail">
+      <div class="plate-scale" aria-hidden="true"><span>74,700 km</span><span>VIMS · 2008</span><span>136,700 km</span></div>
+      <div class="plate-track">
+        <canvas id="plate-strip" width="1700" height="46" aria-hidden="true"></canvas>
+        <span id="plate-window"></span><i></i>
+        <input type="range" id="plate-radius" aria-label="Estimated photo radius in kilometers" step="100" min="${ringPlate.min}" max="${ringPlate.max}">
+      </div>
+      <div role="group" aria-label="Photo landmarks">
+        <button value="80000">C<span> ring</span></button>
+        <button value="105000">B<span> ring</span></button>
+        <button value="119000">Cassini<span> Division</span></button>
+        <button value="128000">A<span> ring</span></button>
+        <button value="133600">Encke<span> Gap</span></button>
+      </div>
+    </div>
+    <div class="plate-readout">
+      <div><small>Estimated radius</small><h3 id="plate-km"><span></span> <span></span></h3></div>
+      <div><small>Light blocked</small><h3 id="plate-depth"></h3></div>
+      <div class="plate-go">
+        <button id="plate-inside">Inside now</button>
+        <button id="plate-dive">${icon('inward')}Dive here</button>
+      </div>
+    </div>
+    <div class="plate-footer">
+      <span id="plate-context">Gold estimates starlight blocked face-on. Ice and flight are simulated.</span>
+      <a href="https://science.nasa.gov/photojournal/panoramic-rings/" target="_blank" rel="noopener noreferrer">NASA/JPL/Space Science Institute · PIA06175 ↗</a>
+    </div>
+  </dialog>`;
+}
+
+function tracePanorama(ctx,f,w,h,km){
+  const column=y=>cassiniColumn(km,f.y+y/h*f.h);
+  const toX=at=>(at-f.x)*w/f.w;
+  ctx.save();
+  ctx.beginPath();
+  let run=false;
+  for(let y=0;y<=h;y+=2){
+    const x=column(y);
+    if(x===null){run=false;continue}
+    if(run)ctx.lineTo(toX(x),y);
+    else ctx.moveTo(toX(x),y);
+    run=true;
+  }
+  ctx.lineWidth=4;ctx.strokeStyle='#0b1a2ca1';ctx.stroke();
+  ctx.lineWidth=1.7;ctx.strokeStyle='#82ffed';ctx.stroke();
+  const mid=448;
+  const center=toX(cassiniColumn(km,mid));
+  const top=(mid-f.y)*h/f.h;
+  ctx.beginPath();ctx.arc(center,top,8,0,TAU);
+  ctx.lineWidth=2;ctx.fillStyle='#051422c4';ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(center,top,3,0,TAU);ctx.fillStyle='#fff';ctx.fill();
+  ctx.restore();
+}
+
+function drawPanoramaProfile(field){
+  const strip=$('#plate-strip'),ctx=strip.getContext('2d');
+  const profile=panoramaProfile(field,strip.width);
+  for(let i=0;i<profile.length;i++){
+    const depth=profile[i];
+    ctx.fillStyle='rgba(255,224,172,'+(.25+.75*sqrt(depth))+')';
+    ctx.fillRect(i,strip.height,1,-max(1,strip.height*depth));
+  }
+}
+
+function installPanorama(s,field){
+  const trigger=$('#ring-open-photo'),image=$('#cassini-plate');
+  trigger.insertAdjacentHTML('afterbegin',icon('camera'));
+  $('#voyage-tools').insertAdjacentHTML('beforeend',panoramaUI());
+  const modal=$('#ring-photo'),canvas=$('#plate-image'),ctx=canvas.getContext('2d');
+  const loading=$('#plate-load'),retry=$('#plate-load button'),hint=$('#plate-help');
+  const radius=$('#plate-radius'),minus=$('#plate-less'),plus=$('#plate-more');
+  const buttons=$$('.plate-rail button');
+  const observer=new ResizeObserver(()=>{if(modal.open)draw(true)});
+  let ready=false,frame,drag=null,resume=false;
+  function draw(recenter){
+    if(!modal.open||!s.photo)return;
+    const {km,zoom}=s.photo;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w||!h)return;
+    const pr=min(devicePixelRatio||1,2);
+    if(canvas.width!==round(w*pr)||canvas.height!==round(h*pr)){
+      canvas.width=round(w*pr);canvas.height=round(h*pr);
+      recenter=true;
+    }
+    if(recenter||!frame)frame=panoramaWindow(w,h,km,zoom);
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    ctx.clearRect(0,0,w,h);
+    if(ready){
+      const f=frame;
+      ctx.drawImage(image,f.x,f.y,f.w,f.h,0,0,w,h);
+      tracePanorama(ctx,f,w,h,km);
+    }
+    const v=readVims(km),name=ringZone(km),label='≈ '+km.toLocaleString('en-US')+' km';
+    const formatted=panoramaBlocked(v);
+    if(!$('#plate-strip').dataset.drawn){
+      drawPanoramaProfile(field);$('#plate-strip').dataset.drawn='1';
+    }
+    const [start,end]=panoramaSpan(frame);
+    const footprint=$('#plate-window');
+    footprint.hidden=!ready;
+    footprint.style.left=start*100+'%';
+    footprint.style.width=(end-start)*100+'%';
+    $('.plate-track i').style.left=(km-ringPlate.min)/(ringPlate.max-ringPlate.min)*100+'%';
+    $('#plate-km span').textContent=name;
+    $('#plate-km span:last-child').textContent=label;
+    $('#plate-depth').textContent=formatted;
+    $('#plate-depth').title=ringOpticalText(v);
+    $('#plate-mag').textContent=zoom+'×';
+    plus.disabled=zoom>=8;minus.disabled=zoom<=1;
+    radius.value=km;
+    radius.setAttribute('aria-valuetext',name+' · '+label);
+    for(const b of buttons)b.setAttribute('aria-pressed',ringZone(+b.value)===name);
+  }
+  function loaded(){
+    ready=image.naturalWidth===ringPlate.width&&image.naturalHeight===ringPlate.height;
+    if(!ready)return failed();
+    loading.hidden=true;hint.hidden=false;draw(true);
+  }
+  function failed(){
+    ready=false;loading.hidden=false;hint.hidden=true;
+    $('#plate-load span').textContent='Photo unavailable. You can still use the slider.';
+    retry.hidden=false;
+  }
+  function request(){
+    if(image.naturalWidth){loaded();return}
+    loading.hidden=false;retry.hidden=true;hint.hidden=true;
+    $('#plate-load span').textContent='Loading Cassini photo…';
+    if(!image.hasAttribute('src')||image.complete)image.src=image.dataset.map;
+  }
+  function open(selection){
+    resume=s.playing;
+    s.pause();
+    s.photo=selection||panoramaSelection(s);
+    modal.showModal();modal.scrollTop=0;observer.observe(canvas);
+    hint.textContent='Tap a band to trace it';
+    request();draw(true);s.save();
+  }
+  function leave(){
+    observer.disconnect();drag=null;
+    if(s.photo){
+      s.photo=null;
+      if(resume&&!document.hidden)s.playing=true;
+      s.dirty=true;s.save();
+    }
+  }
+  function fly(inside){
+    enterPanoramaFlight(s,inside,still);
+    modal.close();
+    $('#voyage-view').focus({preventScroll:true});
+    s.save();
+  }
+  function select(km,recenter=true){
+    if(!s.photo)return;
+    if(km===null){
+      hint.hidden=false;hint.textContent='Choose a visible band inside the A ring edge';return;
+    }
+    hint.hidden=true;
+    s.photo.km=km;draw(recenter);
+  }
+  function pick(e){
+    if(!ready||!frame)return;
+    const rect=canvas.getBoundingClientRect();
+    const u=(e.clientX-rect.left)/rect.width,v=(e.clientY-rect.top)/rect.height;
+    if(u>=0&&u<=1&&v>=0&&v<=1)select(panoramaPick(frame,u,v),false);
+  }
+  s.listen(canvas,'pointerdown',e=>{
+    if(e.button!==0||drag!==null||!ready)return;
+    drag=e.pointerId;canvas.setPointerCapture(drag);pick(e);
+  });
+  s.listen(canvas,'pointermove',e=>{if(drag===e.pointerId)pick(e)});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])s.listen(canvas,event,e=>{
+    if(drag===e.pointerId){drag=null;s.save()}
+  });
+  for(const b of buttons)s.listen(b,'click',()=>{select(+b.value);s.save()});
+  s.listen(radius,'input',()=>select(radius.valueAsNumber));
+  s.listen(radius,'change',s.save);
+  for(const b of [minus,plus])s.listen(b,'click',()=>{
+    s.photo.zoom=clamp(s.photo.zoom*(b===plus?2:.5),1,8);
+    hint.hidden=true;draw(true);s.save();
+  });
+  s.listen(trigger,'click',()=>open());
+  s.listen($('#plate-close'),'click',()=>modal.close());
+  s.listen(modal,'close',leave);
+  s.listen(modal,'keydown',e=>e.stopPropagation());
+  s.listen(modal,'keyup',e=>e.stopPropagation());
+  s.listen(image,'load',loaded);s.listen(image,'error',failed);
+  s.listen(retry,'click',request);
+  s.listen($('#plate-dive'),'click',()=>fly(false));
+  s.listen($('#plate-inside'),'click',()=>fly(true));
+  const fromLink=readPanorama(s.h);
+  if(fromLink)open(fromLink);
+  return ()=>{observer.disconnect();if(modal.open)modal.close()};
 }
 ;
 /* src/voyages/ring-plane.js */
@@ -662,7 +974,7 @@ function ringReadout(s,p){
   const m=ringMeasure(onScan?p.r:s.target);
   const v=m.cassini,zone=ringZone(v.km);
   const format=n=>n.toLocaleString('en-US');
-  const tau=(v.flags&1?'Limit ':v.flags&2?'Interp. τ ':'τ ')+v.tau.toFixed(4);
+  const tau=ringOpticalText(v);
   const height=abs(p.h),above=p.h<0?'below':'above';
   const alt=height>=1000?format(round(height*.001))+' km':height>=20?round(height)+' m':height.toFixed(1)+' m';
   const status=height<.05?'At ring plane':alt+' '+above+' plane';
@@ -765,7 +1077,9 @@ function createRingFlight(s){
       <i id="ring-flight-pin"></i>
       <input id="ring-flight-range" type="range" min="72000" max="142500" step="1" aria-label="Fly to ring radius in km">
     </div>
-    <div><span>Cassini · VIMS</span><b id="ring-scan-tau"></b></div>
+    <div class="ring-measure"><span>VIMS</span><b id="ring-scan-tau"></b>
+      <button id="ring-open-photo" aria-label="Explore Cassini photo" aria-haspopup="dialog" aria-controls="ring-photo">Photo</button>
+    </div>
     <div id="ring-choices" role="group" aria-label="Enter a ring">
       <button value="80000">C</button><button value="105000">B</button><button value="119000">Cassini</button>
       <button value="128000">A</button><button value="133570">Encke</button>
@@ -778,23 +1092,28 @@ function createRingFlight(s){
     <p><b>Observed · Voyager 2 PPS</b><br>26 Aug 1981 · δ Scorpii · 0.264 μm · nearest 5 km sample</p>
     <p id="pps-local"></p>
     <p>τ is normal optical depth derived from starlight. These scans crossed different longitudes in different bands and years. A limit marks a saturated measurement. Interp. marks an archive interpolation. Noise can produce negative estimates.</p>
+    <h3>Fly from a photograph</h3>
+    <p><b>Observed</b> · <a href="https://science.nasa.gov/photojournal/panoramic-rings/" target="_blank" rel="noopener noreferrer">PIA06175</a> combines six Cassini camera views from 12 Dec 2004. NASA/JPL/Space Science Institute.</p>
+    <p><b>Estimated</b> · The guide follows the curved rings using a fit to six landmarks. Photo picks are rounded to 100 km. Calibration residuals reach 163 km. The fit can miss a narrow gap. VIMS gives the 2008 measurement at the chosen radius, at a different longitude. The gold strip shows the average fraction of starlight blocked along the ring normal across the photo’s radial range. Use the main profile for fine control.</p>
     <h3>From a line to a world</h3>
     <p>The plot uses 1 − exp(−max(τ, 0)) from Cassini. Select a point to enter that radius from Saturn’s center. The speed is a circular orbit estimate, independent of camera speed.</p>
     <p><strong>Simulated</strong> · We repeat the scan around Saturn. A roughly 10 m sheet of model ice follows its optical contrast. Particle positions, spin, sizes, motion, shadows, clouds, color, orientation and the compressed flight are illustrative. Bright stars use HYG. Faint stars are procedural.</p>
     <p>Choose <b>Fly free</b> near the rings. Drag to steer. Use W/S for thrust, A/D to strafe, E/Q to rise or descend and Shift to accelerate. Select <b>Rejoin flight</b> to resume.</p>
     <p><a href="https://pds-rings.seti.org/ringocc/" target="_blank" rel="noopener noreferrer">PDS ring occultations</a> · <a href="https://science.nasa.gov/mission/cassini/science/rings/" target="_blank" rel="noopener noreferrer">Cassini rings</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/saturn" target="_blank" rel="noopener noreferrer">Data notes</a></p>`;
-  let scene;
+  let scene,disposePhoto;
   return {duration:ringDuration,chapters:ringGuide,tools,notes,
     init(){
       if(s.manual)s.playing=false;
       scene=makeRingScene(ringNavigator(s));
+      disposePhoto=installPanorama(s,scene.profile);
     },
     hash(state=s){
       const m=state.manual;
       const list=a=>a.map(n=>+n.toFixed(7)).join(',');
       const a=state.launch;
       const start=a?'&depart='+list([a.tilt,a.roll,a.cx,a.cy,a.lens,a.az]):'';
-      return '&ring='+state.target+start+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
+      const plate=state.photo?'&photo='+state.photo.km+(state.photo.zoom>1?'&scale='+state.photo.zoom:''):'';
+      return '&ring='+state.target+start+plate+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
     },
     seek(){s.manual=s.join=null},
     action(){
@@ -819,6 +1138,6 @@ function createRingFlight(s){
       drawRingScene(scene,p,s,ctx,w,h);
       ringReadout(s,p);
     },
-    dispose(){scene?.gpu?.dispose()}
+    dispose(){disposePhoto?.();scene?.gpu?.dispose()}
   };
 }

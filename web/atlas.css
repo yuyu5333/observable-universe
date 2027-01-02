@@ -2802,6 +2802,140 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #ring-instrument #ring-profile-holder{display:none}
   #voyage #ring-pilot button{min-height:35px}
 }
+
+/* Optional Cassini photograph. Keep its touch targets separate from the
+   flight controls and let the full-width radius track pan a narrow crop. */
+#ring-instrument .ring-measure{gap:6px}
+#ring-scan-tau{margin-right:auto}
+#voyage #ring-open-photo{
+  color:var(--a);font-size:12px;min-height:32px;padding:0 8px;gap:5px;
+  border-radius:8px;background:#73eadb0d;border-color:#9effeb35;
+}
+#ring-open-photo svg{width:15px;height:15px}
+#voyage #ring-open-photo:hover{background:#73eadb24}
+#ring-photo{
+  pointer-events:auto;overscroll-behavior:contain;margin:auto;
+  --gutter:clamp(14px,2.25vw,32px);padding:20px var(--gutter) 17px;
+  max-height:calc(100dvh - 30px);width:min(1120px,100vw - 38px);max-width:none;
+  background:linear-gradient(144deg,#112035,#08111f 70%);border-radius:20px;
+  box-shadow:0 24px 90px #01060eb0;color:#f1f8ff;
+}
+#ring-photo::backdrop{background:#010611c4;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+#ring-photo :where(.plate-header,.plate-zoom,.plate-readout,.plate-footer,.plate-go,.plate-rail div,#plate-load){display:flex;align-items:center;gap:12px}
+#ring-photo .plate-header{margin-bottom:16px}
+#ring-photo small{display:block;font-weight:550;letter-spacing:.11em;color:#a9bcd1;text-transform:uppercase;font-size:11px}
+#ring-photo .plate-header small{color:var(--a)}
+#ring-photo h2,#ring-photo h3{font-weight:550;margin:3px 0 0;line-height:1.16;letter-spacing:-.03em;font-size:clamp(20px,2.6vw,30px)}
+#ring-photo .plate-zoom{margin-left:auto;gap:5px}
+#ring-photo .plate-zoom output{text-align:center;min-width:34px;font-size:14px}
+#ring-photo .plate-zoom button,#voyage #plate-close{padding:0}
+#ring-photo .plate-frame{
+  position:relative;overflow:hidden;isolation:isolate;
+  background:#040811;border-radius:12px;
+  height:clamp(145px,min(24vw,38dvh),330px);
+}
+#ring-photo #plate-image{pointer-events:auto;cursor:crosshair;touch-action:none}
+#plate-load{position:absolute;inset:0;justify-content:center;flex-direction:column;font-size:14px;text-align:center;padding:12px;background:#08101d}
+#plate-help{
+  position:absolute;left:50%;bottom:12px;transform:translateX(-50%);text-align:center;
+  font-size:13px;line-height:1.35;width:max-content;max-width:94%;
+  color:#eef7ff;border-radius:12px;padding:6px 11px;
+  border:1px solid #b3d5ff29;background:#040a14cc;pointer-events:none;
+}
+#ring-photo .plate-scale{display:flex;align-items:center;justify-content:space-between;margin:9px 0 1px;color:#b7c8db;font-size:11px}
+#ring-photo .plate-track{position:relative;margin:1px 0 6px}
+#plate-window{position:absolute;inset:0 auto 4px;background:#8ee7e916;border:1px solid #8ce8da5e;pointer-events:none}
+#plate-strip{height:calc(100% - 5px);border-bottom:1px solid #dbbf89a6}
+.plate-track i{position:absolute;top:0;bottom:2px;width:2px;background:var(--a);box-shadow:0 0 6px #00110f,0 0 6px #77ffde}
+.plate-track i:after{content:"";position:absolute;bottom:-2px;width:10px;height:10px;border-radius:50%;background:#a7fff1;border:1px solid #172737}
+.plate-track:focus-within{outline:2px solid var(--a);outline-offset:2px}
+#plate-radius{width:100%;height:34px;opacity:0;display:block;appearance:none;cursor:ew-resize;touch-action:none;margin:0}
+#plate-radius::-webkit-slider-thumb{appearance:none;width:1px;height:34px}
+#plate-radius::-moz-range-thumb{width:1px;height:34px;border:0}
+#plate-km span{white-space:nowrap}
+#plate-km span+span:before{content:"· "}
+#ring-photo .plate-rail div{gap:6px}
+#ring-photo .plate-rail button{flex:1;gap:.24em;font-size:13px;padding:1px 5px;min-height:35px;white-space:nowrap;border-radius:9px}
+#ring-photo .plate-readout{padding:16px 0;gap:clamp(20px,4vw,64px)}
+#ring-photo h3{font-size:clamp(15px,1.8vw,21px);line-height:1.3}
+#plate-km{color:#ffe6bc}
+#plate-depth{color:#e8f6ff}
+#ring-photo .plate-go{gap:8px;margin-left:auto}
+#ring-photo .plate-go button{font-size:15px;min-height:44px;padding:0 19px}
+#ring-photo #plate-dive{background:#94f6e8;color:#041b24;font-weight:650}
+#ring-photo #plate-dive:hover{background:#bdfff5}
+#ring-photo .plate-footer{
+  color:#b0c0d5;font-size:12px;border-top:var(--edge);padding-top:13px;
+  justify-content:space-between;flex-wrap:wrap;row-gap:4px;
+}
+#ring-photo a{font-size:inherit;color:#bfd4e7;text-underline-offset:3px;text-decoration-color:#b6daef5c}
+#ring-photo a:hover{color:var(--a)}
+@media(max-width:840px){
+  #ring-photo .plate-go button{padding:0 13px;font-size:14px}
+  #ring-photo .plate-header{gap:8px}
+  #ring-photo .plate-rail button span{display:none}
+  #ring-photo .plate-readout{gap:16px}
+}
+@media(max-width:700px){
+  #ring-photo{width:calc(100vw - 20px);padding:15px 13px;max-height:calc(100dvh - 18px)}
+  #ring-photo h2{font-size:20px}
+  #ring-photo small{font-size:10px;letter-spacing:.06em}
+  #ring-photo .plate-header{margin-bottom:12px}
+  #ring-photo .plate-header small{max-width:170px}
+  #ring-photo .plate-header small span{display:none}
+  #ring-photo .plate-header time{display:block}
+  #ring-photo .plate-zoom{gap:1px}
+  #ring-photo .plate-zoom output{font-size:13px;min-width:24px}
+  #ring-photo .plate-zoom button,#voyage #plate-close{min-height:36px;min-width:36px;border-radius:10px}
+  #ring-photo .plate-frame{height:clamp(162px,34dvh,305px)}
+  #ring-photo .plate-readout{display:grid;grid-template-columns:1fr auto;padding:15px 0 12px;gap:10px 8px}
+  #ring-photo .plate-readout h3{font-size:14px}
+  #ring-photo .plate-go{grid-column:1/-1;width:100%;margin-top:4px}
+  #ring-photo .plate-go button{flex:1;padding:0 5px;min-height:42px}
+  #ring-photo .plate-rail div{gap:4px}
+  #ring-photo .plate-rail button{min-width:0;padding:0 6px;font-size:12px}
+  #ring-photo .plate-rail button:nth-child(3){flex-grow:1.8}
+  #ring-photo .plate-rail button:last-child{flex-grow:1.4}
+  #ring-photo .plate-footer{font-size:11px;padding-top:10px}
+  #ring-photo #plate-help{font-size:12px}
+}
+@media(max-width:365px){
+  #ring-photo h2{font-size:15px}
+  #ring-photo .plate-header{gap:5px}
+  #ring-photo .plate-scale{font-size:10px;margin-top:6px}
+  #plate-km span+span{display:block}
+  #plate-km span+span:before{display:none}
+  #ring-photo .plate-zoom button,#voyage #plate-close{min-width:32px}
+}
+@media(max-height:610px){
+  #ring-photo{padding:11px 14px;max-height:calc(100dvh - 12px)}
+  #ring-photo .plate-frame{height:clamp(105px,27dvh,164px)}
+  #ring-photo .plate-header{margin-bottom:8px}
+  #ring-photo h2{font-size:clamp(15px,4.8vw,19px)}
+  #ring-photo .plate-readout{padding:8px 0}
+  #ring-photo .plate-rail button{min-height:32px}
+  #ring-photo .plate-zoom button,#ring-photo #plate-close{min-height:32px;min-width:34px}
+  #plate-radius{height:30px}
+}
+@media(max-height:460px) and (min-width:470px){
+  #ring-photo{width:calc(100vw - 16px);padding:6px 10px 8px}
+  #ring-photo :is(.plate-zoom button,#plate-close){min-height:30px;min-width:32px}
+  #ring-photo :is(.plate-go,.plate-header,.plate-readout){display:flex;gap:7px}
+  #ring-photo .plate-header{margin-bottom:6px}
+  #ring-photo .plate-header small{max-width:none}
+  #ring-photo h2{font-size:16px;margin-top:1px}
+  #ring-photo h3{font-size:13px}
+  #ring-photo .plate-go{width:auto;margin:0 0 0 auto}
+  #ring-photo .plate-go button{padding:0 9px;min-height:34px;font-size:12px;white-space:nowrap}
+  #ring-photo .plate-header small span{display:inline}
+  #ring-photo .plate-header time{display:inline}
+  #ring-photo .plate-rail div[role],#ring-photo .plate-scale{display:none}
+  #ring-photo .plate-track{margin:3px 0 2px}
+  #plate-radius{height:25px}
+  #ring-photo .plate-readout{padding:1px 0 6px}
+  #ring-photo .plate-footer{font-size:10px;padding-top:5px;line-height:1.3}
+  #ring-photo .plate-frame{height:clamp(100px,100dvh - 212px,215px)}
+}
 /* src/voyages/comet.css */
 #comet-deck{
   position:absolute;left:var(--vp);top:calc(var(--top) + 55px);

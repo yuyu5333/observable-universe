@@ -1236,3 +1236,159 @@ load('catalog/saturn/profile.js');
   assert(compact.includes('#voyage-cards img')&&compact.includes('#voyage-cards span'));
   assert.equal(run('voyageRoutes.length'),4);
 }
+
+{
+  const rectification='src/voyages/ring-projection.js';
+  assert(existsSync(file(rectification)),'Fly to a radius selected on the curved Cassini panorama');
+  load(rectification);
+  run(`{
+    // Independent checks. Dawes and Keeler were not used for fitting.
+    const marks=[
+      [90210,[[369,155],[1255,325],[1418,425],[1408,480],[1240,570],[408,732]]],
+      [136505,[[3742,0],[4151,50],[5503,325],[5686,480],[5360,680],[3854,946],[3463,990]]],
+      [133584,[[3445,0],[5168,300],[5417,475],[3021,999]]]
+    ];
+    for(const [r,points] of marks)for(const [x,y] of points){
+      assert(abs(cassiniRadius(x,y)-r)<180,'registered radius within 180 km at '+x+','+y);
+      const point=panoramaTarget(x,y);
+      assert(point!==null);
+      assert(abs(point-r)<230);
+      assert.equal(point%100,0,'No kilometre-level precision from a press mosaic');
+    }
+    for(const [x,y] of [[5800,490],[4450,0],[4500,985],[-1,69],[231,1050],[NaN,467],[350,NaN]]){
+      assert.equal(panoramaTarget(x,y),null,'Do not target the sky outside the outer A ring');
+    }
+    for(const y of [0,225,376,478,615,840,999]){
+      let last=-Infinity;
+      for(let x=0;x<5890;x+=17){
+        const r=cassiniRadius(x,y);
+        assert(r>last);
+        assert(abs(cassiniColumn(r,y)-x)<.001);
+        last=r;
+      }
+    }
+    assert(cassiniColumn(130000,50)+900<cassiniColumn(130000,470),'Trace the arc across the image');
+    assert.equal(cassiniColumn(80000,0),null,'Some arcs are cropped by the source frame');
+  }`);
+  console.log('Panoramic Rings follows the curvature of the held-out Keeler and Dawes gaps.');
+}
+
+{
+  const model='catalog/saturn/fit-panorama.mjs';
+  assert(existsSync(file(model)),'Publish the landmark measurements and camera fit');
+  const {fitPanorama}=await import(file(model));
+  const {coefficients,count,maxError,rmse}=fitPanorama();
+  assert.equal(count,88);
+  assert(rmse<55&&maxError<180);
+  run('photoPlane').forEach((p,i)=>assert(Math.abs(p-coefficients[i])<Math.max(1e-9,Math.abs(p)*1e-7)));
+  const source=readFileSync(file('catalog/saturn/pia06175-c24b81b30b61.jpg'));
+  assert.equal(createHash('sha256').update(source).digest('hex'),'c24b81b30b617dbb82690886434f711293b414ec05da837bb971d698b067e025');
+  assert(source.length<445000);
+}
+
+{
+  run(`{
+    for(const [w,h] of [[1010,260],[402,240],[280,188],[840,138],[1270,194]]){
+      for(const km of [74700,80000,119000,128000,133600,136700]){
+        let previous=Infinity;
+        for(const zoom of [1,2,4,8]){
+          const f=panoramaWindow(w,h,km,zoom);
+          assert(f.w<=5890&&f.h<=1000&&f.w>0&&f.h>0);
+          assert(abs(f.w/f.h-w/h)<1e-9,'preserve the mosaic aspect ratio');
+          assert(f.x>=0&&f.y>=0&&f.x+f.w<=5890.00001&&f.y+f.h<=1000.00001);
+          assert(f.w<previous);
+          previous=f.w;
+          const x=cassiniColumn(km,448);
+          assert(x>=f.x&&x<=f.x+f.w&&448>=f.y&&448<=f.y+f.h,'keep the selected arc visible after zooming');
+          const pointer=panoramaPick(f,(x-f.x)/f.w,(448-f.y)/f.h);
+          assert.equal(pointer,km);
+          for(const [u,v] of [[-.1,.5],[.2,NaN],[.7,1.1]])assert.equal(panoramaPick(f,u,v),null);
+        }
+      }
+    }
+  }`);
+  const html=read('index.html');
+  const tag=html.match(/<img [^>]*id="cassini-plate"[^>]*>/)?.[0]||'';
+  assert(tag.includes('data-map="catalog/saturn/pia06175-c24b81b30b61.jpg"')&&!tag.includes('src='),'request the image only on demand');
+  const entries=read('web/entries.mjs');
+  for(const script of ['ring-projection','ring-panorama'])assert(entries.includes("'src/voyages/"+script+".js'"));
+  console.log('Cassini mosaic framing and target selection work from phone to widescreen.');
+}
+
+{
+  const panel='src/voyages/ring-panorama.js';
+  assert(existsSync(file(panel)),'Select a radius from Cassini with mouse, touch or keyboard');
+  load(panel);
+  run(`{
+    const state={target:128001,h:new URLSearchParams('ring=128001')};
+    const flight=createRingFlight(state);
+    assert(flight.tools.includes('id="ring-open-photo"'));
+    assert(flight.notes.includes('PIA06175'));
+    assert.equal(readPanorama(state.h),null);
+    for(const value of ['','0','0x0','Inf','999990','-1','abc','82000.67']){
+      assert.equal(readPanorama(new URLSearchParams('photo='+value)),null);
+    }
+    const selection={km:133600,zoom:4};
+    state.photo=selection;
+    const stored=flight.hash(state);
+    assert(stored.includes('&ring=128001'),'inspecting an image must not commit a new flight');
+    assert(stored.includes('&photo=133600'));
+    const back=readPanorama(new URLSearchParams(stored));
+    assert.equal(back.km,selection.km);
+    assert.equal(back.zoom,selection.zoom);
+    assert.equal(readPanorama(new URLSearchParams('photo=117600&scale=64')).zoom,1);
+    assert.equal(readPanorama(new URLSearchParams('photo=117619')).km,117600);
+    let requested;
+    state.reset=()=>{state.resetCalled=true};state.seek=(t,play)=>{requested={t,play}};
+    for(const [inside,reduced] of [[true,false],[false,false],[false,true]]){
+      state.photo={...selection};state.resetCalled=false;
+      const target=state.photo.km;
+      enterPanoramaFlight(state,inside,reduced);
+      assert.equal(state.target,target);assert(!state.photo&&state.resetCalled);
+      assert.equal(requested.play,!inside&&!reduced);
+      assert.equal(requested.t,inside?52:32);
+    }
+  }`);
+}
+
+{
+  run(`{
+    const bins=makeRingBins();
+    const strip=panoramaProfile(bins,619);
+    assert.equal(strip.length,619);
+    const averageAt=km=>strip[floor((km-ringPlate.min)/(ringPlate.max-ringPlate.min)*strip.length)];
+    assert(averageAt(105000)>.8);
+    assert(averageAt(133600)<.02);
+    assert(averageAt(128000)>.15);
+    assert(strip.every(x=>x>=0&&x<=1));
+    for(const [i,v] of [[0,'τ '],[1,'Limit'],[2,'Interp.'],[3,'Limit']]){
+      const text=ringOpticalText({flags:i,tau:-.0123});
+      assert(text.includes(v)&&text.includes('-0.0123'));
+    }
+    const mosaic=panoramaSelection({target:128000,manual:{r:119000.31}});
+    assert.equal(mosaic.km,119000,'manual flight previews the current location');
+  }`);
+}
+
+{
+  run(`{
+    assert.equal(panoramaBlocked(readVims(128000)),'45.1%');
+    assert.equal(panoramaBlocked(readVims(133570)),'0.0%');
+    assert.equal(panoramaBlocked(readVims(99047)),'Limit · 98.8%');
+    assert(panoramaBlocked({flags:2,tau:.4}).startsWith('Interp.'));
+    assert(panoramaBlocked({flags:3,tau:4.4}).startsWith('Limit'));
+    const frame=panoramaWindow(345,200,119000,4);
+    const span=panoramaSpan(frame);
+    const mark=(119000-ringPlate.min)/(ringPlate.max-ringPlate.min);
+    assert(span[0]<mark&&span[1]>mark);
+    for(const [idx,delta] of [[0,0],[1,frame.w]]){
+      const values=Array.from({length:251},(_,i)=>cassiniRadius(frame.x+delta,frame.y+i));
+      const radius=idx?max(...values):min(...values);
+      const projected=lerp(ringPlate.min,ringPlate.max,span[idx]);
+      assert(abs(radius-projected)<.1,'cover every row of the crop');
+    }
+    const full=panoramaSpan(panoramaWindow(1200,180,105000,1));
+    assert.equal(full[0],0);
+    assert.equal(full[1],1);
+  }`);
+}

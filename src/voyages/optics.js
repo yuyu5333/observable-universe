@@ -21,3 +21,7 @@ function readVims(radius){
   const [high,low]=limits[code[i]>>2];
   return {km,tau:depth[i]/1e4,maxTau:high/1e4,minTau:low/1e4,flags:code[i]&3};
 }
+
+function ringOpticalText(v){
+  return (v.flags&1?'Limit ':v.flags&2?'Interp. τ ':'τ ')+v.tau.toFixed(4);
+}

@@ -66,3 +66,28 @@ node test.mjs
 ```
 
 The builders check the original SHA-256 digests, column names, radii, limits and sample counts. The site requests VIMS only for the flight. The standalone build contains both profiles.
+
+## Choosing a flight from a photograph
+
+Choose **Photo** in flight, or [trace the Cassini Division](https://yuyu5333.github.io/observable-universe/#flight=rings&t=52&ring=128000&photo=119000&play=0). Tap a band to change the cyan guide. The gold strip plots VIMS opacity over the photo's 74,700–136,700 km selection range. Its shaded interval follows the current crop. Zoom in up to 8× and drag the strip to move the crop. **Inside now** takes you straight to the chosen ring plane. **Dive here** begins the descent from a few hundred meters above that ring. Closing the photo keeps the original destination.
+
+[Panoramic Rings](https://science.nasa.gov/photojournal/panoramic-rings/) (PIA06175) is a six-frame natural-color mosaic. Cassini's narrow-angle camera looked up at the lit rings from just below the ring plane on 12 December 2004. The instrument used red, green and blue filters. Credit for this image belongs to **NASA/JPL/Space Science Institute**. The [source JPEG](https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia06/pia06175/PIA06175.jpg) is preserved byte for byte at 5,890 by 1,000 pixels. The SHA-256 digest starts with `c24b81b30b61`.
+
+**Observed** · The camera mosaic shows reflected light in 2004. VIMS measured the transmission of starlight in 2008. Voyager 2 observed a different star in 1981. The three measurements show the structure of the same ring system at different epochs, wavelengths and longitudes. Their brightness scales are independent.
+
+**Estimated** · The image is a perspective view with pronounced curvature at the top and bottom. A horizontal slider alone would mistake sky for rings. We fit a projective transformation to 88 manually identified positions on six arcs. From inside out we use the Colombo and Maxwell gaps, the variable outer B ring edge, the broad dark lane of the Laplace Gap, the Encke Gap and the outer edge of the A ring. Each arc gets a single representative radius within the [PDS ranges](https://pds-rings.seti.org/saturn/saturn_rings_table.html). Eccentricity, edge motion, the width of each landmark and the mosaic seams limit this approximation.
+
+The coordinates in [fit-panorama.mjs](fit-panorama.mjs) are zero-based rows and columns of the original JPEG. We fit radial residuals in kilometers, using normalized column `u = (x − 2900) / 3000` and row `v = (y − 500) / 500`. With one arbitrary rotation in the ring plane fixed, the estimated radius is
+
+```text
+r = hypot(a + b u + c v, d + e v) / (1 + f u + g v)
+```
+
+The fit has a root-mean-square residual of 39 km and a largest absolute residual of 163 km on the selected landmarks. The tests also evaluate the Dawes and Keeler gaps, which are independent of the fit. These checks describe particular points. They give no guarantee of accuracy elsewhere. The viewer rounds a photo selection to 100 km. Use the VIMS profile for individual 1 km samples or a specific narrow gap. A selected radial arc has no corresponding unique longitude, spacecraft position or identified particle.
+
+To reproduce the coefficients from the project root, use
+
+```sh
+node --input-type=module -e "import {fitPanorama} from './catalog/saturn/fit-panorama.mjs'; console.log(fitPanorama())"
+node test/voyages.mjs
+```
