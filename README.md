@@ -44,9 +44,13 @@ The other local clocks show elapsed model time or a date and time in UT for Jupi
 
 ## Walk on the Moon
 
+**Choose your own landing point.** Open the [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon), drag to rotate it and tap the surface. The clock stops and the crosshair moves over your selection. Check the coordinates and choose **Descend** (**L**) to fly down or **Land here** to skip the flight. Try the [floor of Copernicus](https://yuyu5333.github.io/observable-universe/#visit=moon&at=9.0320766,-19.62487522&descent=1) or [Tycho](https://yuyu5333.github.io/observable-universe/#visit=moon&at=-43.2958,-11.2153&descent=1).
+
+During the 15-second descent, use **Space** to pause and copy a view, **Esc** to fly manually or **Touch down** to skip to the ground. **Orbit** returns over your current position. The simulated sunlight follows the phase you saw from space. The helmet lamp turns on automatically at dark landing points. Press **P** to toggle it.
+
 For the full journey, press **▶ 62 s** on [Apollo 11](https://yuyu5333.github.io/observable-universe/#flight=moon), [Chang’e 4](https://yuyu5333.github.io/observable-universe/#flight=moon&site=change-4), [Chang’e 6](https://yuyu5333.github.io/observable-universe/#flight=moon&site=change-6) or [Blue Ghost](https://yuyu5333.github.io/observable-universe/#flight=moon&site=blue-ghost). Follow the Sun through the Milky Way, pass Earth and descend to a historic site. Drag the timeline in either direction. Choose **Exit flight** or press **Esc** to take control. At touchdown, walk up to the lander or press **B** to see your suit. Reduced motion starts playback paused.
 
-After the full Moon flight, select **Orbit** to lift off from where you are standing. Use **Space** to pause, **Esc** to take control or **Return now** to skip the ascent. Direct visits to the surface keep the short return.
+After the full Moon flight or a descent from the globe, select **Orbit** to lift off from where you are standing. Use **Space** to pause, **Esc** to take control or **Return now** to skip the ascent. Direct visits to named sites keep the short return.
 
 The flight uses [surveyed lunar terrain](catalog/lunar-places/README.md#landing-approaches), a simulated camera path and modeled sunlight. The landers represent reconstructions at the time of their missions. The camera does not retrace a spacecraft trajectory.
 

@@ -6,11 +6,21 @@ function lunarFlightSite(h){
   const key=h?.get('site');
   return ['change-4','change-6','blue-ghost'].includes(key)?key:'apollo-11';
 }
+function lunarCoordinates(h){
+  const v=h?.get('at')?.split(',');
+  if(v?.length!==2||v.some(e=>!e.trim()||!Number.isFinite(+e))||Math.abs(v[0])>90||Math.abs(v[1])>180)return null;
+  return v.map(Number);
+}
+function lunarDropLink(h){
+  return (h.get('visit')==='moon'||!h.has('visit')&&h.get('near')==='earth'&&h.get('body')==='moon')&&
+    (h.get('descent')==='1'||h.get('start')==='ground'||h.get('view')==='surface')&&!!lunarCoordinates(h);
+}
 function earlyLunarAsset(h){
   if(h.get('flight')==='moon'&&earlyLandingFlight(h))return lunarFlightSite(h);
   const id=h.get('visit'),view=h.get('view'),body=id||h.get('body');
   if(h.has('m31')||h.has('id')||!id&&h.get('near')!=='earth')return;
   if(!/^0[01]{3}$/.test(h.get('layers'))){
+    if(lunarDropLink(h))return 'overview';
     if(id==='earthrise')return 'rise-preview';
     if(id==='lunar-eclipse')return 'rise-crisium';
     if(id==='yutu-2')return 'change-4';
@@ -80,6 +90,7 @@ function earlyLandingScripts(h){
     if(h.get('flight')==='moon')return ['lunar-flight'];
     return ['landings',h.get('flight')==='mars'?'mars-flight':'interstellar'];
   }
+  if(lunarDropLink(h))return ['lunar-flight'];
   if(navcamLink(h))return ['landings','navcam'];
   if(id==='proxima-landing'||id==='proxima-dawn'||
       surface&&(id==='proxima-b'||!id&&near==='proxima'&&h.get('body')==='proxima-b'))return ['landings'];
@@ -106,7 +117,7 @@ if(location.hash&&document.currentScript?.src){
   const h=visitParams(),id=earlyLunarAsset(h);
   if(id){
     warmLandingAsset(id);
-    if(h.get('flight')==='moon'&&earlyLandingFlight(h))warmLandingAsset('lunar-flight',true);
+    if(id==='overview'||h.get('flight')==='moon'&&earlyLandingFlight(h))warmLandingAsset('lunar-flight',true);
   }else{
     for(const name of earlyLandingScripts(h))warmLandingAsset(name,true);
     if(navcamLink(h))warmLandingAsset('nav-view');

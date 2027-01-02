@@ -1926,11 +1926,21 @@ function lunarFlightSite(h){
   const key=h?.get('site');
   return ['change-4','change-6','blue-ghost'].includes(key)?key:'apollo-11';
 }
+function lunarCoordinates(h){
+  const v=h?.get('at')?.split(',');
+  if(v?.length!==2||v.some(e=>!e.trim()||!Number.isFinite(+e))||Math.abs(v[0])>90||Math.abs(v[1])>180)return null;
+  return v.map(Number);
+}
+function lunarDropLink(h){
+  return (h.get('visit')==='moon'||!h.has('visit')&&h.get('near')==='earth'&&h.get('body')==='moon')&&
+    (h.get('descent')==='1'||h.get('start')==='ground'||h.get('view')==='surface')&&!!lunarCoordinates(h);
+}
 function earlyLunarAsset(h){
   if(h.get('flight')==='moon'&&earlyLandingFlight(h))return lunarFlightSite(h);
   const id=h.get('visit'),view=h.get('view'),body=id||h.get('body');
   if(h.has('m31')||h.has('id')||!id&&h.get('near')!=='earth')return;
   if(!/^0[01]{3}$/.test(h.get('layers'))){
+    if(lunarDropLink(h))return 'overview';
     if(id==='earthrise')return 'rise-preview';
     if(id==='lunar-eclipse')return 'rise-crisium';
     if(id==='yutu-2')return 'change-4';
@@ -2000,6 +2010,7 @@ function earlyLandingScripts(h){
     if(h.get('flight')==='moon')return ['lunar-flight'];
     return ['landings',h.get('flight')==='mars'?'mars-flight':'interstellar'];
   }
+  if(lunarDropLink(h))return ['lunar-flight'];
   if(navcamLink(h))return ['landings','navcam'];
   if(id==='proxima-landing'||id==='proxima-dawn'||
       surface&&(id==='proxima-b'||!id&&near==='proxima'&&h.get('body')==='proxima-b'))return ['landings'];
@@ -2026,7 +2037,7 @@ if(location.hash&&document.currentScript?.src){
   const h=visitParams(),id=earlyLunarAsset(h);
   if(id){
     warmLandingAsset(id);
-    if(h.get('flight')==='moon'&&earlyLandingFlight(h))warmLandingAsset('lunar-flight',true);
+    if(id==='overview'||h.get('flight')==='moon'&&earlyLandingFlight(h))warmLandingAsset('lunar-flight',true);
   }else{
     for(const name of earlyLandingScripts(h))warmLandingAsset(name,true);
     if(navcamLink(h))warmLandingAsset('nav-view');
@@ -2277,6 +2288,30 @@ function atlasLayout(){
     const fit=(end-start)*(red?.617:.739);
     CY=lerp(CY,(start+end)*.5,gain);
     R=lerp(R,max(44,min(width,fit)),gain);
+  }
+  if(host===earth&&visit.body==='moon'&&H>540&&!journey.active){
+    // At default zoom, leave both limbs reachable beside or below the controls.
+    const mix=gain*clamp(visit.leg);
+    if(mobile()){
+      const top=H>740?318:H<600?259:264,end=H-(H>740?251:H<600?208:192);
+      CY=lerp(CY,(top+end)/2,mix);
+      R=lerp(R,min(W*(H>740?.438:.358),(end-top)*.779),mix);
+    }else{
+      const left=clamp(.03*W,18,60)+(W<700?290:336)+12;
+      const top=clamp(.034*H,19,42)+268,end=H-(H<=700?182:211);
+      const side=(W-left-80)/2,below=(end-top)/2;
+      if(CX-R*.61<left&&CY-R*.61<top){
+        if(side>=below){
+          const r=min(R*.61,side);
+          CX=lerp(CX,max(CX,left+r),mix);
+          R=lerp(R,r/.61,mix);
+        }else{
+          const r=min(R*.61,below);
+          CY=lerp(CY,max(CY,top+r),mix);
+          R=lerp(R,r/.61,mix);
+        }
+      }
+    }
   }
   if(host===earth&&orbitMix()>0&&H>540){
     const mix=gain*orbitMix();

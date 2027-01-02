@@ -201,7 +201,7 @@ function save(){
     // At a distant target, rounding the log radius and pan independently
     // would move a paused camera sideways when a shared URL reopens.
     const nums=[level,state.yaw%TAU,state.pitch%TAU,state.zoom,...state.shift]
-      .map((x,i)=>pilot.free||focus&&i!==1&&i!==2?+x.toPrecision(14):+x.toFixed(5));
+      .map((x,i)=>pilot.free||focus&&(i!==1&&i!==2||focus===earth&&visit.body==='moon')?+x.toPrecision(14):+x.toFixed(5));
     const hash=m31.active?m31Hash():'v='+nums.join(',')+orbitHash()+'&layers='+Object.values(flags).map(Number).join('')+(selected?'&id='+selected.id:'')+(focus?'&near='+focus.id:'')+variableHash()+visitHash()+pilotHash();
     try{history.replaceState(null,'','#'+hash+walkHash())}catch{}
   },200);
@@ -752,6 +752,9 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
       const km=ringHit(e.clientX,e.clientY);
       if(km)readRing(km);
       else if(orbiter(hit?.id)&&visit.body!==hit.id)openVisit(hit.id);
+      else if(hit===moon&&canAimMoon()){
+        if(!centerMoon(e.clientX,e.clientY))selectObject(hit);
+      }
       else if(!hit)dismiss();
       else if(visitHost()===jupiter&&(hit===jupiter||galileans.includes(hit)))pickJovian(hit,e.clientX,e.clientY);
       else if(hit.id==='proxima-b'&&visit.body===hit.id){
@@ -798,6 +801,9 @@ window.addEventListener('keydown',e=>{
     if(['w','s','a','d','q','e','arrowup','arrowdown','arrowleft','arrowright'].includes(k))endJourney();
   }
   if(k==='shift')straight=true;
+  if(k==='l'&&!e.repeat&&!immersive&&detail.hidden&&canAimMoon()){
+    e.preventDefault();requestMoonDrop();return;
+  }
   if(!journey.active&&pilotKey(e,k))return;
   if(k==='i'&&!e.repeat){setImmersive(!immersive);return}
   if(immersive&&k==='escape'){haltFlight();setImmersive(false);return}

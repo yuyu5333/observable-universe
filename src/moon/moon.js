@@ -36,6 +36,63 @@ function siteLightTime(site){
   const noon=Math.atan2(dot(frame.sun,frame.east),dot(frame.sun,frame.front));
   return (2+(noon-site.lon*RAD-.67)/TAU)%1;
 }
+// The reticle, pick ray and incoming terrain share the atlas projection.
+function moonAim(c=getCam(),frame=lunarFrame(visit.time)){
+  return moonAt([dot(c.back,frame.east),dot(c.back,frame.north),dot(c.back,frame.front)]);
+}
+function readMoonAim(h){
+  const v=lunarCoordinates(h);
+  return v&&moonFrame(...v);
+}
+function canAimMoon(){
+  return flags.model&&!pilot.free&&!journey.active&&visit.body==='moon'&&visitHost()===earth&&(!anim||!!anim.aimMoon);
+}
+function centerMoon(x,y){
+  if(!canAimMoon())return false;
+  const c=getCam(),{m,near}=earthMoonGeometry(c,{size:1});
+  if(near<.99)return false;
+  const v=globeRay(c,(x-m.x)/m.size,(m.y-y)/m.size);
+  if(!v)return false;
+  setVisitPlaying(false);dismiss();showHover(null);
+  travel({...state,...globePose(v)},level,540);
+  anim.aimMoon=true;
+  return true;
+}
+// Delay both the terrain and the flight module until a descent is requested.
+// A canceled load must never take over a new destination.
+function requestMoonDrop(point,h){
+  if(!canAimMoon()||visit.walk||visit.loadingWalk)return;
+  if(!point&&anim?.aimMoon)state=anim.s;
+  haltFlight();stopMove();stopTour();setSpin(false);dismiss();showHover(null);
+  point??=moonAim();
+  const local=moonNearbySurvey(point);
+  const ready=()=>typeof startMoonDrop==='function';
+  if(ready()&&moonField.grid&&(!local||readWalkGrid(local))){
+    startMoonDrop(point,h);return;
+  }
+  const token=visit.loadingWalk={point};
+  const panel=$('#walk-load');
+  panel.classList.remove('arrival');
+  panel.hidden=false;$('#walk-approach').hidden=true;
+  const finish=ok=>{
+    if(visit.loadingWalk!==token)return;
+    visit.loadingWalk=null;panel.hidden=true;dirty=true;
+    if(!canAimMoon())return;
+    if(ok&&moonField.grid)startMoonDrop(point,h);
+    else statusMsg('Lunar terrain unavailable. Choose Descend to retry.',4500);
+  };
+  const tasks=[needSurfaceScript('lunar-flight',ready),prepareMoonField()];
+  if(local)tasks.push(loadLunarSurvey(local));
+  Promise.all(tasks).then(()=>finish(true),()=>finish(false));
+}
+function lunarAimHud(){
+  const button=$('#lunar-drop');
+  button.hidden=!canAimMoon();
+  if(button.hidden)return;
+  const point=moonAim(),name=moonCoords(point);
+  const output=$('#lunar-coords');
+  if(output.textContent!==name)output.textContent=name;
+}
 function trackSite(){
   const site=siteById(visit.body);
   if(site&&focus===earth)Object.assign(state,lunarPose(visit.time,site));
@@ -289,6 +346,9 @@ function drawMoon(c,p,frame,output=pen){
   }
   output.drawImage(lunarMaps.canvas,p.x-p.size,p.y-p.size,p.size*2,p.size*2);
   if(output!==pen)return;
+  if(!immersive&&flags.names&&canAimMoon()&&p.size>=.4*R){
+    pen.save();planetReticle(p);pen.restore();
+  }
   if(!site||immersive||!flags.names||p.size<.4*R)return;
   const normal=surfaceNormal(frame,site);
   if(dot(c.back,normal)<=0)return;

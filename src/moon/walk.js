@@ -83,6 +83,10 @@ function walkSun(s,index){
   // study independent of the date or orientation of the hardware.
   s.light=index;
   const p=s.world?.point||s.site,b=p.lat*RAD;
+  if(s.orbitSun){
+    s.sun=[dot(s.orbitSun,p.e),dot(s.orbitSun,p.n),dot(s.orbitSun,p.s)];
+    return;
+  }
   const line=[1.19,.46,-1.26][index]+(moonSunMeridian(s)-p.lon)*RAD;
   s.sun=[sin(line),cos(line)*cos(b),cos(line)*sin(b)];
 }
@@ -235,8 +239,12 @@ function walkCamera(s,w,h){
   // Bending over puts the visor in front of the pressure suit. Keep
   // remote cameras and the ranging instrument independent of this pose.
   const onFoot=!s.exterior&&!walkRemote(s)&&!s.echo&&!s.drop&&!s.flight;
-  const bend=onFoot?smooth((-tilt-.46)/1.06):0;
-  const lean=onFoot?.318*smooth((-tilt-.08)/.38)+.11*bend:0;
+  // Match the standing eye position at both ends of a lunar transfer.
+  // Ease the helmet lean out before the camera points down at the ground.
+  const stance=onFoot?1:s.flight?.lunarPass?1-smooth(s.flight.height/1.5):0;
+  const head=s.flight?.lunarPass?.ground.tilt??tilt;
+  const bend=stance*smooth((-head-.46)/1.06);
+  const lean=stance*.318*smooth((-head-.08)/.38)+.11*bend;
   const gear=onFoot&&tilt<-.46&&s.info!=='sample';
   tilt-=.046*bend;
   const groundYaw=yaw-groundTwist(s);

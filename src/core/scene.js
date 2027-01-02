@@ -81,6 +81,30 @@ function atlasLayout(){
     CY=lerp(CY,(start+end)*.5,gain);
     R=lerp(R,max(44,min(width,fit)),gain);
   }
+  if(host===earth&&visit.body==='moon'&&H>540&&!journey.active){
+    // At default zoom, leave both limbs reachable beside or below the controls.
+    const mix=gain*clamp(visit.leg);
+    if(mobile()){
+      const top=H>740?318:H<600?259:264,end=H-(H>740?251:H<600?208:192);
+      CY=lerp(CY,(top+end)/2,mix);
+      R=lerp(R,min(W*(H>740?.438:.358),(end-top)*.779),mix);
+    }else{
+      const left=clamp(.03*W,18,60)+(W<700?290:336)+12;
+      const top=clamp(.034*H,19,42)+268,end=H-(H<=700?182:211);
+      const side=(W-left-80)/2,below=(end-top)/2;
+      if(CX-R*.61<left&&CY-R*.61<top){
+        if(side>=below){
+          const r=min(R*.61,side);
+          CX=lerp(CX,max(CX,left+r),mix);
+          R=lerp(R,r/.61,mix);
+        }else{
+          const r=min(R*.61,below);
+          CY=lerp(CY,max(CY,top+r),mix);
+          R=lerp(R,r/.61,mix);
+        }
+      }
+    }
+  }
   if(host===earth&&orbitMix()>0&&H>540){
     const mix=gain*orbitMix();
     if(mobile()){

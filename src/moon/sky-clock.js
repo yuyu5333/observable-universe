@@ -10,6 +10,7 @@ function walkClock(s){
   if(!s.epoch){
     // Choosing another preset restores local morning, noon or evening.
     if(!s.flight||s.flight.mode==='free')s.sunAnchor=null;
+    s.orbitSun=null;
     walkSun(s,(s.light+1)%3);return;
   }
   s.epoch.open=!s.epoch.open;
@@ -76,7 +77,7 @@ function epochHud(s){
   const light=$('#walk-light'),panel=$('#epoch-panel'),clock=s.epoch;
   panel.hidden=!clock?.open||!!s.info||s.drop>0||!!s.restoring;
   const rise=clock?.name==='as8';
-  const label=rise?'Apollo 8':clock?'Eclipse':['Morning','High Sun','Evening'][s.light];
+  const label=rise?'Apollo 8':clock?'Eclipse':s.orbitSun?'Orbital light':['Morning','High Sun','Evening'][s.light];
   const action=clock?'Historical sky controls':'Change sunlight';
   $('#walk-light span').textContent=label;
   if(light.title!==action+' · L'){

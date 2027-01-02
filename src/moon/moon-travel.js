@@ -58,8 +58,10 @@ function moonRestore(s,index){
   Object.assign(s,area);
   w.origin=moonSite(index);
   s.wild=false;s.transition=false;s.target=0;s.trail.push(null);
-  visit.body=s.site.id;visit.time=siteLightTime(s.site);
-  trackSite();
+  if(!s.atlasLanding){
+    visit.body=s.site.id;visit.time=siteLightTime(s.site);
+    trackSite();
+  }
   lunarHeights(s.site);
 }
 function moonOpenTerrain(s,origin){
@@ -92,7 +94,7 @@ function moonNearest(p){
   }
   return {near,distance};
 }
-function moonPlace(s,p,walking=false){
+function moonPlace(s,p,{walking=false,deferMesh=false}={}){
   const w=s.world,{near,distance}=moonNearest(p);
   const siteReady=distance>=moonSiteFrame||!!readWalkGrid(lunarSites[near]);
   const outside=!siteReady||distance>walkLimit+1e-6,old=w.outside,previous=s.index;
@@ -113,7 +115,7 @@ function moonPlace(s,p,walking=false){
       const path=moonLeg(w.origin,p);
       w.twist=shortAngle(moonCourse(path,1,p)-path.bearing);
     }else w.twist=0;
-    if(s.wild)moonFootMesh(s);
+    if(s.wild&&!deferMesh)moonFootMesh(s);
     if(shift||!s.trail.at(-1))s.trail.push([s.x,s.z]);
     if(shift){
       s.art=null;s.stones=null;s.softwareGround=null;s.gear=null;
@@ -133,7 +135,7 @@ function moonFollow(s){
     moonPrepareTraverse(s);
     return;
   }
-  moonPlace(s,moonFrom(w.origin,s.x,s.z),true);
+  moonPlace(s,moonFrom(w.origin,s.x,s.z),{walking:true});
 }
 function moonSource(s){
   const h=s.flight?.height||0;
@@ -151,7 +153,8 @@ function moonCaption(s){
   if(s.world?.outside&&!s.flight){
     const d=s.world.selected?.feature;
     const at=d&&moonLeg(s.world.point,s.world.selected).length<max(75,min(12000,d.km*140));
-    const title=at?d.name:'Lunar traverse';
+    const crater=s.atlasLanding&&moonFeatured.find(o=>moonLeg(s.world.point,moonFrame(o.lat,o.lon)).length<=o.km*500);
+    const title=at?d.name:crater?crater.name:s.atlasLanding&&W>700?moonCoords(s.world.point):'Lunar traverse';
     if($('#walk-site b').textContent!==title)$('#walk-site b').textContent=title;
   }
   const line=$('#walk-site small');
@@ -236,7 +239,7 @@ function moonPower(s,delta){
 function moonBrake(s){
   if(!s.flight)return;
   const f=s.flight;
-  if(f.ascent)alignLunarCamera(s);
+  if(f.lunarPass)alignLunarCamera(s);
   if(s.planet&&f.mode==='route'){
     f.step=max(f.step,min(flightGear(f.height),floor(Math.log(max(1,f.height*.68)/8)/Math.log(5))));
     f.target=null;f.show=null;f.path=null;f.approach=null;
@@ -281,7 +284,7 @@ function moonPadPitch(pitch,range,h){
 }
 function moonDirect(s,i,circle=false){
   if(!moonField.grid)return;
-  if(s.flight?.ascent)moonBrake(s);
+  if(s.flight?.lunarPass)moonBrake(s);
   const f=moonStart(s),p=s.world.point;
   const site=Number.isInteger(i)?i:-1;
   const center=moonDestination(i);
@@ -336,7 +339,7 @@ function moonAutopilot(s,dt){
 function moonFly(s,dt){
   const f=s.flight;
   if(!f||s.info||f.paused)return;
-  if(f.ascent){advanceLunarReturn(s,dt);return}
+  if(f.lunarPass){advanceLunarPass(s,dt);return}
   if(f.moonAlign)releaseLunarLens(s,dt);
   if(f.mode==='route')moonAutopilot(s,dt);
   else if(f.mode==='survey')moonSurveyPose(s,dt);

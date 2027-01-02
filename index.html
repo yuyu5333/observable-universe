@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="preload" as="script" href="web/sky.js?v=a064de8215ba">
-<link rel="preload" as="script" href="web/moon.js?v=2493cb06e623">
-<link rel="preload" as="script" href="web/missions.js?v=7a80aa4f988f">
-<link rel="preload" as="script" href="web/explore.js?v=82c5a067fa43">
-<link rel="stylesheet" href="web/atlas.css?v=bee83582cdfc">
+<link rel="preload" as="script" href="web/sky.js?v=d8cf1eddf279">
+<link rel="preload" as="script" href="web/moon.js?v=8571233032c4">
+<link rel="preload" as="script" href="web/missions.js?v=ebe8269af783">
+<link rel="preload" as="script" href="web/explore.js?v=fff02a58d98c">
+<link rel="stylesheet" href="web/atlas.css?v=76d239024b06">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -211,7 +211,13 @@
       <button id="planet-land" title="Explore on foot"><i data-icon="walk"></i><span>Land at Jezero</span></button>
       <button id="planet-pin" title="Land at the crosshair"><i data-icon="locate"></i>Land here</button>
     </div>
-    <button id="walk-enter" hidden title="Explore on foot in first person"><i data-icon="walk"></i><span>Land here</span><small>Moonwalk</small><i data-icon="inward"></i></button>
+    <div id="lunar-entry">
+      <button id="walk-enter" hidden title="Explore on foot in first person"><i data-icon="walk"></i><span>Land here</span><small>Moonwalk</small><i data-icon="inward"></i></button>
+      <button id="lunar-drop" hidden aria-label="Land here" aria-describedby="lunar-coords lunar-tip" title="Land at the crosshair without the flight">
+        <span><i data-icon="locate"></i>Land here</span><small id="lunar-coords"></small>
+      </button>
+    </div>
+    <div id="lunar-tip">Tap the Moon to aim. Choose Descend to fly.</div>
     <div id="orbit-map" class="glass" role="group" aria-label="Ground tracks" hidden>
       <div id="orbit-map-title"><span>Ground tracks</span><span id="orbit-map-range">Last orbit</span></div>
       <div id="orbit-map-pins">
@@ -1394,10 +1400,10 @@
 <script data-terrain="catalog/walk/apollo-11.js?v=3b03f5e61b7d"></script>
 <script data-terrain="catalog/walk/change-4.js?v=4db3fd89c19b"></script>
 <script data-terrain="catalog/walk/change-6.js?v=cce2446221ef"></script>
-<script defer src="web/sky.js?v=a064de8215ba"></script>
-<script defer src="web/moon.js?v=2493cb06e623"></script>
-<script defer src="web/missions.js?v=7a80aa4f988f"></script>
-<script defer src="web/explore.js?v=82c5a067fa43"></script>
+<script defer src="web/sky.js?v=d8cf1eddf279"></script>
+<script defer src="web/moon.js?v=8571233032c4"></script>
+<script defer src="web/missions.js?v=ebe8269af783"></script>
+<script defer src="web/explore.js?v=fff02a58d98c"></script>
 <script data-terrain="web/landings.js?v=17e18670f05a"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
@@ -1406,7 +1412,7 @@
 <script data-survey="catalog/stars/star-data.js?v=4cd4b9e97dcd"></script>
 <script data-survey="catalog/galaxies/galaxy-data.js?v=104647c71f49"></script>
 <script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
-<script data-terrain="web/lunar-flight.js?v=93381ffd51fb"></script>
+<script data-terrain="web/lunar-flight.js?v=112ae621c68e"></script>
 <script data-terrain="web/mars-flight.js?v=c9a92cc407f1"></script>
 <script data-terrain="web/interstellar.js?v=ed606a3ce6b8"></script>
 <script data-terrain="web/navcam.js?v=ef67278fbefd"></script>

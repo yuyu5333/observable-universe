@@ -904,6 +904,7 @@ function entryCamera(q,red){
   return [bearing,zoom,p.x/W-.5,p.y/H-.5];
 }
 function beginDescent(){
+  if(canAimMoon()){requestMoonDrop();return}
   const host=visitHost(),red=host===mars;
   if(!flags.model||!red&&(visit.body!=='proxima-b'||host!==proxima))return;
   haltFlight();stopMove();stopTour();setVisitPlaying(false);resetPilot();dismiss();showHover(null);

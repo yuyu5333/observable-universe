@@ -43,15 +43,15 @@ function prepareLunarRoute(path,h){
   loadLunarMaps();lunarHeights(site);
   if(!(Number(h?.get('t'))>=moonEntryTime))loadEarthMaps();
 }
-function autoLandingDetail(s){
-  s.nac=nacFootprint(s.site);
+function autoLandingDetail(s,point=s.site){
+  s.nac=s.wild?null:nacFootprint(s.site);
+  const inset=moonInsetAt(point);
   // A visitor can fly to another site before returning to orbit.
   // Follow that site only when the previous detail was automatic.
   if(s.inset){
-    if(!s.inset.automatic||s.inset.def.site===s.site.id)return;
+    if(!s.inset.automatic||s.inset.def===inset)return;
     s.inset=null;
   }
-  const inset=moonInsetAt(s.site);
   if(!inset||window.navigator?.connection?.saveData||!$('#inset-'+inset.id)?.dataset?.map)return;
   moonLoadInset(s,inset);
   if(s.inset)s.inset.automatic=true;
@@ -132,17 +132,19 @@ function lunarEntryMap(s,ctx){
 }
 function syncLunarFlight(s,t,path=journey){
   path.lens=[W,H,immersive];
-  const f=s.flight,origin=s.world.origin;
+  const f=s.flight,origin=path.ground?.point||s.world.origin;
   const track=key=>passageCurve(lunarDescent,t,key,key===2||key===1&&t>=44.25);
-  const height=track(2),set=clamp((t-36.5)/4.2);
+  const height=max(0,track(2)),set=clamp((t-36.5)/4.2);
   const zoomIn=smooth(set);
   frameAtlas();
   const c=getCam(),{frame,m}=earthMoonGeometry(c,{size:1});
   const angle=entryAxes(c,frame,origin);
   const anchor=path.ground||s.spawn,yaw=anchor.yaw;
-  const distance=track(1);
+  const distance=max(0,track(1));
   const x=anchor.x*zoomIn-distance*sin(yaw),z=anchor.z*zoomIn+distance*cos(yaw);
   const p=moonFrom(origin,x,z);
+  const leg=anchor.point&&distance?moonLeg(origin,p):null;
+  const twist=leg?shortAngle(moonCourse(leg,1,p)-leg.bearing):0;
   const a=smooth((t-56.4)/4.25);
   const bearing=shortAngle(angle+shortAngle(yaw-angle)*smooth((t-37)/6));
   f.height=f.riseTo=height;
@@ -155,14 +157,13 @@ function syncLunarFlight(s,t,path=journey){
   s.zoom=lerp(disk/nominal,track(4),smooth((t-37)/3.7));
   if(path.ground)s.zoom=lerp(s.zoom,anchor.zoom,a);
   f.moonChart=t<37.6?{camera:c,disk:m,frame,opacity:1-smooth((t-36.55)/1.05)}:null;
-  s.x=x;s.z=z;s.yaw=bearing;
+  s.x=x;s.z=z;s.yaw=shortAngle(bearing+twist);
   s.tilt=track(3)+a*anchor.tilt;
   s.sunAnchor=anchor.anchor??s.site.lon;
   moonPlace(s,p);
   const daylight=smooth((t-36.5)/10);
   if(daylight<1){
-    const sun=frame.sun;
-    const world=[dot(sun,frame.east),dot(sun,frame.north),dot(sun,frame.front)];
+    const world=orbitalSun(frame);
     const local=[dot(world,p.e),dot(world,p.n),dot(world,p.s)];
     s.sun=norm(add(mul(local,1-daylight),s.sun,daylight));
   }
@@ -186,31 +187,115 @@ function leaveLunarRoute(path){
   showMoonwalk(s);walkMode(s);dirty=true;
 }
 
+// Keep the landing point on the sphere even when the final kilometers
+// cross a pole, a regional mesh boundary or the antimeridian.
+function orbitalSun(frame){
+  return [dot(frame.sun,frame.east),dot(frame.sun,frame.north),dot(frame.sun,frame.front)];
+}
+function startMoonDrop(point,h=null){
+  const {near,distance}=moonNearest(point);
+  const site=lunarSites[near];
+  // The nearest mission supplies the walking controls. Rebuild the
+  // actual ground at the chosen point before showing any hardware.
+  const s=visit.walk=walkModel({site},null);
+  s.wild=true;s.atlasLanding=true;s.visited=true;s.longFlight=true;
+  s.orbitSun=orbitalSun(lunarFrame(visit.time));
+  s.lamp=h?.has('lamp')?h.get('lamp')==='1':dot(s.orbitSun,point.n)<.025;
+  moonInitialize(s);
+  if(distance>=moonSiteFrame)moonOpenTerrain(s,moonGroundOrigin(point,near,distance));
+  // A flight opens above the globe. Its first ground frame will provide
+  // the correct terrain origin and the latest downloaded survey.
+  moonPlace(s,point,{deferMesh:!h?.has('walk')});
+  s.world.selected=point;
+  if(!h?.has('walk')){
+    const hd=h?.get('hd'),region=moonInsetAt(point);
+    s.skipDetail=hd==='0';
+    if(!s.skipDetail){
+      if(region&&(hd==='1'||hd===region.id))moonLoadInset(s,region);
+      else autoLandingDetail(s,point);
+    }
+    const light=h?.get('light');
+    if(/^[012]$/.test(light)){s.orbitSun=null;walkSun(s,+light)}
+  }
+  s.trail=[[s.x,s.z]];
+  const yaw=entryAxes(getCam(),lunarFrame(visit.time),point);
+  const ground={point,yaw,tilt:-.135,zoom:1,anchor:point.lon,x:0,z:0};
+  s.yaw=yaw;s.tilt=ground.tilt;
+  surveys.wakeStars?.();
+  showMoonwalk(s);
+  if(h?.has('walk')){
+    if(!s.world.outside&&!h.has('glide')){
+      if(restoreFieldWalk(s,h))moonFollow(s);
+    }else{
+      const a=h.get('walk').split(',').map(Number);
+      if(a.length===7&&a.every(Number.isFinite)){
+        s.yaw=shortAngle(a[2]);s.tilt=clamp(a[3],-PI/2,1.52);
+        s.zoom=clamp(a[4],.24,8);s.light=clamp(round(a[5]),0,2);
+      }
+    }
+    if(h.get('light')==='local')s.orbitSun=null;
+    const anchor=h.get('meridian')?.trim();
+    if(anchor&&abs(+anchor)<=180)s.sunAnchor=+anchor;
+    walkSun(s,s.light);
+    moonInsetLink(s,h);
+    moonReadCourse(s,h.get('wayfinder'));
+    readSkyEpoch(s,h.get('sky'));
+    if(moonSurveyLink(s,h))return;
+    if(h.get('glide'))moonRestoreLink(s,h.get('glide'));
+    if(!s.flight&&h.get('camera')==='suit')suitStart(s,h.get('pose'));
+    greetingLink(s,h);
+    if(h.has('atlas')){s.atlasId=h.get('atlas');walkPanel(s,'moon')}
+    moonUpdateSite(s);return;
+  }
+  const f=moonStart(s);
+  const rate=Number(h?.get('rate'));
+  Object.assign(f,{mode:'descent',lunarPass:{ground},seconds:15,time:0,rate:[.5,2,4].includes(rate)?rate:1,paused:false});
+  if(h?.has('t')&&Number.isFinite(+h.get('t'))){
+    f.time=clamp(+h.get('t'),0,f.seconds);f.paused=still||h.get('play')!=='1';
+  }else if(still||h?.get('start')==='ground')f.time=f.seconds;
+  advanceLunarPass(s,0);
+  save();
+}
+
 // A return from the long flight reuses the same projection handoff.
 // Anchor it at the visitor's feet and preserve their view and daylight.
 function launchLunarReturn(s){
-  const ground={x:s.x,z:s.z,yaw:s.yaw,tilt:s.tilt,zoom:s.zoom,anchor:moonSunMeridian(s)};
+  const point=s.atlasLanding||s.world.outside?s.world.point:null;
+  const ground={point,x:point?0:s.x,z:point?0:s.z,yaw:s.yaw,tilt:s.tilt,zoom:s.zoom,anchor:moonSunMeridian(s)};
   const f=moonStart(s);
   s.lifting=true;s.transition=false;
-  autoLandingDetail(s);
-  visit.body=s.site.id;visit.leg=2;trackSite();
-  Object.assign(f,{mode:'ascent',ascent:{ground},seconds:9.6,time:0,rate:1,paused:false,step:s.world.pace,speed:0});
-  advanceLunarReturn(s,0);
+  if(point){
+    s.atlasLanding=true;
+    visit.body='moon';visit.leg=1;
+    Object.assign(state,lunarPose(visit.time,point));
+  }else{
+    autoLandingDetail(s);
+    visit.body=s.site.id;visit.leg=2;trackSite();
+  }
+  Object.assign(f,{mode:'ascent',lunarPass:{ground},seconds:9.6,time:0,rate:1,paused:false,step:s.world.pace,speed:0});
+  advanceLunarPass(s,0);
 }
-function advanceLunarReturn(s,dt){
-  const f=s.flight,p=f.ascent;
+function advanceLunarPass(s,dt){
+  const f=s.flight,p=f.lunarPass,down=f.mode==='descent';
   const before=s.world.point;
   f.time=min(f.seconds,f.time+dt*f.rate);
-  const t=lerp(moonArrivalTime,moonEntryTime,f.time/f.seconds);
+  const t=lerp(moonEntryTime,moonArrivalTime,down?f.time/f.seconds:1-f.time/f.seconds);
   syncLunarFlight(s,t,p);
   f.speed=dt?moonLeg(before,s.world.point).length/dt:0;
-  if(f.time===f.seconds)endWalk();
+  if(f.time===f.seconds){
+    if(down)moonFinish(s);
+    else endWalk();
+  }else if(down&&dt&&(!f.saved||last-f.saved>650)){f.saved=last;save()}
   dirty=true;
 }
 function alignLunarCamera(s){
   const f=s.flight;
   const step=clamp(floor(Math.log(max(1,f.height*.6)/8)/Math.log(5)),0,moonSpeeds.length-1);
-  s.lifting=false;f.ascent=null;
+  if(f.mode==='descent'){
+    s.world.selected=f.lunarPass.ground.point;
+    s.world.nav=true;
+  }
+  s.lifting=false;f.lunarPass=null;
   s.world.pace=f.step=step;f.moonChart=null;
   f.moonAlign={x:f.offX,y:f.offY,lens:f.lunarLens||1,t:0,light:s.sun,zoom:s.zoom,last:s.zoom};
   if(still)releaseLunarLens(s,0);

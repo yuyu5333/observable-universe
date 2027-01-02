@@ -22,6 +22,10 @@ After a 62-second flight, **Orbit** (the planet icon on small screens) starts a 
 
 ## One continuous Moon
 
+On the [lunar globe](https://yuyu5333.github.io/observable-universe/#visit=moon), rotate to either hemisphere and tap a point to center it. **Descend** or **L** begins a simulated flight to that coordinate. **Land here** skips the flight. If you are already descending, **Touch down** takes you straight to the ground. If reduced motion is enabled, the descent starts on foot. **Orbit** returns over your current location.
+
+The coordinate link accepts latitude and east-positive longitude in degrees. For example, `#visit=moon&at=-43.2958,-11.2153` centers Tycho. Append `&descent=1` to land or `&descent=1&t=8` to open the approach paused eight seconds in. Coordinate precision controls the camera. Elevation accuracy depends on the available survey. Small-scale relief between samples, lighting, and the flight path are simulated. The app loads local relief where available unless data saving is enabled.
+
 Open **Moon map** with **N**. In flight or beyond the local survey, **M** opens it too. Teal marks your position and amber marks the destination. Select any of the four sites or tap a point on the map. **Fly there** follows the shorter great-circle arc. The map is centered on 90° E to keep all four sites visible together. Apollo 11 and Chang’e 4 are about 3,934 km apart along the surface. Chang’e 4 and Chang’e 6 are about 632 km apart across the 180° meridian.
 
 | Action | Keyboard or screen |
@@ -37,7 +41,7 @@ Open **Moon map** with **N**. In flight or beyond the local survey, **M** opens 
 
 The position on the sphere persists through takeoff, landing and changes of the local terrain frame. The same great-circle calculation transports your heading on foot and in the air. Manual speed is limited near the ground and the camera climbs to provide clearance. A straight cruise aimed at a selected destination stops above it. Speed, altitude profile and unlimited range are exploration controls. They do not model thrust, fuel, orbital mechanics or a flown mission. Yutu 2 remains in its own 360 m survey circle.
 
-The address records your position, direction, zoom, light and optional bearing. A flight link reopens in a hover. Site links can also include a field pin and rover pose. Distance traveled, footprints, tire marks, route progress and photos stay out of the link. **C** renders the current view as a PNG on the device. The landing selector uses stills from the simulation, including a low view from the Chang’e 6 camera rover.
+The address records your position, direction, zoom, light and optional bearing. A manual flight link reopens in a hover. A paused descent reopens at the saved time. Site links can also include a field pin and rover pose. Distance traveled, footprints, tire marks, route progress and photos stay out of the link. **C** renders the current view as a PNG on the device. The landing selector uses stills from the simulation, including a low view from the Chang’e 6 camera rover.
 
 ## Observations and derived elevations
 

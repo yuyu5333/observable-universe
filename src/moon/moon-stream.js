@@ -71,11 +71,13 @@ function moonRefreshGround(state,from){
     f.height=lens.height;s.tilt=lens.tilt;
     return;
   }
-  if(!s.wild||moonAirspace(s))return;
+  if(!s.wild)return;
   if(state&&!moonPatchNear(state,from,s.world.origin,5.5))return;
+  // Survey data can arrive above the surface renderer's altitude range.
+  // Discard every ring now so descent cannot stitch old heights to new ones.
   s.ground=moonTerrain(s.world.origin);
   s.mesh=s.softwareGround=null;
-  moonFootMesh(s);
+  if(!moonAirspace(s))moonFootMesh(s);
 }
 function placeMoonPatch(state,source,n,x,y){
   const ox=(x+5760)%5760,g=state.grid;

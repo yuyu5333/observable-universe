@@ -162,9 +162,9 @@ function renderWalk(s){
       else syncInterstellarEntry(s,journey.time);
     }
   }
-  if(s.flight?.ascent){
-    const [w,h,full]=s.flight.ascent.lens;
-    if(w!==W||h!==H||full!==immersive)advanceLunarReturn(s,0);
+  if(s.flight?.lunarPass){
+    const [w,h,full]=s.flight.lunarPass.lens;
+    if(w!==W||h!==H||full!==immersive)advanceLunarPass(s,0);
   }
   if(s.navcam){renderNavcam(s);return}
   const dpr=min(DPR,1.65,sqrt(2400000/(W*H)));

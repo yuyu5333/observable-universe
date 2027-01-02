@@ -650,6 +650,15 @@ for (const file of separate?scripts:servedScripts) {
     assert(typeof enterExpedition==='undefined','defer new planet surfaces');
     const first=q=>earlyLunarAsset(new URLSearchParams(q));
     assert.equal(first('visit=moon'),'lroc');
+    for(const q of ['visit=moon&at=13,-14&descent=1','near=earth&body=moon&view=surface&at=-89,127','visit=moon&at=-14,109&start=ground']){
+      const h=new URLSearchParams(q);
+      assert.equal(earlyLunarAsset(h),'overview');
+      assert.deepEqual(earlyLandingScripts(h),['lunar-flight']);
+      h.set('layers','0111');assert(!earlyLandingScripts(h).length);
+      assert.notEqual(earlyLunarAsset(h),'overview');
+    }
+    assert.equal(earlyLunarAsset(new URLSearchParams('visit=moon&at=2,6')),'lroc');
+    assert.equal(earlyLunarAsset(new URLSearchParams('visit=moon&at=112,126&descent=1')),'lroc');
     assert.equal(first('visit=moon&view=surface'),'apollo-11');
     assert.equal(first('visit=yutu-2'),'change-4');
     assert.equal(first('near=earth&body=change-6&view=surface'),'change-6');
@@ -10735,6 +10744,278 @@ function checkAtlas() {
     assert(s.inset===manual&&!manual.enabled,'Keep explicit terrain choices');
     asset.dataset=previous;
     endWalk();location.hash='';restore();frameAtlas();
+  }
+  {
+    const saved=[W,H,still];still=false;
+    for(const [w,h,phase,mag] of [[1280,720,0,1],[390,844,.353,1.6],[320,568,.92,2.9],[844,390,.616,1.08]]){
+      location.hash='#visit=moon&phase='+phase+'&mag='+mag;restore();
+      W=w;H=h;frameAtlas();updateHud(active());
+      assert(typeof centerMoon==='function','Pick a point on the Moon from the orbital view');
+      const c=getCam(),{m,frame}=earthMoonGeometry(c,{size:1});
+      assert(!centerMoon(m.x+m.size*1.01,m.y),'Do not aim outside the limb');
+      for(const [u,v] of [[.1,.57],[-.86,-.3],[.3,-.94],[0,0]]){
+        const gaze=getCam(),q=globeRay(gaze,u,v);
+        const before=visit.time;
+        setVisitPlaying(true);
+        assert(centerMoon(m.x+u*m.size,m.y-v*m.size));
+        assert(!visit.playing&&anim);
+        state=anim.s;stopMove();
+        const target=moonAim(getCam());
+        close(dot(surfaceNormal(frame,target),q),1,'Centered lunar coordinates',1e-11);
+        close(visit.time,before,'Selecting freezes the Moon clock');
+        close(visit.mag,mag,'Preserve the requested magnification');
+      }
+    }
+    for(const [lat,lon] of [[-89.99,-179.97],[90,20],[0,0],[12.5,179.9999]]){
+      location.hash='#visit=moon&at='+lat+','+lon+'&phase=0.725';restore();frameAtlas();
+      close(dot(moonAim().n,moonFrame(lat,lon).n),1,'Direct lunar coordinates',1e-11);
+    }
+    for(const raw of ['91,30','15,-200','6,NaN','0,','0,1,2','foo']){
+      location.hash='#visit=moon&at='+raw+'&descent=1';restore();frameAtlas();
+      assert(!visit.loadingWalk&&!visit.walk&&visit.body==='moon','Invalid target stays in orbit');
+    }
+    location.hash='#visit=moon&layers=0111';restore();frameAtlas();updateHud(active());
+    assert(!centerMoon(CX,CY)&&$('#lunar-drop').hidden);
+    location.hash='#visit=change-4';restore();frameAtlas();updateHud(active());
+    assert(!centerMoon(CX,CY)&&$('#lunar-drop').hidden&&!$('#walk-enter').hidden);
+    location.hash='';restore();[W,H,still]=saved;frameAtlas();
+    console.log('Lunar surface picking, frozen orbital phase and coordinate links passed.');
+  }
+  {
+    const saved=[W,H,still];still=false;
+    let trial=0;
+    const sites=[[12.07,-179.91],[-43.31,-11.36],[-89.95,26.2],[90,-89],[0,36.7],[-.1,0],[.683,23.469]];
+    for(const [lat,lon] of sites){
+      [W,H]=trial++%2?[390,844]:[1280,720];
+      const p=moonFrame(lat,lon),phase=.37;
+      location.hash='#visit=moon&at='+lat+','+lon+'&phase='+phase+'&mag=1.19';restore();frameAtlas();
+      const start=earthMoonGeometry(getCam(),{size:1});
+      assert(typeof startMoonDrop==='function','Start a lunar descent at the crosshair');
+      startMoonDrop(p);
+      const s=visit.walk;
+      assert(s&&s.flight?.mode==='descent'&&s.flight.moonChart?.opacity===1);
+      for(const k of ['x','y','size'])close(s.flight.moonChart.disk[k],start.m[k],'Transition from the same Moon disk');
+      let h=Infinity;
+      for(let step=0;step<200&&s.flight;step++){
+        const f=s.flight;
+        assert(f.height<=h&&f.height>=0&&isFinite(s.zoom)&&isFinite(s.tilt)&&isFinite(s.yaw));
+        h=f.height;
+        if(step===51){
+          moonPause(s);advanceWalk(s,.09);assert.equal(f.height,h);
+          moonPause(s);
+        }
+        advanceWalk(s,.1);
+      }
+      assert(!s.flight&&visit.walk===s&&s.visited,'On foot after descent');
+      assert(moonLeg(s.world.point,p).length<.02,'Land within two centimeters of the selected coordinate in the model');
+      const light=dot(surfaceNormal(start.frame,p),start.frame.sun);
+      close(s.sun[1],light,'Keep the orbital phase on foot',1e-6);
+      assert(hypot(...s.sun)>.9999&&s.mesh,'Ground and sunlight ready');
+      if(s.wild)assert(s.world.outside&&!s.obstacles.length&&!s.rover,'No equipment beyond mission sites');
+      const c=walkCamera(s,W,H);
+      liftWalk();
+      assert(s.lifting&&s.flight?.mode==='ascent','Launch away from a named site');
+      const a=walkCamera(s,W,H);
+      close(dot(a.forward,c.forward),1,'Current direction at liftoff',1e-6);
+      assert(hypot(...add(a.eye,c.eye,-1))<.01,'Same camera at liftoff');
+      for(let j=0;j<130&&visit.walk;j++)advanceWalk(s,.1);
+      assert(!visit.walk&&visit.body==='moon');
+      close(dot(moonAim().n,p.n),1,'Return over the visitor',1e-9);
+      close(visit.time,phase,'Return with orbital phase');
+    }
+    location.hash='';restore();[W,H,still]=saved;frameAtlas();
+    console.log('Arbitrary lunar descent, rim lighting, landing and ascent passed.');
+  }
+  {
+    const saved=still;still=false;
+    location.hash='#visit=moon&at=-43.31,-11.36&descent=1&phase=0.14&t=8.125';
+    restore();frameAtlas();
+    const first=visit.walk;
+    assert(first?.flight?.lunarPass&&first.flight.paused,'A timed coordinate link starts paused');
+    const original=first.world.point,h=first.flight.height;
+    assert(h>30&&h<200000);
+    save();saveTimer();const url=location.hash;
+    assert(url.includes('descent=1')&&url.includes('t=8.125'),'Copy the approach');
+    restore();frameAtlas();
+    let s=visit.walk;
+    assert(s&&s!==first&&s.flight.paused);
+    close(s.flight.height,h,'Timed approach altitude');
+    assert(moonLeg(original,s.world.point).length<.02);
+    moonBrake(s);
+    assert(s.flight.mode==='free'&&!s.flight.lunarPass&&!s.lifting);
+    for(let i=0;i<30;i++)advanceWalk(s,.05);
+    close(s.flight.height,h,'Maintain altitude after takeover');
+    assert(s.world.nav&&moonLeg(s.world.selected,moonFrame(-43.31,-11.36)).length<.02);
+    save();saveTimer();
+    assert(location.hash.includes('&glide=')&&!location.hash.includes('&descent=1'));
+    restore();frameAtlas();s=visit.walk;
+    assert(s.flight&&s.flight.mode==='free'&&s.atlasLanding);
+    assert(moonLeg(original,s.world.point).length<.02);
+    close(s.flight.height,h,'Saved hover altitude',.00002);
+    location.hash=url;restore();frameAtlas();s=visit.walk;
+    moonLift(s);assert(!s.flight&&s.wild&&s.mesh,'Immediate touchdown on the selected ground');
+    s.lamp=!s.lamp;const lamp=s.lamp;
+    const landed=s.world.point;
+    walkClock(s);suitStart(s);
+    save();saveTimer();restore();frameAtlas();
+    const second=visit.walk;
+    assert(second?.atlasLanding&&second.wild&&!second.flight&&second.exterior&&second.lamp===lamp,'Recover surface pose and helmet light');
+    assert(!second.orbitSun&&second.light===s.light&&moonLeg(landed,second.world.point).length<.02);
+    location.hash='#visit=moon&at=17.7,16.3&descent=1';still=true;restore();frameAtlas();
+    assert(visit.walk&&!visit.walk.flight,'Reduced motion goes straight to the surface');
+    location.hash='#visit=moon&at=52.5,25&descent=1&layers=0111';restore();frameAtlas();
+    assert(!visit.walk&&!visit.loadingWalk,'Respect the simulation switch');
+    location.hash='';restore();still=saved;frameAtlas();
+    console.log('Lunar descent bookmarks, manual control, surface camera and reduced motion passed.');
+  }
+  {
+    const saved=[W,H,still];still=false;
+    for(const [w,h] of [[320,568],[360,640],[375,667],[414,741],[390,844],[430,932],[580,611],[740,650],[768,1024],[960,720],[1280,720]]){
+      W=w;H=h;location.hash='#visit=moon';restore();frameAtlas();
+      const {m}=earthMoonGeometry(getCam(),{size:1});
+      const phone=w<=570;
+      const top=phone?(h<=740?255:311):clamp(.034*h,19,42)+259;
+      const left=phone?w:clamp(.03*w,18,60)+(w<700?290:336);
+      const bottom=h-(phone?(h<=740?185:225):170);
+      const corner=hypot(max(0,m.x-left),max(0,m.y-top));
+      assert(corner>m.size+3&&m.y+m.size<bottom&&m.x+m.size<w-65,'Clear the landing controls at '+w+' × '+h);
+    }
+    [W,H]=[1280,720];
+    for(const d of moonFeatured){
+      const def=moonInsetAt(d),asset=$('#inset-'+def.id),savedLayer=asset.dataset;
+      asset.dataset={map:def.id};
+      location.hash='#visit=moon&at='+d.lat+','+d.lon+'&descent=1&t=6';restore();frameAtlas();
+      const s=visit.walk;
+      assert(s?.inset?.automatic&&s.inset.def===def,'Load only the local relief for '+d.name);
+      moonLift(s);moonCaption(s);
+      assert.equal($('#walk-site b').textContent,d.name,'Name the landing region at '+d.name);
+      asset.dataset=savedLayer;
+    }
+    location.hash='';restore();[W,H,still]=saved;frameAtlas();
+    console.log('Lunar controls clear the globe and selected crater relief is local.');
+  }
+  {
+    location.hash='#visit=moon';restore();frameAtlas();
+    const s={point:moonAim()};
+    visit.loadingWalk=s;$('#walk-load').hidden=false;
+    walkKey({target:canvas},'escape');
+    assert(!visit.loadingWalk&&!visit.walk&&$('#walk-load').hidden&&visit.body==='moon');
+    console.log('Escape cancels a pending lunar descent.');
+  }
+  {
+    // The regional grid arrives while we are still using the orbital renderer.
+    const saved=still;still=false;
+    location.hash='#visit=moon&at=9.0320766,-19.62487522&descent=1&t=4';
+    restore();frameAtlas();
+    const s=visit.walk,def=moonInsetAt(s.flight.lunarPass.ground.point);
+    assert(moonAirspace(s)&&s.wild&&def.id==='copernicus');
+    // Revisit an existing walking patch after lifting above the handoff.
+    s.flight.time=12;advanceLunarPass(s,0);
+    assert(s.mesh&&!moonAirspace(s));
+    s.flight.time=4;advanceLunarPass(s,0);
+    assert(moonAirspace(s));
+    s.inset={def,enabled:true,grid:decodeMoonInset(def,reliefFiles[def.id].data)};
+    moonInsetRefresh(s,true);
+    s.flight.time=11.44;
+    advanceLunarPass(s,0);
+    assert(!moonAirspace(s)&&s.mesh);
+    const {ox,oz,rings}=s.mesh;
+    const errors=[];
+    for(const {extent:r} of rings.slice(0,-1)){
+      for(const side of [-1,1])for(const k of [-.5,0,.5]){
+        const at=d=>walkFloor(s.mesh,ox+k*r,oz+side*(r+d));
+        errors.push(abs(at(0)-at(1e-6)));
+      }
+    }
+    assert(max(...errors)<.0001,'Adjacent terrain grids must meet after the in-flight update, gap '+max(...errors)+' m');
+    close(s.ground.ref,moonElevation(s.world.origin.lat,s.world.origin.lon),'Use one elevation reference on re-entry');
+    location.hash='';restore();still=saved;frameAtlas();
+    console.log('High-resolution terrain received in orbit stays continuous on descent.');
+  }
+  {
+    const saved=still;still=false;
+    for(const id of [1,2]){
+      const site=lunarSites[id],point=moonFrom(moonSite(id),21,-13);
+      location.hash='#visit=moon&at='+point.lat+','+point.lon+'&descent=1&start=ground';
+      restore();frameAtlas();
+      const s=visit.walk;
+      assert(!s.wild&&s.index===id&&!s.flight&&s.atlasLanding);
+      assert(walkSurveyPoint(s,34,17));
+      toggleRover(s);
+      if(id===1){driveRover(s,.3,.1,1,false);s.follow=true}
+      assert(walkRemote(s));
+      save();saveTimer();restore();frameAtlas();
+      const q=visit.walk;
+      assert(q&&!q.wild&&q.atlasLanding&&walkRemote(q),'Keep the local rover on a coordinate landing');
+      assert(q.waypoint?.x===34&&q.waypoint.z===17,'Restore the local waypoint');
+      if(id===1){
+        assert(q.driving&&q.follow);
+        close(q.rover.x,s.rover.x,'Saved Yutu 2 x',.00001);
+        close(q.rover.z,s.rover.z,'Saved Yutu 2 z',.00001);
+      }else assert(q.portrait);
+      assert(moonLeg(point,q.world.point).length<.02);
+    }
+    location.hash='';restore();still=saved;frameAtlas();
+    console.log('Coordinate landings retain rover controls and field waypoints at both Chang’e sites.');
+  }
+  {
+    const saved=still;still=false;
+    const d=moonFeatured[1],def=moonInsetAt(d),asset=$('#inset-'+def.id),before=asset.dataset;
+    asset.dataset={map:def.id};
+    location.hash='#visit=moon&at='+d.lat+','+d.lon+'&descent=1&t=11&hd=0';
+    restore();frameAtlas();let s=visit.walk;
+    assert(!s.inset,'Honor disabled regional relief');
+    s.flight.rate=2;walkClock(s);s.lamp=true;
+    save();saveTimer();restore();frameAtlas();
+    const q=visit.walk;
+    assert(q.flight.paused&&q.flight.rate===2&&!q.inset&&!q.orbitSun&&q.light===s.light&&q.lamp,'A paused approach keeps manual lighting, rate, lamp and HD preference');
+    location.hash='#visit=moon&at='+d.lat+','+d.lon+'&descent=1&t=11&hd=copernicus';
+    restore();frameAtlas();s=visit.walk;
+    assert(s.inset?.def===def&&!s.inset.automatic,'Explicit local relief at a coordinate');
+    s.inset.pending=false;s.inset.grid=new Int16Array(def.w*def.h);
+    moonToggleInset(s,def);
+    save();saveTimer();restore();frameAtlas();
+    assert(!visit.walk.inset,'Keep HD off after copying the approach');
+    asset.dataset=before;
+    location.hash='';restore();still=saved;frameAtlas();
+    console.log('Paused descent links keep speed, light, headlamp and terrain choices.');
+  }
+  {
+    const saved=still;still=false;
+    location.hash='#visit=earth';restore();frameAtlas();
+    openVisit('moon');tick(anim.start+25);updateHud(active());
+    assert(!canAimMoon()&&$('#lunar-drop').hidden,'Wait until the lunar transfer is complete');
+    tick(anim.start+anim.ms+1);frameAtlas();updateHud(active());
+    assert.equal(visitDestination(),pointDescent,'Continue the Earth to Moon route at the crosshair');
+    assert.equal($('#inward')['aria-label'],'Descend here');
+    const {m,frame}=earthMoonGeometry(getCam(),{size:1}),v=globeRay(getCam(),.18,.49);
+    assert(centerMoon(m.x+.18*m.size,m.y-.49*m.size));
+    $('#inward').onclick();
+    const f=visit.walk?.flight;
+    assert(f?.mode==='descent','Start the guided descent while the target is centering');
+    close(dot(v,surfaceNormal(frame,f.lunarPass.ground.point)),1,'Use the full tap position');
+    endWalk();frameAtlas();
+    const q=moonAim();
+    $('#lunar-drop').onclick();
+    assert(visit.walk&&!visit.walk.flight&&moonLeg(q,visit.walk.world.point).length<.02,'Land here reaches the same point without the flight');
+    location.hash='';restore();still=saved;frameAtlas();
+    console.log('The Moon shares the primary descent and quick landing controls with Mars.');
+  }
+  {
+    const saved=still;still=false;
+    const draw=walkMesh;let builds=0;
+    walkMesh=(...args)=>{builds++;return draw(...args)};
+    try{
+      location.hash='#visit=moon&at=34.6,17.7&descent=1&t=6';restore();frameAtlas();
+      const s=visit.walk;
+      assert(s&&moonAirspace(s)&&!s.mesh&&!builds,'Do not build the walking grid on the way into orbit');
+      moonLift(s);
+      assert(!s.flight&&s.mesh&&builds===1,'Skipping to the ground builds the walking mesh exactly once');
+    }finally{
+      walkMesh=draw;
+      location.hash='';restore();still=saved;frameAtlas();
+    }
+    console.log('Deferred walking mesh and immediate ground landing passed.');
   }
   console.log('Continuous navigation checks passed.');
 }
