@@ -88,13 +88,14 @@ function walkSun(s,index){
 }
 function walkJump(s){
   if(walkRemote(s)||s.vy||s.air||s.drop||s.info)return false;
-  s.vy=1.78;
+  s.touchdown=null;
+  s.vy=s.planet?2.21:1.78;
   return true;
 }
 function walkBound(s,p=s,previous){
   const driver=p!==s,margin=driver?.79:0;
   const blocks=driver?[...s.obstacles.filter(o=>o!==p),{x:s.x,z:s.z,r:p.r-margin}]:s.obstacles;
-  const limit=!driver&&s.world&&moonField.grid?Infinity:walkLimit;
+  const limit=!driver&&(s.planet||s.world&&moonField.grid)?Infinity:walkLimit;
   const clear=(x,z)=>hypot(x,z)<=limit+.00001&&
     blocks.every(o=>hypot(x-o.x,z-o.z)>=o.r+margin-.00001);
   for(let pass=0;pass<5;pass++){
@@ -121,11 +122,24 @@ function walkBound(s,p=s,previous){
   }
   s.edge=hypot(p.x,p.z)>=limit-.01;
 }
-function walkPrint(s){
-  const side=s.foot*.114,a=moonGroundYaw(s);
-  s.prints.push({x:s.x+side*cos(a),z:s.z+side*sin(a),yaw:a+s.foot*.056});
-  s.foot*=-1;
-  if(s.prints.length>144)s.prints.shift();
+function walkPrint(s,pair=false,impact=0){
+  const side=s.foot;
+  if(pair){
+    s.stride=s.pace=0;
+    if(!still&&impact>0)s.touchdown={force:clamp(impact/1.78,0,1.22),t:0,bend:0};
+    if(s.exterior){s.exterior.beat=suitBeat(s);s.exterior.strength=0}
+  }else s.foot*=-1;
+  // Read the same ankle matrices that place the visible boot soles.
+  // The next stride starts on the opposite side of the planted foot.
+  const boots=suitFootContact(suitTransforms(s));
+  const stamp=([x,z,a,b],i)=>{
+    const force=pair?impact/1.78:(s.pace-.18)/2.93;
+    const yaw=a||b?Math.atan2(b,a):suitYaw(s);
+    s.prints.push({x,z,yaw});
+    kickDust(s,x,z,yaw,i?1:-1,force,pair);
+    if(s.prints.length>144)s.prints.shift();
+  };
+  if(pair)boots.forEach(stamp);else stamp(boots[side>0?1:0],side>0);
   s.printVersion=(s.printVersion||0)+1;
 }
 function walkStep(s,dt,side,forward,fast=false){
@@ -133,7 +147,8 @@ function walkStep(s,dt,side,forward,fast=false){
   const x=s.x,z=s.z,dx=side*cos(s.yaw)+forward*sin(s.yaw),dz=side*sin(s.yaw)-forward*cos(s.yaw);
   const wasAirborne=s.air>0||s.vy>0;
   const y0=walkFloor(s.mesh,x,z)+s.air;
-  if(s.world&&moonField.grid&&(side||forward)){
+  if(s.planet&&(side||forward))expeditionAdvance(s,side*dt*speed,forward*dt*speed);
+  else if(s.world&&moonField.grid&&(side||forward)){
     const origin=s.world.origin;
     const next=moonAdvance(moonFrom(origin,x,z),s.yaw,side*dt*speed,forward*dt*speed);
     [s.x,s.z]=moonLocal(origin,next.point);
@@ -143,28 +158,35 @@ function walkStep(s,dt,side,forward,fast=false){
   const d=hypot(s.x-x,s.z-z);
   s.distance+=d;
   s.pace=d/max(.0001,dt);
+  const length=fast?1.05:.69;
+  // Keep the phase continuous when changing speed or camera.
+  if(s.stepLength!==length){s.stride*=length/(s.stepLength||.69);s.stepLength=length}
+  if(s.exterior)suitAdvance(s,d,dt);
   if(d>1e-6){
     const yaw=moonGroundYaw(s);
     s.strafe=((s.x-x)*cos(yaw)+(s.z-z)*sin(yaw))/d;
     s.forward=((s.x-x)*sin(yaw)-(s.z-z)*cos(yaw))/d;
+    if(s.exterior)suitTurn(s,dt);
   }
   if(wasAirborne){
-    s.air=max(0,y0+s.vy*dt-.81*dt*dt-walkFloor(s.mesh,s.x,s.z));
-    s.vy=s.air?s.vy-1.62*dt:0;
-    if(!s.air){walkPrint(s);s.stride=0}
+    const gravity=s.planet?.gravity??1.62;
+    s.air=max(0,y0+s.vy*dt-gravity*.5*dt*dt-walkFloor(s.mesh,s.x,s.z));
+    s.vy-=gravity*dt;
+    if(!s.air){const hit=-s.vy;s.vy=0;walkPrint(s,true,hit)}
   }else{
     s.stride+=d;
-    const length=fast?1.05:.69;
     if(s.stride>=length){s.stride%=length;walkPrint(s)}
   }
   const end=s.trail[s.trail.length-1];
   if(hypot(s.x-end[0],s.z-end[1])>1.75){
     s.trail.push([s.x,s.z]);if(s.trail.length>360)s.trail.shift();
   }
-  if(d>0||s.edge)moonFollow(s);
+  if(d>0||s.edge){
+    if(s.planet)expeditionFollow(s);else moonFollow(s);
+  }
 }
-function walkRemote(s){return s?.driving||s?.portrait}
-function walkCenter(s){return walkRemote(s)?s.spots[1]:s}
+function walkRemote(s){return s?.driving||s?.portrait||!!s?.instrument}
+function walkCenter(s){return s.instrument?s.spots[0]:walkRemote(s)?s.spots[1]:s}
 function driveRover(s,dt,side,throttle,fast){
   const r=s.rover,x=r.x,z=r.z;
   // These speeds compress a traverse into an interactive visit.
@@ -185,7 +207,7 @@ function driveRover(s,dt,side,throttle,fast){
   }
 }
 function walkCamera(s,w,h){
-  const t=smooth(s.drop),height=exp(6.55*t)-1;
+  const t=smooth(s.drop),height=exp((s.planet?7.85:6.55)*t)-1;
   const offset=.43*height;
   const x=s.x-offset*sin(s.yaw),z=s.z+offset*cos(s.yaw);
   const bob=still||s.air||s.drop?0:.034*s.pace/2*sin(s.distance*TAU/.74);
@@ -212,15 +234,16 @@ function walkCamera(s,w,h){
   }
   // Bending over puts the visor in front of the pressure suit. Keep
   // remote cameras and the ranging instrument independent of this pose.
-  const onFoot=!walkRemote(s)&&!s.echo&&!s.drop&&!s.flight;
+  const onFoot=!s.exterior&&!walkRemote(s)&&!s.echo&&!s.drop&&!s.flight;
   const bend=onFoot?smooth((-tilt-.46)/1.06):0;
   const lean=onFoot?.318*smooth((-tilt-.08)/.38)+.11*bend:0;
-  const gear=onFoot&&tilt<-.46;
+  const gear=onFoot&&tilt<-.46&&s.info!=='sample';
   tilt-=.046*bend;
-  const groundYaw=yaw-(s.world?.twist||0);
-  const follow=s.driving&&s.follow?yutuFollowView(s,yaw,tilt):null;
-  if(follow)tilt=follow.tilt;
-  const eye=follow?follow.eye:s.driving?roverPose(s).camera:s.portrait?miniCamera(s):
+  const groundYaw=yaw-groundTwist(s);
+  const follow=s.flight?.mode==='rotor'?sortieCamera(s,w,h):s.instrument?inspectionCamera(s,w,h):s.exterior?suitView(s,w,h):s.driving&&s.follow?yutuFollowView(s,yaw,tilt):null;
+  if(follow?.focal)focal=follow.focal;
+  if(follow){tilt=follow.tilt;yaw+=follow.pan||0}
+  let eye=follow?follow.eye:s.driving?roverPose(s).camera:s.portrait?miniCamera(s):
     [x+lean*sin(groundYaw),y-.098*bend,z-lean*cos(groundYaw)];
   if(s.reel&&!s.flight&&!s.wild&&!walkClear(s,s.x,s.z))eye[1]+=[5.1,1.7,2.62,.43][s.index];
   if(s.look?.pullback){
@@ -241,19 +264,23 @@ function walkCamera(s,w,h){
     yaw=Math.atan2(u,-q)-angle;
     tilt=Math.atan2(v,hypot(u,q)*cos(angle))-(land?0:Math.atan(.282*h/focal));
   }
+  if(s.transit)({yaw,tilt,focal}=phobosLens(s,w,h,{yaw,tilt,focal}));
+  if(s.depot?.lens)({eye,yaw,tilt,focal}=sampleLens(s,w,h,eye,yaw,tilt,focal));
   const forward=[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
   const right=[cos(yaw),0,sin(yaw)],up=cross(right,forward);
+  const offX=w*(s.flight?.offX||0),offY=h*(s.flight?.offY||0);
   function project(p){
     const delta=add(p,eye,-1),depth=dot(forward,delta);
     const a=focal/max(.01,depth);
-    return {x:w*.5+a*dot(right,delta),y:h*.5-a*dot(up,delta),depth};
+    return {x:w*.5+offX+a*dot(right,delta),y:h*.5+offY-a*dot(up,delta),depth};
   }
-  return {eye,forward,right,up,focal,project,w,h,height,gear};
+  return {eye,forward,right,up,focal,project,w,h,height,gear,offX,offY};
 }
 function walkAim(s,id){
+  if(id==='earth'&&s.earth[1]<=0)return;
+  suitEnd(s);
   let delta;
   if(id==='earth'){
-    if(s.earth[1]<=0)return;
     if(s.earthFocus){
       const p=s.earthFocus;
       s.earthFocus=null;
@@ -271,7 +298,7 @@ function walkAim(s,id){
     const eye=s.follow?yutuAimPoint(s):walkCamera(s,1,1).eye;
     delta=[o.x-eye[0],walkFloor(s.mesh,o.x,o.z)+o.h-eye[1],o.z-eye[2]];
   }
-  const yaw=Math.atan2(delta[0],-delta[2]),tilt=Math.atan2(delta[1],hypot(delta[0],delta[2]));
+  const yaw=Math.atan2(delta[0],-delta[2])+(s.planet?.twist||0),tilt=Math.atan2(delta[1],hypot(delta[0],delta[2]));
   s.look={from:s.yaw,lower:s.tilt,zoom:s.zoom,dy:shortAngle(yaw-s.yaw),tilt,to:id==='earth'?5:1,time:0};
   if(still)walkPan(s,1);
 }

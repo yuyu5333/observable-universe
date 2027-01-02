@@ -413,7 +413,9 @@ function moonAirPixels(s,c,w,h){
   return image;
 }
 function moonAirLayer(s,c,sky,world){
-  const mix=smooth(((s.flight?.height||0)-moonHandoff*.53)/(moonHandoff*.47));
+  const height=s.flight?.height||0;
+  const mix=s.planet?smooth((height-fieldBlend)/(fieldOrbit-fieldBlend)):
+    smooth((height-moonHandoff*.53)/(moonHandoff*.47));
   if(!mix)return 0;
   const hardware=walkDevice&&walkDevice(s,c,true);
   world.hidden=!hardware;
@@ -425,7 +427,7 @@ function moonAirLayer(s,c,sky,world){
     const w=photo?world.width:round(W*scale),h=photo?world.height:round(H*scale);
     if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
     const ctx=cv.getContext('2d'),image=ctx.createImageData(w,h);
-    image.data.set(moonAirPixels(s,c,w,h));ctx.putImageData(image,0,0);
+    image.data.set(s.planet?orbitPixels(s,c,w,h):moonAirPixels(s,c,w,h));ctx.putImageData(image,0,0);
     sky.drawImage(cv,0,0,W,H);
   }
   return mix;

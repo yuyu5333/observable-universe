@@ -10,7 +10,20 @@ function globeRay(c,x,y){
   return z2<0?null:add(add(mul(c.right,x),c.up,y),c.back,sqrt(z2));
 }
 function globePose(front){
-  return {yaw:shortAngle(Math.atan2(front[0],front[2])-1.38),pitch:Math.asin(front[1])-.43,orbit:0};
+  return {yaw:shortAngle(Math.atan2(front[0],front[2])-1.38),pitch:Math.atan2(front[1],hypot(front[0],front[2]))-.43,orbit:0};
+}
+function planetReticle(p){
+  const draw=()=>{
+    pen.beginPath();
+    for(let j=0;j<4;j++){
+      const a=cos(j*PI/2),b=sin(j*PI/2);
+      pen.moveTo(p.x+4*a,p.y+4*b);pen.lineTo(p.x+9*a,p.y+9*b);
+    }
+    pen.stroke();
+  };
+  pen.lineCap='round';
+  pen.lineWidth=3;pen.strokeStyle='#090f1ec9';draw();
+  pen.lineWidth=1.25;pen.strokeStyle='#edfffb';draw();
 }
 function surfaceNormal(frame,site){
   if(!site)return frame.front;
@@ -229,7 +242,7 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent,
 
 // One cached offscreen surface per planet. If WebGL is unavailable or a
 // context is lost, the Canvas path uses the same angles and source data.
-function paintGlobe(cache,p,view,layer,version){
+function paintGlobe(cache,p,view,layer,version,ctx=pen){
   if(cache.gpu===undefined){
     const contextChanged=renderer=>{cache.gpu=renderer;cache.key=null;dirty=true};
     try{cache.gpu=cache.hardware(contextChanged)||false}
@@ -251,5 +264,5 @@ function paintGlobe(cache,p,view,layer,version){
     cache.key=key;
   }
   const r=p.size*extent;
-  pen.drawImage(cache.raster,p.x-r,p.y-r,2*r,2*r);
+  ctx.drawImage(cache.raster,p.x-r,p.y-r,2*r,2*r);
 }

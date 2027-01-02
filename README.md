@@ -17,6 +17,9 @@ Choose **Explore** beside the search box to browse black holes, the hypothetical
 | [Moon](https://yuyu5333.github.io/observable-universe/#visit=moon) | Visit [Apollo 11](https://yuyu5333.github.io/observable-universe/#visit=apollo-11) and [Blue Ghost](https://yuyu5333.github.io/observable-universe/#visit=blue-ghost) on the near side, then [Chang’e 4](https://yuyu5333.github.io/observable-universe/#visit=change-4) and [Chang’e 6](https://yuyu5333.github.io/observable-universe/#visit=change-6) on the far side. Zoom in to inspect the relief. |
 | [Moonwalk](#walk-on-the-moon) | Land in first person, time a laser echo at Apollo 11, drive Yutu 2, take a rover portrait or see the sky darken beside Blue Ghost. |
 | [Lunar sky](#watch-the-lunar-sky) | Follow Apollo 8 over the horizon in 1968 or observe the 2025 eclipse from both worlds at the same instant. |
+| [Jezero on foot](#land-on-mars) | Step off the rover path, inspect the drill, then look back at your astronaut through a pair of simulated cameras. |
+| [Phobos transit](#watch-phobos-cross-the-sun) | Watch a Martian eclipse and compare the model with 160 Mastcam-Z frames. |
+| [Proxima b](#visit-proxima-b) | Stand on the twilight ridge, light up the horizon with a simulated flare or find our Sun from the night side. |
 | [Mars](https://yuyu5333.github.io/observable-universe/#visit=mars) | Fly over [Valles Marineris](https://yuyu5333.github.io/observable-universe/#visit=valles-marineris). Compare [Olympus Mons](https://yuyu5333.github.io/observable-universe/#visit=olympus-mons&map=height) with [Hellas Planitia](https://yuyu5333.github.io/observable-universe/#visit=hellas-planitia&map=height) and tap the globe to sample the terrain. |
 | [Jupiter](https://yuyu5333.github.io/observable-universe/#visit=great-red-spot&map=compare) | Slide across the Great Red Spot to see it through Hubble’s 889 nm filter. Tap a cloud to read all four bands. |
 | [Galilean moons](https://yuyu5333.github.io/observable-universe/#visit=galilean-moons) | Play the orbits. Open the [triple transit](https://yuyu5333.github.io/observable-universe/#visit=triple-transit) and tap a shadow to meet the moon that cast it. |
@@ -39,14 +42,18 @@ The other local clocks show elapsed model time or a date and time in UT for Jupi
 
 ## Walk on the Moon
 
-Choose **Moonwalk** on the Milky Way screen. Pick **Start on surface** for immediate exploration or **Fly in** to watch the approach and descent. From lunar orbit, select a landing site and choose **Land here**. If your device requests reduced motion, landing is immediate.
+Choose **Landings** on the Milky Way screen. Pick **Start on surface** for immediate exploration or **Fly in** to watch the approach and descent. From lunar orbit, select a landing site and choose **Land here**. If your device requests reduced motion, landing is immediate.
 
 - **Apollo 11** · Choose **Laser echo** to walk to the reflector. Send a pulse, then compare a measured 1969 round trip with a calculation at the mean Earth–Moon distance. Press **T** to find Earth in the sky.
 - **Chang’e 4** · Choose **Drive Yutu 2**. Drive and reverse with **W/S**, steer with **A/D** and drag to pan the mast camera. Tap **Follow** or press **B** for a view of the moving wheels and your tracks. Drag to look around. Each camera remembers its own angle and zoom. Press **Space** to face forward. Press **V** to go back on foot.
 - **Chang’e 6** · Press **V** for the miniature rover’s low camera. Drag to compose a portrait of the lander and press **Space** for the shutter.
 - **[Blue Ghost](https://yuyu5333.github.io/observable-universe/#visit=blue-ghost&view=surface&start=ground)** · Press **V** to watch the 2025 eclipse from beside the lander, then **V** again for a close-up. The field map uses a pre-landing orbital mosaic.
 
-On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run and press **Space** to jump. Look down to see your boots. Press **M** to compare an orbital photograph with the terrain, tap to set a destination and select **Walk to pin**. Steer to take over. Press **E** to inspect a marker, **L** to change the light, **C** to take a local PNG photo or **H** for help. Choose **Orbit** to return.
+Choose [**Suit view**](https://yuyu5333.github.io/observable-universe/#visit=change-4&view=surface&walk=12.23,4.54,-0.682,-0.152,1,0,1&camera=suit&pose=2.036,-0.25,1&rover=12.12,-0.965,2.539,0) or press **B** on foot to see your astronaut. Drag to orbit, zoom in to see the surroundings reflected in the visor and move to turn the suit in the direction of travel. Choose **Helmet** or press **B** again for first person. Press **J** or choose **Wave** to hold a greeting for a photograph. The [suit and its reflections](catalog/models/README.md) are simulated. The astronaut represents the visitor, including at uncrewed sites.
+
+On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run and press **Space** to jump. Look down to see your boots and the prints they leave. In **Suit view**, jump and watch the knees flex and grains scatter as both feet touch down. Press **M** to compare an orbital photograph with the terrain, tap to set a destination and select **Walk to pin**. Steer to take over. Press **E** to inspect a marker, **L** to change the light, **C** to take a local PNG photo or **H** for help. Choose **Orbit** to return.
+
+Turn on the **Helmet light** with **P** beside [Blue Ghost during the eclipse](https://yuyu5333.github.io/observable-universe/#visit=blue-ghost&view=surface&start=ground&sky=eclipse,23755&lamp=1) or on the [night side of Proxima b](https://yuyu5333.github.io/observable-universe/#visit=proxima-landing&zone=night&start=ground&lamp=1). Look down to illuminate the ground. In suit view the light stays with the wearer as you orbit. The software renderer approximates the beam without a second set of shadows.
 
 **Travel between sites.** At Apollo 11, open **Moon map** (**N**), choose **Chang’e 4** and select **Fly there**. The route covers about 3,934 km of lunar surface. Pause with **Space**, or steer to take control. **Land here** brings you down at your current coordinates, where you can continue on foot.
 
@@ -55,6 +62,58 @@ On foot, use **WASD** or the thumb stick, drag to look, hold **Shift** to run an
 **Fly manually.** Press **G** to take off or land. Fly with **WASD**, use **Q / E** to descend or climb, and adjust the speed with **− / +**. Hold **Shift** for a boost. Press **Space** for hands-free cruise. Choose **Face target** on the Moon map for a bearing to follow on foot or in flight.
 
 The four 360 m field maps use LROC stereo terrain. You can walk beyond every map edge and take off as soon as the local surface is ready. A lightweight LOLA overview loads in the background. As you fly, detailed regions replace the overview with about 1.9 km spacing at the equator. On the Moon map, **All sectors** downloads the remaining sectors. You can pause and resume within the same visit. Local detail between surveys, flight speeds, lighting, equipment, astronauts and rover routes are simulated. The [field guide](catalog/walk/README.md) describes the data, limitations and controls.
+
+## Land on Mars
+
+From the [Mars globe](https://yuyu5333.github.io/observable-universe/#visit=mars), tap a point and choose **Descend** to fly down from the crosshair. **Land here** starts close to the ground. Tap **Orbit** on the surface to pull back above your current position. The same region appears under the crosshair when you return.
+
+In **Landings**, select **Fly in** before choosing **Jezero** for the [approach to Perseverance](https://yuyu5333.github.io/observable-universe/#visit=jezero&descent=1&phase=0.448). Drag the timeline to [watch the final approach](https://yuyu5333.github.io/observable-universe/#visit=jezero&descent=1&phase=0.448&t=16). The rover is at its sol 13 stop. Select **Start on surface** to skip the flight.
+
+Choose **Landings → [Olympus descent](https://yuyu5333.github.io/observable-universe/#visit=olympus-flight)** to fly over the volcano and land in the caldera. Pause at [the outer cliffs](https://yuyu5333.github.io/observable-universe/#visit=olympus-flight&t=5.6) or drag the timeline. Use **Take control** to leave the route and continue under your own power.
+
+Choose **Landings → Jezero** or [join Perseverance](https://yuyu5333.github.io/observable-universe/#visit=jezero&start=ground). Use the same walking and suit controls as on the Moon. Press **L** to cycle through morning, high Sun and a [blue sunset](https://yuyu5333.github.io/observable-universe/#visit=jezero&sol=430&light=sunset&start=ground). On foot, a fourth setting keeps the globe’s simulated solar direction. Try [Jezero at night](https://yuyu5333.github.io/observable-universe/#visit=jezero&start=ground&light=globe&phase=0&lamp=1) and use **P** to compare the scene with and without the helmet light. Press **R** to return to your landing point.
+
+- **M** opens the Perseverance log near Jezero. Tap the path or move the slider to choose one of 267 [recorded stops](catalog/mars/README.md) through sol 1000. The selected sol sets the rover position and heading.
+- **V** near the rover puts you [behind the mast](https://yuyu5333.github.io/observable-universe/#visit=jezero&camera=mast&wave=1). Use **Space** to switch eyes. Press **J** to wave, **C** to take a picture and **V** to leave the camera. Keys **1–4** switch between the mast, arm, front wheel and generator. The [hardware views](catalog/models/README.md) are simulations.
+- **N** opens the global map. Select a point or a landmark. **Fly here** follows a continuous great-circle route. The other button takes you straight to the selected location. On the focused map use arrow keys, **F** to fly or **Enter** to land. The Perseverance log also offers both options. **G** takes off or lands at your current position. **WASD** steers. **Q / E** changes height, **− / +** changes speed and **Space** toggles cruise.
+
+Guided flights compress time. **Space** pauses, **− / +** changes playback speed, and steering takes control. Both cinematic routes start paused when the system requests reduced motion. A shared time link opens at rest. Free flight above Mars and Proxima b reaches 24,000 km. The flight path and rate are for exploration.
+
+The global map shows 1° averages. The ground view samples progressively finer MOLA and HiRISE grids where available. The data label changes with the grid in use. Rock placements, dust, sunlight, sub-grid relief and the explorer are simulated.
+
+### Watch Phobos cross the Sun
+
+Choose **Landings → [Phobos transit](https://yuyu5333.github.io/observable-universe/#visit=phobos-transit)**. Start beside Perseverance, follow the Sun through the solar filter, then watch the camera pull back. The curve tracks the fraction of the solar disk hidden by Phobos.
+
+- Press **1** for the ground, **2** for the solar filter or **3** to [compare the model with Mastcam-Z](https://yuyu5333.github.io/observable-universe/#visit=phobos-transit&scope=compare&t=24). Use the arrows around the grayscale image to step through all 160 frames. **Space** pauses and **R** restarts.
+- Choose **Walk** or press **Esc**. The event continues as you walk around the rover. **K** pauses time and **T** points the solar filter at the Sun again. Take off, change the lighting or move more than 75 m from the site to end the event.
+- The [data notes](catalog/mars/README.md#phobos-transit) explain the modeled shadow, the original camera sequence and how the comparison aligns their phases. The displayed UTC follows the orbit model.
+
+### Inspect the first Mars sample depot
+
+Select **Samples** at Jezero to fly from Perseverance to [Three Forks](https://yuyu5333.github.io/observable-universe/#visit=three-forks&camera=suit). The simulated visit uses the rover’s stop on sol 693. Walk with the stick or **WASD**, or choose **Walk here**. Use the movement controls to take over. In **Suit** view the astronaut steps around other tubes and leans in for a closer look. For a specific tube, open the log or press **[** or **]**.
+
+Press **E** or choose **Inspect** beside a tube. Press **E** again to return to your starting view, or choose the next name to walk there. Drag to turn the camera, change the light or open the WATSON photograph to see all ten real tubes. The first tube contains a rock core. The [fourth](https://yuyu5333.github.io/observable-universe/#visit=three-forks&tube=4&inspect=1) contains Martian air. The [last](https://yuyu5333.github.io/observable-universe/#visit=three-forks&tube=10&inspect=1) checks for contamination. The log stays in the current link. Nothing is removed from the site.
+
+The [data notes](catalog/mars/README.md#three-forks-sample-depot) distinguish published bearings and photos from estimated tube positions and simulated close-ups.
+
+### Fly with Ingenuity
+
+Choose **Ingenuity** on foot at Jezero or [follow the first flight](https://yuyu5333.github.io/observable-universe/#visit=ingenuity). Press **1** to follow, **2** to look through the simulated navigation camera or **3** to stand nearby. Try [the first hover](https://yuyu5333.github.io/observable-universe/#visit=ingenuity&sortie=1&rotor=nav&t=11) and look for the shadow. Press **K** to pause or resume even on foot. **Y** returns to the aircraft.
+
+**Flight log** plots 72 flights. Select a route on the map or use the slider. **Track** shows its ground trace. **Altitude** lets you start from a point on the simulated profile. Try [flight 25 over the dunes](https://yuyu5333.github.io/observable-universe/#visit=ingenuity&sortie=25) or [visit the last airfield](https://yuyu5333.github.io/observable-universe/#visit=ingenuity&sortie=72&t=32.2&rotor=ground). **Pose together** frames your visitor and the helicopter. **J** waves, **C** takes the photo.
+
+The [mission data notes](catalog/mars/README.md#ingenuity) explain how the replay combines NASA ground tracks with USGS surface data. The simulated cameras, altitude curves and motion between positions are illustrative.
+
+## Visit Proxima b
+
+On the [Proxima b globe](https://yuyu5333.github.io/observable-universe/#visit=proxima-b), tap a point to center it. Check the coordinates and lighting, then choose **Descend**. Scrub through the approach, press **Space** to pause, or steer to take over. **Touch down** skips the rest of the flight. Walk away from the landing site and choose **Orbit** to pull back over your new position.
+
+Try **Landings → [Proxima dawn](https://yuyu5333.github.io/observable-universe/#visit=proxima-dawn)**. Climb from the night side, watch the [first light](https://yuyu5333.github.io/observable-universe/#visit=proxima-dawn&t=10.5) and land on Twilight ridge. In this synchronous model the star rises because you move across the planet and gain altitude. The lighting at a fixed point does not follow a daily cycle.
+
+Choose **Landings → Fly in → Proxima b** or [start on Twilight ridge](https://yuyu5333.github.io/observable-universe/#visit=proxima-landing&start=ground). This is a simulated planetary surface around the star Proxima Centauri. Its orbit and the star’s apparent size use published fits. The landscape, atmosphere, ice, aurora, gravity and synchronous rotation are assumptions. See the [model and sky notes](catalog/stars/source.md#looking-back-from-proxima-b).
+
+Press **T** to face the red dwarf and **L** to start or stop a simulated stellar flare. On the map (**M** or **N**), choose **Amber cliffs**, **Polar ice** or any latitude and longitude. From [Polar ice](https://yuyu5333.github.io/observable-universe/#visit=proxima-landing&zone=night&start=ground), choose **Our Sun** to locate home in the translated star catalog. **G** starts free flight. **B**, **J** and **C** let you compose a portrait on either side of the planet.
 
 ## Explore the lunar atlas
 
@@ -66,7 +125,7 @@ For a closer view, open [Tycho](https://yuyu5333.github.io/observable-universe/#
 
 ## Watch the lunar sky
 
-In **Moonwalk** or **Moon map**, choose a historical event. Both run from local data.
+In **Landings** or **Moon map**, choose a historical event. Both run from local data.
 
 - **[Earthrise](https://yuyu5333.github.io/observable-universe/#visit=earthrise)** · Watch Earth emerge over the lunar ridge. At **Photo point**, compare the moving model with Bill Anders’s **1968 photo**. **Take control** hands the orbit to you at the current position and heading.
 - **[Total eclipse](https://yuyu5333.github.io/observable-universe/#visit=lunar-eclipse&t=23755)** · From the Moon, Earth hides the Sun. Choose **From Earth** to see the shadow on the Moon. Tap the lunar disk to move the observer. Switch back to see how the timing changes. Use **Wide sky** to look for planets.
@@ -188,9 +247,10 @@ For details, see [landmarks and distance methods](catalog/landmarks/landmarks-so
 - [src/core](src/core) contains the atlas, camera, rendering loop and controls. [src/flight](src/flight) holds guided journeys and free flight.
 - [src/galaxies](src/galaxies), [src/stars](src/stars) and [src/gravity](src/gravity) cover galaxies, stellar systems and compact objects.
 - [src/solar](src/solar), [src/earth](src/earth), [src/moon](src/moon) and [src/jupiter](src/jupiter) hold the Solar System views and lunar exploration.
+- [src/expeditions](src/expeditions) contains the Mars and Proxima b surfaces, field maps and model loaders. The Moon and both planets share the suit, cameras and walking controls.
 - [src/orbits](src/orbits) contains satellite motion and spacecraft meshes. [src/cupola](src/cupola) renders the station interior and orbital sunrise.
 - [catalog](catalog) holds the data, source notes and tools that regenerate the assets. Each feature keeps its styles beside its scripts.
-- [web/entries.mjs](web/entries.mjs) lists the modules in load order. The other files in [web](web) are generated for GitHub Pages. The browser fetches one stylesheet and four scripts before opening the atlas. Survey catalogs and surface maps load separately.
+- [web/entries.mjs](web/entries.mjs) lists the modules in load order. The other files in [web](web) are generated for GitHub Pages. The browser fetches one stylesheet and four scripts before opening the atlas. Survey catalogs and surface maps load separately. The planetary landing module downloads when you enter a Mars or Proxima b surface. The hosted bundles use integer differences for the lunar sky and Jupiter ephemerides. The build and tests check the reconstructed values against every source sample.
 
 ## Run locally
 

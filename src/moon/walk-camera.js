@@ -4,6 +4,7 @@ function walkPhotoSize(w,h){
   return {w:round(w*scale),h:round(h*scale)};
 }
 function skyPhotoDetails(s){
+  if(s.planet)return expeditionPhoto(s);
   if(!s.reel&&!s.epoch)return null;
   const e=s.reel||{t:s.epoch.t,rise:s.epoch.name==='as8',custom:true,point:s.world.point};
   const place=e.remote?'From Earth':e.custom?moonCoords(e.point):'Mare Crisium';
@@ -31,6 +32,7 @@ function takeWalkPhoto(s){
     const world=walkCanvas('#walk-world',w,h,1);
     paintWalkWorld(s,c,sky,world);
     if(!world.hidden)sky.drawImage(world,0,0,W,H);
+    if(s.sunWatch)shadePhobos(s.sunWatch,sky);
   }
   s.photoCard={image,caption:true,version:0};
   $('#walk-card').hidden=false;

@@ -7,4 +7,5 @@ node_modules/
 __pycache__/
 *.log
 *.gz
+!catalog/models/*.glb.gz
 *.zip

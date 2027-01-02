@@ -23,6 +23,7 @@ function visitDestination(){
   const host=visitHost();
   if(!host&&nucleusOf(focus)&&detailPower()>1.45)return nucleusOf(focus);
   if(!host||visit.observation)return null;
+  if((host===mars||host===proxima&&visit.body==='proxima-b')&&flags.model&&!pilot.free)return pointDescent;
   if(host===earth&&visit.body===orbitGroup.id)return orbiters[0];
   if(host===earth&&siteById(visit.body)&&flags.model&&!pilot.free)return walkEntry;
   if(host===earth&&visit.body==='iss'&&flags.model&&!visit.leo.fresh&&!visit.leo.requesting)return cupolaEntry;
@@ -161,7 +162,8 @@ function restoreVisit(h){
   const windowView=h.get('visit')==='cupola';
   const onFoot=h.get('visit')===lunarAtlas.id||h.get('visit')==='moonwalk'||isSkyReplay(h.get('visit'))||h.get('view')==='surface'&&h.get('visit')==='moon';
   const rover=h.get('visit')==='yutu-2';
-  const id=windowView?'iss':rover?'change-4':onFoot?'apollo-11':h.get('visit');
+  const landing=surfaceLanding(h);
+  const id=landing?landing:windowView?'iss':rover?'change-4':onFoot?'apollo-11':h.get('visit');
   const host=Object.keys(visitHosts).find(key=>visitHosts[key].includes(id));
   if(!host&&id){
     const target=flightTarget(byId(id));
@@ -186,10 +188,12 @@ function restoreVisit(h){
     shift:mul(add(worldPosition(focus),targetAt(scales[level]),-1),1/scales[level])};
   if(visit.leo&&!still&&!h.has('utc')&&h.get('play')!=='0')visit.playing=true;
   if(windowView||h.get('view')==='cupola')stepInside(h);
-  if(onFoot||rover||h.get('view')==='surface')landAtSite(h);
+  if(landing||onFoot||rover||h.get('view')==='surface')landAtSite(h);
   return true;
 }
 function openVisit(body,observed=false,localZoom){
+  if(body===pointDescent.id){beginDescent();return}
+  if(expeditionNames.includes(body)){requestExpedition(body);return}
   if(body===lunarAtlas.id){openMoonAtlas();return}
   if(isSkyReplay(body)){openSkyReplay(body);return}
   if(body==='moonwalk'||body==='yutu-2'){requestWalk(body==='yutu-2');return}
@@ -358,6 +362,10 @@ function visitHud(){
   const sites=$('#lunar-sites');
   sites.hidden=host!==earth||!moonView(visit.body);
   $('#walk-enter').hidden=sites.hidden||!flags.model;
+  const aroundC=host===proxima||visit.body===componentC.id;
+  $('#planet-landing').hidden=host!==mars&&!aroundC||!flags.model;
+  $('#planet-land span').textContent=visit.body==='proxima-b'?'Land at Twilight ridge':aroundC?'Land on Proxima b':'Land at Jezero';
+  $('#planet-pin').hidden=aroundC;
   $('#walk-enter span').textContent=siteById(visit.body)?'Land here':'Land at Apollo 11';
   const inOrbit=host===earth&&!!visit.leo;
   const onEarth=host===earth&&sites.hidden&&!inOrbit;
@@ -427,7 +435,12 @@ function visitHud(){
       return {name:componentC.name,en:'Simulated star',source:'Proxima Centauri',note:'≈ 12,950 AU from AB'};
     }
     const o=byId(id);
-    info.textContent='RV fit · Circular orbits · Simulated views';
+    if(o.id==='proxima-b'){
+      const q=bOrbitPoint(getCam().back);
+      const hemi=abs(q.lat).toFixed(1)+'° '+(q.lat<0?'S':'N')+' · '+q.lon.toFixed(1)+'° E';
+      const z=cos(q.lon*RAD)*cos(q.lat*RAD);
+      info.textContent='RV fit · '+hemi+' · '+(z< -sin(10*RAD)?'Night':z>sin(10*RAD)?'Day':'Twilight');
+    }else info.textContent='RV fit · Circular orbits · Simulated views';
     return {name:o===proxima?'Proxima Centauri':o.name,en:o===proxima?'Simulated orbits':'Simulated surface',
       source:o===proxima?'2 fitted orbits':o.orbitAU+' AU',note:o===proxima?'Radial velocities':o.period+' days'};
   }

@@ -25,7 +25,11 @@ function walkShadows(s){
   const sun=moonGroundVector(s,s.sun);
   const side=norm(cross([0,1,0],sun)),up=cross(sun,side);
   const p=walkCenter(s),x=round(p.x/24)*24,z=round(p.z/24)*24;
-  return {sun,side,up,center:[x,walkFloor(s.mesh,x,z),z]};
+  const close=s.info==='sample';
+  const frame=close?tubeFrame(s,depotTarget(s)):null;
+  const center=frame?frame.center:[x,walkFloor(s.mesh,x,z),z];
+  const span=close?exp(lerp(Math.log(.41),Math.log(.02),smooth(s.depot.lens.progress))):1;
+  return {sun,side,up,center,axis:frame?.axis,close,span};
 }
 function walkGeometry(s){
   if(s.art?.mesh===s.mesh)return s.art;
@@ -35,11 +39,50 @@ function walkGeometry(s){
 function makeWalkLight(canvas){
   const gl=canvas.getContext('webgl2',{alpha:true,depth:true,antialias:true,premultipliedAlpha:true});
   if(!gl)return null;
+  function program(vertex,fragment,names){
+    const p=gl.createProgram();
+    for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+      const shader=gl.createShader(kind);
+      gl.shaderSource(shader,src);gl.compileShader(shader);
+      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(p,shader);gl.deleteShader(shader);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+    const ids={p};
+    for(const name of ['sun','lightX','lightY','shadowCenter','shadowSpan','sampleAxis',...names])ids[name]=gl.getUniformLocation(p,name);
+    return ids;
+  }
+  // An orbital view only needs the sphere pass. Allocate the shadow
+  // maps and link the suit and terrain shaders on the first low view.
+  let terrain,planetFly;
+  return function cameraPass(s,c,high=false){
+    if(gl.isContextLost())return false;
+    if(high&&s.planet){
+      if(!planetFly){
+        try{planetFly=makePlanetCruise(gl,program)}
+        catch(error){console.warn('Using software planet flight',error);planetFly=()=>false}
+      }
+      return planetFly(s,c);
+    }
+    if(terrain===undefined){
+      try{terrain=makeWalkTerrain(canvas,gl,program)}
+      catch(error){console.warn('Using software terrain',error);terrain=null}
+    }
+    return terrain&&terrain(s,c,high);
+  };
+}
+function makeWalkTerrain(canvas,gl,program){
   const common=`
     uniform vec3 sun,shadowCenter,lightX,lightY;
+    uniform float shadowSpan;
+    uniform vec3 sampleAxis;
     vec3 shadowPoint(vec3 p){
       vec3 v=p-shadowCenter;
-      return vec3(dot(v,lightX)/38.,dot(v,lightY)/38.,-dot(v,sun)/112.);
+      // Focus the existing depth texture on the 18.6 cm assembly.
+      // Reduce depth range and receiver bias in the same proportion.
+      return vec3(dot(v,lightX),dot(v,lightY),-dot(v,sun))/
+        (shadowSpan*vec3(38.,38.,112.));
     }`;
   // The color and depth passes use the same pose. Leave static objects
   // at attribute 4's default value of zero.
@@ -47,33 +90,46 @@ function makeWalkLight(canvas){
     layout(location=4) in float bone;
     uniform mat3 bodyBasis,spinBasis[12];
     uniform vec3 pivots[13];
-    vec3 posed(vec3 v,bool point){
+    vec3 posed(vec3 v,bool point,vec3 local){
       if(bone<.5)return v;
       mat3 m=bone>1.5?spinBasis[int(bone)-2]:bodyBasis;
       return m*v+(point?pivots[int(bone)-1]:vec3(0.));
     }`;
+  const sink=`
+    uniform vec3 rockFocus;
+    float fieldFade(vec2 uv,vec3 p){
+      float d=length(vec3(p.xz-rockFocus.xz,rockFocus.y));
+      return uv.x*smoothstep(.72*uv.y,uv.y,d);
+    }`;
   const vert=`#version 300 es
     precision highp float;
-    `+rig+`
+    `+rig+sink+`
     layout(location=0) in vec3 position;
     layout(location=1) in vec3 normal;
     layout(location=2) in vec2 uv;
     layout(location=3) in vec4 paint;
     uniform vec3 eye,right,up,forward;
     uniform vec2 lens;
+    uniform float dustLens;
     out vec3 world,face;
     out vec4 mat;
     out vec2 st;
     void main(){
-      world=posed(position,true);
+      world=posed(position,true,position);
       // Lower the local stones into the ground before changing tiles.
-      if(paint.w==7.&&uv.x>0.)world.y-=uv.x*smoothstep(28.,39.,length(position.xz-eye.xz));
+      if(paint.w==7.&&uv.x>0.)world.y-=uv.y>0.?fieldFade(uv,position):
+        uv.x*smoothstep(28.,39.,length(position.xz-eye.xz));
       vec3 delta=world-eye;
       float z=dot(delta,forward);
       gl_Position=vec4(lens*vec2(dot(delta,right),dot(delta,up)),z*1.00000036-.086,z);
-      face=posed(normal,false);
+      face=posed(normal,false,position);
       mat=paint;
       st=uv;
+      if(paint.w < -1.5){
+        float px=uv.x*dustLens/max(z,.04);
+        gl_PointSize=clamp(px,1.25,32.);
+        st.y*=min(1.,px*px*.64);
+      }
     }`;
   const frag=`#version 300 es
     precision highp float;
@@ -84,12 +140,14 @@ function makeWalkLight(canvas){
     uniform vec3 eye;
     uniform sampler2D grain;
     uniform sampler2DShadow shadow;
+    uniform vec4 bootA,bootB;
     uniform vec3 exposure;
     uniform vec4 roverBase;
+    uniform bool pressureSuit;
     out vec4 color;
-    `+common+`
+    `+common+beamSpace+beamMaterial+suitSurfaceShader+expeditionShader+suitVisorShader+`
     float direct(vec3 n){
-      vec3 p=shadowPoint(world+n*.024);
+      vec3 p=shadowPoint(world+n*(shadowSpan*.024));
       float edge=max(abs(p.x),abs(p.y));
       if(edge>1.||abs(p.z)>1.)return 1.;
       p=p*.5+.5;
@@ -101,6 +159,13 @@ function makeWalkLight(canvas){
       }
       return mix(q,1.,smoothstep(.77,.99,edge));
     }
+    float bootShade(vec4 foot){
+      vec2 v=world.xz-foot.xy;
+      float r=dot(v,v);
+      if(r>.25)return 1.;
+      float k=dot(foot.zw,foot.zw),side=dot(v,foot.zw);
+      return 1.-k*(.51*exp(-r*24.-52.*side*side)+.13*exp(-r*12.));
+    }
     float contact(vec2 p){
       vec2 axis=roverBase.zw;
       vec2 d=p-roverBase.xy;
@@ -110,7 +175,7 @@ function makeWalkLight(canvas){
       float edge=max(0.,1.-126.*dx*dx-49.*dz*dz);
       return 1.-.92*edge*edge;
     }
-    vec3 soil(vec3 n,vec3 view,float shadowing){
+    vec3 soil(vec3 n,vec3 view,float shadowing,out LampSoil sampleSoil){
       vec2 p=world.xz;
       mat2 spin=mat2(.8,-.6,.6,.8);
       vec4 fine=texture(grain,p*1.86);
@@ -130,14 +195,30 @@ function makeWalkLight(canvas){
       float cover=1.-.73*exp(-dot(p,p)*.42);
       vec3 ambient=vec3(.105,.114,.132)*(.44+.56*crater)*cover;
       vec3 soilColor=ambient+vec3(.99,.945,.89)*sqrt(light)*shadowing*(1.+.36*back);
+      sampleSoil=LampSoil(vec3(.388,.383,.371)*albedo,m);
       return soilColor*albedo*contact(p);
     }
     void main(){
-      vec3 n=normalize(face),view=normalize(eye-world);
       float type=mat.w;
-      float sunlit=direct(n);
+      vec3 n=type< -1.5?vec3(0.,1.,0.):normalize(face),view=normalize(eye-world);
+      float sunlit=direct(n)*(environment.x>1.5?alienDaylight():solar.x);
+      if(type < -1.5){
+        vec2 p=2.*gl_PointCoord-1.;
+        float radius=dot(p,p);
+        if(radius>=1.)discard;
+        float opacity=st.y*(1.-smoothstep(.05,1.,radius));
+        float back=pow(max(0.,dot(-view,sun)),3.);
+        vec3 lit=mat.rgb*exposure*(.16+sunlit*(.57+.61*sqrt(max(0.,sun.y))+.38*back));
+        if(lamp.w>0.)lit=helmetFill(lit,mat.rgb,view);
+        color=vec4(lit*opacity,opacity);
+        return;
+      }
       if(type<-.5||abs(type-8.)<.5){
-        vec3 ground=soil(n,view,sunlit);
+        LampSoil surface;
+        vec3 ground;
+        if(environment.x>1.5)ground=alienSoil(n,view,sunlit,surface);
+        else if(environment.x>.5)ground=marsSoil(n,view,sunlit,surface);
+        else ground=soil(n,view,sunlit,surface);
         if(type>0.){
           // Compact the same regolith as the surrounding terrain.
           // Let grit break up the sides and soften marks at a distance.
@@ -146,9 +227,14 @@ function makeWalkLight(canvas){
           float fade=1.-smoothstep(.54,1.06,abs(st.x)+.49*(grainy-.5));
           float width=max(fwidth(st.y),fwidth(st.x));
           float amount=fade*(1.-lip)*(1.-.71*smoothstep(.67,3.2,width));
-          ground*=1.+amount*(mat.r>.5?.27:-.38);
+          float mark=1.+amount*(mat.r>.5?.27:-.38);
+          ground*=mark;
+          surface.paint*=mark;
         }
-        color=vec4(exposure*ground,1.);
+        vec3 lit=exposure*ground;
+        // The helmet light can reveal texture even in complete shadow.
+        if(lamp.w>0.)lit=helmetFill(lit,surface.paint,surface.normal);
+        color=vec4(lit*bootShade(bootA)*bootShade(bootB),1.);
         return;
       }
       vec3 base=mat.rgb;
@@ -162,7 +248,45 @@ function makeWalkLight(canvas){
       vec4 small=texture(grain,uv*1.38);
       vec4 medium=texture(grain,mat2(.8,.6,-.6,.8)*uv*.324);
       vec3 indirect=vec3(0.);
-      if(type>12.5){
+      if(type>19.5){
+        // Brushed sample hardware reflects a muted patch of bright sky
+        // above the ochre ground, even when the Sun is low.
+        vec3 r=reflect(-view,n);
+        float rim=pow(1.-clamp(dot(n,view),0.,1.),3.);
+        vec3 env=mix(vec3(.36,.204,.133),vec3(.7,.782,.83),smoothstep(-.09,.14,r.y));
+        float stripe=cos(st.y*173.)*(1.-smoothstep(.4,3.,fwidth(st.y)*173.));
+        indirect=base*(.17+.2*rim+.024*stripe)*env;
+        base*=.88+.056*small.w;
+        spec=.84;rough=72.;
+      }else if(type>18.5){
+        if(pressureSuit&&base.r>.58){
+          vec3 lens=mix(vec3(.045,.093,.162),vec3(.392,.54,.653),max(0.,dot(n,sun))*sunlit);
+          color=vec4(lamp.w>0.?vec3(.92,.996,1.):lens,1.);
+        }else color=vec4(base*(.88+.12*sunlit),1.);
+        return;
+      }else if(type>16.5&&type<17.5){
+        color=vec4(lifeSupport(st)*(.84+.16*sunlit),1.);return;
+      }else if(type>13.5){
+        vec2 woven=mat2(.85,-.53,.53,.85)*st;
+        vec4 cloth=texture(grain,st*vec2(.63,.32));
+        float warp=thread(woven.x*626.2),weft=thread(woven.y*519.8);
+        if(type>17.5)base=orbitBadge(st);
+        if(type<14.5||type>17.5){
+          float roughness=cloth.z-.497;
+          float seam=1.-smoothstep(0.,.013+fwidth(st.x),abs(st.x-.254));
+          float stitch=thread(st.y*208.);
+          base*=.967+.12*roughness+.032*warp+.023*weft-.15*seam+.084*seam*stitch;
+          n=normalize(n+vec3(cloth.xy-.5,cloth.z-.48)*.084);
+          indirect=.043*base*pow(1.-max(0.,dot(n,view)),3.);
+          spec=.033;rough=13.;
+        }else if(type<15.5){
+          base*=.93+.19*(cloth.z-.45)+.043*weft;
+          spec=.061;rough=22.;
+        }else{
+          base*=.9+.079*thread(st.y*2.*3.14159*24.)+.024*warp;
+          spec=.11;rough=33.;
+        }
+      }else if(type>12.5){
         // The open wheel rim surrounds a narrow woven tread. Filter the
         // weave away as soon as a cell is smaller than a screen pixel.
         vec2 thread=(st.x*32.+vec2(1.,-1.)*st.y*5.)*6.283185;
@@ -212,15 +336,7 @@ function makeWalkLight(canvas){
         n=normalize(n+(small.xyz-.5)*.46);
         spec=.036;rough=9.;
       }else if(type>8.5&&type<9.5){
-        // The visor reflects a dark sky and sunlit soil across its curved face.
-        vec3 r=reflect(-view,n);
-        float horizon=smoothstep(-.035,.022,r.y);
-        vec3 soil=vec3(.80,.49,.17)*(.84+.16*dot(r,sun));
-        vec3 sky=vec3(.07,.042,.028)+vec3(.18,.10,.045)*pow(1.-abs(r.y),5.);
-        vec3 lens=mix(soil,sky,horizon);
-        lens+=vec3(.53,.35,.14)*pow(1.-abs(dot(view,n)),2.);
-        lens+=vec3(1.,.92,.6)*pow(max(0.,dot(r,sun)),125.);
-        color=vec4(lens*exposure,1.);return;
+        color=vec4(visor(view,n)*exposure,1.);return;
       }else if(type>10.5){
         // The facets stand in for the cube corners of the ranging array.
         float variation=fract(sin(dot(floor(world.xz*22.),vec2(17.,31.)))*2468.1);
@@ -250,47 +366,65 @@ function makeWalkLight(canvas){
         float edge=pow(1.-min(1.,abs(dot(view,n))),2.);
         rgb+=twilight*(base*(.143+.29*edge)+.085*edge);
       }
-      color=vec4(rgb*exposure,1.);
+      if(pressureSuit){
+        // White fabric picks up light from the lit horizon and dust.
+        // Preserve creases on the sun side with a soft shoulder.
+        float rim=pow(1.-clamp(dot(n,view),0.,1.),3.2);
+        float penumbra=1.-smoothstep(.0,.18,lit*sunlit);
+        float upLight=1.-smoothstep(-.18,.9,n.y);
+        vec3 fill=mix(vec3(.78,.87,1.),vec3(1.,.88,.736),upLight);
+        rgb+=base*fill*(.037+.079*penumbra+.14*rim)+vec3(.049,.062,.081)*rim;
+        float peak=max(rgb.r,max(rgb.g,rgb.b));
+        if(peak>.77)rgb*=(.77+.231*(1.-exp(-4.329*(peak-.77))))/peak;
+      }
+      if(environment.x>1.5)rgb=alienEquipment(rgb,n,view,base,type);
+      else if(environment.x>.5)rgb=marsEquipment(rgb,n,view,base,type,sunlit);
+      color=vec4(helmetFill(rgb*exposure,base,n),1.);
     }`;
   const depthVert=`#version 300 es
     precision highp float;
     layout(location=0) in vec3 position;
-    `+common+rig+`
-    void main(){gl_Position=vec4(shadowPoint(posed(position,true)),1.);}`;
+    layout(location=2) in vec2 uv;
+    layout(location=3) in vec4 paint;
+    `+common+beamSpace+rig+sink+`
+    void main(){
+      vec3 p=posed(position,true,position);
+      if(paint.w==7.&&uv.y>0.)p.y-=fieldFade(uv,position);
+      gl_Position=lamp.w>0.?beamPoint(p):vec4(shadowPoint(p),1.);
+    }`;
   const depthFrag=`#version 300 es
     precision highp float;
     void main(){}`;
-  function program(vertex,fragment,names){
-    const p=gl.createProgram();
-    for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-      const shader=gl.createShader(kind);
-      gl.shaderSource(shader,src);gl.compileShader(shader);
-      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(p,shader);gl.deleteShader(shader);
-    }
-    gl.linkProgram(p);
-    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
-    const ids={p};
-    for(const name of ['sun','lightX','lightY','shadowCenter',...names])ids[name]=gl.getUniformLocation(p,name);
-    return ids;
-  }
   const vehicle=['bodyBasis','spinBasis[0]','pivots[0]'];
-  const main=program(vert,frag,['eye','right','up','forward','lens','shadow','grain','exposure','roverBase',...vehicle]);
-  const depth=program(depthVert,depthFrag,vehicle);
+  const main=program(vert,frag,['eye','right','up','forward','lens','dustLens','shadow','grain','exposure','roverBase',
+    'lamp','beamAxes','lampDepth','toneWeights','orbitFrame','crop0','crop1','crop2','orbit0','orbit1','orbit2',
+    'visorScene','skyline','reflectedGear','footLevel','bootA','bootB','environment','solar','groundVehicle','worldFrame','nearPhase','widePhase','pressureSuit','rockFocus',...vehicle]);
+  const depth=program(depthVert,depthFrag,['lamp','beamAxes','rockFocus',...vehicle]);
+  const mirror=suitMirror(gl,program,rig,vehicle);
   const res=min(gl.getParameter(gl.MAX_TEXTURE_SIZE),2048);
   const texture=gl.TEXTURE_2D;
-  const map=gl.createTexture();
-  gl.bindTexture(texture,map);
-  gl.texImage2D(texture,0,gl.DEPTH_COMPONENT24,res,res,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
-  for(const [p,v] of [[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],
-    [gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],
-    [gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]])gl.texParameteri(texture,p,v);
-  const fb=gl.createFramebuffer();
-  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,texture,map,0);
-  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
-  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Shadow buffer incomplete');
-  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  const ridge=gl.createTexture();
+  let profile;
+  gl.bindTexture(texture,ridge);
+  gl.texParameteri(texture,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(texture,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  function shadowBuffer(size){
+    const map=gl.createTexture();
+    gl.bindTexture(texture,map);
+    gl.texImage2D(texture,0,gl.DEPTH_COMPONENT24,size,size,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+    for(const [p,v] of [[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],
+      [gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL]])gl.texParameteri(texture,p,v);
+    const fb=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,texture,map,0);
+    gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Shadow buffer incomplete');
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    return {map,fb,size};
+  }
+  const {map,fb}=shadowBuffer(res);
+  let spot=null,spotKey=null;
   const pattern=gl.createTexture();
   gl.bindTexture(texture,pattern);
   gl.texImage2D(texture,0,gl.RGBA,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,walkGrain());
@@ -298,20 +432,20 @@ function makeWalkLight(canvas){
   gl.texParameteri(texture,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0,0,0,0);
-  function buffer(terrain=false){
-    const vao=gl.createVertexArray(),vbo=gl.createBuffer(),ibo=terrain&&gl.createBuffer();
+  function buffer(terrain=false,indexed=terrain){
+    const vao=gl.createVertexArray(),vbo=gl.createBuffer(),ibo=indexed&&gl.createBuffer();
     gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
     let stride=0,vertices=0,links,stream,meshKey,written=0;
     for(const [i,n] of (terrain?[3,3]:[3,3,2,4]).entries()){
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i,n,gl.FLOAT,false,terrain?24:48,stride);stride+=n*4;
     }
-    if(terrain)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo);
+    if(indexed)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ibo);
     return {
       set(v,f,bones){
         gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
         gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
-        if(terrain)gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,f,gl.STATIC_DRAW);
+        if(indexed)gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,f,gl.STATIC_DRAW);
         if(bones){
           links??=gl.createBuffer();
           gl.bindBuffer(gl.ARRAY_BUFFER,links);
@@ -319,7 +453,20 @@ function makeWalkLight(canvas){
           gl.enableVertexAttribArray(4);
           gl.vertexAttribPointer(4,1,gl.UNSIGNED_BYTE,false,0,0);
         }else if(links)gl.disableVertexAttribArray(4);
-        vertices=terrain?f.length:v.length/12;
+        vertices=indexed?f.length:v.length/12;
+      },
+      updateFingers(patch){
+        gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER,patch.start*4,patch.data);
+      },
+      streamGrains(d){
+        gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,vbo);
+        if(!stream){
+          gl.bufferData(gl.ARRAY_BUFFER,d.points.byteLength,gl.DYNAMIC_DRAW);
+          stream=true;
+        }
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,d.points,0,d.count*12);
+        gl.drawArrays(gl.POINTS,0,d.count);
       },
       streamTreads(tape){
         if(!tape){vertices=0;return}
@@ -343,21 +490,20 @@ function makeWalkLight(canvas){
       paint(limit){
         if(!vertices)return;
         gl.bindVertexArray(vao);
-        if(terrain){
-          gl.vertexAttrib4f(3,0,0,0,-1);
-          gl.drawElements(gl.TRIANGLES,vertices,gl.UNSIGNED_INT,0);
-        }else gl.drawArrays(gl.TRIANGLES,0,limit??vertices);
+        if(terrain)gl.vertexAttrib4f(3,0,0,0,-1);
+        if(indexed)gl.drawElements(gl.TRIANGLES,limit??vertices,terrain?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT,0);
+        else gl.drawArrays(gl.TRIANGLES,0,limit??vertices);
       }
     };
   }
   const soil=buffer(true),rock=buffer(),lander=buffer(),tracks=buffer(),suit=buffer();
-  const rover=buffer(),boots=buffer(),stones=buffer();
+  const rover=buffer(),apparel=buffer(false,true),stones=buffer();
   const treads=buffer();
-  let pose,patch,visitor,prints;
+  let grains;
+  let loadedSuit=false,fingerLift=0,patch,visitor,prints;
   let mesh,shadowKey,version,revision,currentRover;
-  let fly;
+  let fly,airframe,aircraft;
   return function paint(s,c,high=false){
-    if(gl.isContextLost())return false;
     if(high){
       if(!fly){
         try{fly=makeMoonAir(gl,program,pattern)}
@@ -375,8 +521,16 @@ function makeWalkLight(canvas){
       rock.set(a.rocks);
       mesh=s.mesh;shadowKey=null;
     }
+    const rotor=s.sortie&&rotorPose(s);
     let transforms;
-    if(!s.wild&&s.rover){
+    if(rotor){
+      airframe??=buffer(false,true);
+      if(aircraft!==rotor.model){
+        aircraft=rotor.model;
+        airframe.set(aircraft.src,aircraft.faces,aircraft.bones);shadowKey=null;
+      }
+      transforms=rotor;
+    }else if(!s.wild&&s.rover){
       const model=yutuModel(s.rover);
       if(currentRover!==model){rover.set(model.src,null,model.bones);currentRover=model}
       transforms=yutuTransforms(s);revision=s.rover.revision;
@@ -390,51 +544,137 @@ function makeWalkLight(canvas){
     }
     const next=walkRockField(s);
     if(next!==patch){patch=next;stones.set(next);shadowKey=null}
-    const {sun,up,side,center}=walkShadows(s);
-    const key=[s.light,...sun,...center,s.x,s.z,!!s.flight,walkRemote(s),walkRemote(s)?s.bootView.yaw:s.yaw,s.air,s.pace,revision].join(',');
+    const {sun,up,side,center,axis,span}=walkShadows(s);
+    const visitorMode=walkRemote(s)||!!s.exterior;
+    const detailed=!s.flight&&(visitorMode||c.gear);
+    const figure=detailed?suitModel():null,pose=detailed?suitTransforms(s):null;
+    if(figure&&loadedSuit!==figure){
+      apparel.set(figure.src,figure.faces,figure.bones);
+      loadedSuit=figure;fingerLift=0;shadowKey=null;
+    }
+    if(figure&&pose.open!==fingerLift){
+      apparel.updateFingers(glovePatch(figure,pose.open));
+      fingerLift=pose.open;
+    }
+    const anchor=walkCenter(s),sinkHeight=s.planet?(s.flight?.height||0)*.36:0;
+    const key=[s.light,span,...sun,...center,s.x,s.z,!!s.flight,sinkHeight,detailed,suitYaw(s),s.air,s.pace,s.touchdown?.bend,revision,pose?.key,s.sortie?.time].join(',');
+    function bindPose(u,t){
+      gl.uniformMatrix3fv(u.bodyBasis,false,t.body);
+      gl.uniformMatrix3fv(u['spinBasis[0]'],false,t.spin);
+      gl.uniform3fv(u['pivots[0]'],t.offsets);
+    }
     function prepare(u){
       gl.useProgram(u.p);
       gl.uniform3fv(u.sun,sun);gl.uniform3fv(u.lightX,side);
       gl.uniform3fv(u.lightY,up);gl.uniform3fv(u.shadowCenter,center);
-      if(transforms){
-        gl.uniformMatrix3fv(u.bodyBasis,false,transforms.body);
-        gl.uniformMatrix3fv(u['spinBasis[0]'],false,transforms.spin);
-        gl.uniform3fv(u['pivots[0]'],transforms.offsets);
-      }
+      gl.uniform1f(u.shadowSpan,span);
+      if(axis)gl.uniform3fv(u.sampleAxis,axis);
+      gl.uniform3f(u.rockFocus,anchor.x,sinkHeight,anchor.z);
+      if(transforms)bindPose(u,transforms);
+    }
+    const beam=helmetBeam(s,c);
+    function setBeam(u,light){
+      if(light){
+        gl.uniform4f(u.lamp,...light.at,1);
+        gl.uniformMatrix3fv(u.beamAxes,false,light.basis);
+      }else gl.uniform4f(u.lamp,0,0,0,0);
+    }
+    function blockers(){
+      soil.paint();rock.paint();stones.paint();lander.paint();
+      if(rotor)airframe.paint();
+      else if(!s.wild&&walkHasRover(s))rover.paint();
     }
     if(key!==shadowKey){
-      if(!s.flight){
+      spotKey=null;
+      if(!s.flight&&!detailed){
         const body=walkSuit(s);
         if(body!==visitor){suit.set(body);visitor=body}
       }
       gl.activeTexture(gl.TEXTURE1);gl.bindTexture(texture,null);
       gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,res,res);
-      gl.clear(gl.DEPTH_BUFFER_BIT);prepare(depth);
+      gl.clear(gl.DEPTH_BUFFER_BIT);prepare(depth);setBeam(depth,null);
       gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.33,1.9);
-      soil.paint();rock.paint();stones.paint();lander.paint();
-      if(!s.flight)suit.paint();
-      if(!s.wild&&walkHasRover(s))rover.paint();
+      blockers();
+      if(detailed){bindPose(depth,pose);apparel.paint()}
+      else if(!s.flight)suit.paint();
       gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);shadowKey=key;
     }
+    if(beam){
+      const id=[key,...beam.at,...beam.ray].join(',');
+      if(id!==spotKey){
+        gl.activeTexture(gl.TEXTURE7);
+        spot??=shadowBuffer(min(1024,res));
+        gl.bindTexture(texture,null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,spot.fb);
+        gl.viewport(0,0,spot.size,spot.size);
+        gl.clear(gl.DEPTH_BUFFER_BIT);prepare(depth);setBeam(depth,beam);
+        gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.72,1.92);
+        blockers();
+        // The lamps sit between the visor and the end of its shade.
+        // Keep the gloves in the light pass and exclude the helmet.
+        if(detailed){bindPose(depth,pose);apparel.paint(figure.lower)}
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);spotKey=id;
+      }
+    }else if(spot){
+      gl.deleteTexture(spot.map);gl.deleteFramebuffer(spot.fb);
+      spot=spotKey=null;
+    }
+    const reflected=visitorMode&&mirror.update(s,pose,sun,(u,i)=>{
+      if(transforms&&!i)bindPose(u,transforms);
+      lander.paint();
+      if(rotor)airframe.paint();
+      else if(walkHasRover(s))rover.paint();
+    });
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
     prepare(main);
+    setBeam(main,beam);
+    gl.uniform1i(main.lampDepth,beam?7:1);
+    if(beam){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(texture,spot.map)}
+    gl.uniform1i(main.pressureSuit,0);
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(texture,ridge);
+    const nextRidge=visitorMode?suitHorizon(s,pose):levelHorizon;
+    if(profile!==nextRidge){
+      gl.texImage2D(texture,0,gl.R8,nextRidge.length,1,0,gl.RED,gl.UNSIGNED_BYTE,nextRidge);
+      profile=nextRidge;
+    }
+    gl.uniform1i(main.skyline,2);
+    gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_CUBE_MAP,mirror.texture);
+    gl.uniform1i(main.visorScene,3);gl.uniform1i(main.reflectedGear,reflected?1:0);
+    gl.uniform1f(main.footLevel,pose?pose.ground:0);
+    if(pose){
+      const [a,b]=suitFootContact(pose);
+      gl.uniform4fv(main.bootA,a);gl.uniform4fv(main.bootB,b);
+    }else{
+      gl.uniform4f(main.bootA,0,0,0,0);gl.uniform4f(main.bootB,0,0,0,0);
+    }
     for(const k of ['eye','right','up','forward'])gl.uniform3fv(main[k],c[k]);
     gl.uniform2f(main.lens,2*c.focal/c.w,2*c.focal/c.h);
-    gl.uniform3fv(main.exposure,eclipseExposure(s.skyPose).ground);
+    gl.uniform3fv(main.exposure,s.solar?.exposure||eclipseExposure(s.skyPose).ground);
+    setExpeditionUniforms(gl,main,s);
     const base=yutuFootprint(s);
     if(base)gl.uniform4fv(main.roverBase,base);
     else gl.uniform4f(main.roverBase,0,0,0,0);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(texture,pattern);gl.uniform1i(main.grain,0);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(texture,map);gl.uniform1i(main.shadow,1);
     soil.paint();rock.paint();stones.paint();lander.paint();tracks.paint();treads.paint();
-    if(!s.wild&&walkHasRover(s)&&!s.portrait)rover.paint(s.driving&&!s.follow?s.rover.model.mast/12:undefined);
-    if(walkRemote(s))suit.paint();
-    if(c.gear){
-      const next=walkBoots(s);
-      if(next!==pose){pose=next;boots.set(pose)}
-      boots.paint();
+    if(rotor)airframe.paint();
+    else if(!s.wild&&walkHasRover(s)&&!s.portrait)rover.paint(s.driving&&!s.follow?s.rover.model.mast/12:undefined);
+    if(detailed){
+      gl.uniform1i(main.pressureSuit,1);
+      bindPose(main,pose);
+      apparel.paint(visitorMode?undefined:figure.lower);
+    }
+    // Test against the completed depth buffer, including the boots.
+    // The small groups blend into each other without writing depth.
+    if(dustVisible(s,c)){
+      gl.uniform1f(main.dustLens,c.focal*canvas.width/c.w);
+      gl.depthMask(false);gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      grains??=buffer();grains.streamGrains(s.dust);
+      gl.disable(gl.BLEND);gl.depthMask(true);
     }
     return true;
   };

@@ -2,9 +2,25 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { createHash } from 'node:crypto';
-import { inflateSync } from 'node:zlib';
+import { inflateSync,gunzipSync,gzipSync } from 'node:zlib';
 import { createContext, runInContext } from 'node:vm';
 import { strict as assert } from 'node:assert';
+import {sites} from './catalog/mars/windows.mjs';
+import {makeSuitKit} from './catalog/models/suit-kit.mjs';
+
+{
+  const kit=makeSuitKit();
+  assert.equal(kit.walk.length,25);
+  assert.equal(kit.v.length,kit.joint.length*12);
+  assert(kit.v.every(Number.isFinite));
+  assert(kit.faces.every(v=>v>=0&&v<kit.joint.length));
+  for(const pose of [kit.bind,...kit.walk]){
+    assert.equal(pose.length,13);
+    assert(pose.every(axis=>axis.length===12&&axis.every(Number.isFinite)));
+  }
+  for(const [i,v] of kit.walk[0].flat().entries())assert(Math.abs(v-kit.walk[24].flat()[i])<1e-5);
+  console.log('Blender equipment kit and 25-frame closed gait verified.');
+}
 
 const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 // SHA-256 of the original, uncompressed PDS sample pairs. Changed
@@ -40,14 +56,43 @@ const read = name => readFileSync(new URL(name, import.meta.url), 'utf8');
 const html = read('index.html');
 const elementIds=Array.from(html.matchAll(/\sid="([^"]+)"/g),m=>m[1]);
 assert.equal(new Set(elementIds).size,elementIds.length,'HTML identifiers must be unique');
+{
+  const film=html.match(/id="phobos-frames" hidden alt="" data-map="(catalog\/mars\/mastcam-397-[a-f0-9]{12}\.png)"/);
+  assert(film,'load the solar sequence only in Compare');
+  const data=readFileSync(new URL(film[1],import.meta.url));
+  assert.equal(data.readUInt32BE(16),128*16);
+  assert.equal(data.readUInt32BE(20),128*10);
+  assert.equal(data[24],8);assert.equal(data[25],0);
+  assert.equal(createHash('sha256').update(data).digest('hex'),'6354fafa2fe5997f43663760ca19f7dbd71e15297dd317cf938d63a35326b8fe');
+  assert.match(html,/max="49" step="0.01" value="0" id="phobos-time"/);
+}
 const {bundles,renderBundle}=await import(new URL('web/entries.mjs',import.meta.url));
-const startup=Array.from(html.matchAll(/(?:src|href)="(web\/[\w.-]+)\?/g),m=>m[1]);
-assert.deepEqual(startup,Object.keys(bundles),'load the five startup files once and in order');
+const startup=Array.from(html.matchAll(/<(?:link rel="stylesheet" href|script defer src)="(web\/[\w.-]+)\?/g),m=>m[1]);
+assert.deepEqual(startup,Object.keys(bundles).filter(f=>!['web/landings.js','web/ingenuity.js','web/depot.js','web/phobos.js'].includes(f)),'load the five startup files once and in order');
+assert.match(html,/<script data-terrain="web\/landings\.js\?v=[a-f0-9]+"><\/script>/);
+assert.match(html,/<script data-terrain="web\/ingenuity\.js\?v=[a-f0-9]+"><\/script>/);
+assert.match(html,/<script data-terrain="web\/depot\.js\?v=[a-f0-9]+"><\/script>/);
+assert.match(html,/<script data-terrain="web\/phobos\.js\?v=[a-f0-9]+"><\/script>/);
+const hints=Array.from(html.matchAll(/<link rel="preload" as="script" href="(web\/[\w.-]+)\?/g),m=>m[1]);
+assert.deepEqual(hints,startup.slice(1),'start only the core scripts early');
 const entries=Object.values(bundles).flat();
 assert.equal(new Set(entries).size,entries.length,'no duplicate modules');
-for(const file of startup){
+for(const file of Object.keys(bundles)){
   assert.equal(read(file)===renderBundle(file,read),true,'Rebuild '+file+' with node build.mjs --stamp');
 }
+// The hosted bundles pack finite differences but must recover every
+// Horizons value and timestamp from the readable source tables.
+for(const [path,table] of [
+  ['catalog/jupiter/horizons.js','jovian2015'],
+  ['catalog/lunar-sky/positions.js','window.LUNAR_SKY']
+]){
+  const file=Object.keys(bundles).find(key=>bundles[key].includes(path));
+  const code=read(file).split('/* '+path+' */\n')[1].split('\n;\n/* ')[0];
+  const unpack=src=>JSON.stringify(runInContext(src+'\n'+table,createContext({window:{}})));
+  assert.equal(unpack(code),unpack(read(path)),path+' round trip');
+  assert(gzipSync(code).length<gzipSync(read(path)).length/3,path+' should stay compact');
+}
+console.log('Packed Jupiter and lunar sky ephemerides match every original sample.');
 // GitHub Pages resolves paths under the project name and matches the case
 // of every component. A local filesystem can silently accept a mismatch.
 {
@@ -70,7 +115,7 @@ for(const file of startup){
     const file=posix.join(posix.dirname(from),name).replace(/\/$/,'');
     assert(!posix.isAbsolute(name)&&paths.has(file),from+' -> '+name);
   }
-  for(const [,href] of html.matchAll(/\s(?:src|href|data-survey|data-terrain|data-map)="([^"]+)"/g))
+  for(const [,href] of html.matchAll(/\s(?:src|href|data-survey|data-terrain|data-map|data-model)="([^"]+)"/g))
     checkLink('index.html',href);
   for(const file of entries)checkLink('index.html',file);
   for(const file of paths)if(/^src\/.+\.(css|js)$/.test(file))assert(entries.includes(file),'Unused module '+file);
@@ -108,7 +153,7 @@ assert(html.includes('lang="en"'));
 for(const [folder,name,width,height] of [
   ['earth','blue-marble',5400,2700],['earth','black-marble',3600,1800],
   ...['apollo-11','change-4','change-6','blue-ghost'].map(id=>['walk','preview-'+id,468,288]),
-  ['mars','viking',1024,512],['mercury','mdis',1024,512],
+  ['mars','viking',1024,512],['mars','pia25738',2860,1608],['mercury','mdis',1024,512],
   ...['io','europa','ganymede','callisto'].map(id=>['jupiter',id,1024,512]),
   ...['io','europa','ganymede','callisto'].map(id=>['jupiter',id+'-globe',3072,1536]),
   ['moon','lroc',2048,1024],['moon','lola',1024,512],['eht','sgr-a',1280,1280],['eht','m87',1280,746]
@@ -239,7 +284,7 @@ for (const [, file, version] of html.matchAll(/(?:src|href|data-survey|data-terr
   const current = createHash('sha256').update(read(file)).digest('hex').slice(0,12);
   assert.equal(version, current, file+' changed. Run node build.mjs --stamp to update asset URLs.');
 }
-const servedScripts=Array.from(html.matchAll(/<script (?:src|data-survey|data-terrain)="([^"]+)"/g),m=>m[1].split('?')[0]);
+const servedScripts=Array.from(html.matchAll(/<script (?:defer )?(?:src|data-survey|data-terrain)="([^"]+)"/g),m=>m[1].split('?')[0]);
 const scripts=servedScripts.flatMap(f=>bundles[f]||[f]);
 {
   const source='catalog/lunar-places/places.js';
@@ -296,7 +341,7 @@ function element() {
   return {
     style: {setProperty() {}}, classList: {toggle() {}, add() {}, remove() {}},
     getContext: () => null, append() {},
-    setAttribute(k,v) {this[k]=String(v)}, removeAttribute(k) {delete this[k]},
+    getAttribute(k) {return this[k]??null}, setAttribute(k,v) {this[k]=String(v)}, removeAttribute(k) {delete this[k]},
     blur() {}, focus() {}, closest() {return null}, replaceChildren() {},
     addEventListener() {}, querySelector: element
   };
@@ -334,7 +379,8 @@ function riseFieldRows(id,w,h,digest){
   return vals;
 }
 function insetBytes(id,w,h,digest,cap=false){
-  const prefix=cap?'moon-cap-':'inset-',folder=cap?'walk/regions':'lunar-places';
+  const prefix=cap==='mars'?'field-':cap?'moon-cap-':'inset-';
+  const folder=cap==='mars'?id.startsWith('mola')?'mars/flight':'mars':cap?'walk/regions':'lunar-places';
   const tag=html.match(new RegExp('id="'+prefix+id+'" data-map="(catalog/'+folder+'/'+id+'-[0-9a-f]{12}\\.png)" data-bytes="(\\d+)"'));
   assert(tag,'missing regional data for '+id);
   const src=readFileSync(new URL(tag[1],import.meta.url));
@@ -348,13 +394,141 @@ function insetBytes(id,w,h,digest,cap=false){
     assert.equal(createHash('sha256').update(raw).digest('hex'),digest);
   }};
 }
+const toneCenter=new Uint8Array(128*128),tonePatches=new Map();
+// The one-meter orthoimage crops and DTM share map corners and
+// 64-meter overlaps. Decode the native PNG filter independently.
+{
+  const digests=[
+    '2178369ee815568bd6c589f433859b1f2c2fe01be58bc7fdc3645f0baddfc65a',
+    '54d857741379afb94b89f1cc1843ec250e2c920ffd626d476fb408e7f2460bd6',
+    '803f602303f67936f42f8e4ad1d5ca911e2aa1213241e04d83f42ac079502e96',
+    '0ab0262252c9c5553624fd3224e53e652a4bccd4c77ac520688a0f1b339bf2b5',
+    'fb21029bde585751bfb59b27a5c1ae7445139f4e759a0acfa523320ddc4ca64f',
+    '22b4f9320793a4d2262f913c1b6c0ed86499157c63da8f70e4a45334ca3e6c52',
+    '0d0e4183364fb4d7bda52d703f024ceb5dc0fc7f51e261a834228639dec41069',
+    'ab26e660a06ead00a3879c79f8cbec6224ad14c78671692e368da1f835ccd89d',
+    'a34cb1bdaf4a89a1f8091e08165ad258b07d5ed3da44c7b07dfe2ff926eb1837',
+    '883aac0ddd4a59bab9b9b3863ce1875ef26d095486ab03ed8e6f522a640b128d',
+    'b4a8023304b7ffadd6c6496effa8160e8b27aedf63f53d72936fe92570b4f05e',
+    'e8daed2c1f8518220615ec56e32147e21ff8642abadc2f6e4ff68a36fb8088f6',
+    '3295422a5e707f1e954bc91c6472f59d5f3fae0fd3c7f7de57a85613ca0c9bad',
+    '304cf6e391dd6df6ee0eecfd47818226dc069846ee2ee5bcc72ab9d3e95a0386',
+    '9f4c3b75067c1bc8821079cb5c4bf6d3548f437adbbc05704c6d17caaf4f6c3f',
+    'e67440226dd01bb9e80e610a642718a1bf5a573538b2b167c2d480b3ef679074',
+    '3aa0588704eaad5e8e6035f37b007fb9a044ca4f0aa4e1ae0f81b7af47a03efb',
+    '0360edf383d175118df8dc726d484472f900e9d467a71fed02a5cff70f78e8aa',
+    '8558c5c84c157622be75a19dcece8fa2c9c41df11a59ee4e9d4efee39b75c6fe',
+    'e95c54d8227f51d501e9c227f99c7531cc43e4ff7388df995faba3d07013e823'
+  ];
+  const raw=[];
+  for(const [k,hash] of digests.entries()){
+    const id=k?k-1:'basin',w=k?1024:1280,h=k?1024:768;
+    const tag=html.match(new RegExp('id="tone-'+id+'" data-map="(catalog/mars/flight/tone-'+id+'-[0-9a-f]{12}\\.png)" data-bytes="(\\d+)"'));
+    assert(tag);
+    const png=readFileSync(new URL(tag[1],import.meta.url));
+    assert.equal(png.length,+tag[2]);assert(png.length<750000);
+    assert(tag[1].includes(createHash('sha256').update(png).digest('hex').slice(0,12)));
+    assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20),png[24],png[25]],[w,h,8,0]);
+    assert.equal(png.readUInt32BE(33)+57,png.length);
+    const grid=inflateSync(png.subarray(41,png.length-16)),values=Buffer.alloc(w*h);
+    for(let j=0,p=0,i=0;j<h;j++){
+      assert.equal(grid[p++],3);
+      for(let x=0;x<w;x++,i++){
+        const left=x?values[i-1]:0,above=j?values[i-w]:0;
+        values[i]=grid[p++]+Math.floor((left+above)/2);
+      }
+    }
+    assert(!values.includes(0));
+    assert.equal(createHash('sha256').update(values).digest('hex'),hash);
+    if(k)raw.push(values);
+  }
+  assert.equal(raw.length,sites.length);
+  for(let y=0;y<128;y++){
+    const k=(416+y)*1024+432;
+    toneCenter.set(raw[0].subarray(k,k+128),y*128);
+  }
+  for(const [id,x,z] of [[4,128,32],[7,768,896]]){
+    const patch=new Uint8Array(128*128);
+    for(let y=0;y<128;y++){
+      const i=(z+y)*1024+x;
+      patch.set(raw[id].subarray(i,i+128),y*128);
+    }
+    tonePatches.set(id,patch);
+  }
+  for(const [i,[x,z]] of sites.entries())for(const [j,[u,v]] of sites.entries()){
+    const dx=u-x,dy=v-z;
+    if(!(dx===960&&dy===0||dx===0&&dy===960))continue;
+    for(let y=0;y<1024-dy;y++){
+      const a=(dy+y)*1024+dx,b=y*1024;
+      assert(raw[i].subarray(a,a+1024-dx).equals(raw[j].subarray(b,b+1024-dx)));
+    }
+  }
+  console.log('HiRISE brightness fields, hashes and shared borders verified.');
+}
 const reliefFiles={
   'tycho':insetBytes('tycho',1536,656,'73944016078e136142164a9ed645200b43d8409e57902b1a928fa834f00bfbb4'),
   'copernicus':insetBytes('copernicus',1152,710,'937aee70f9754d8f1b715dd2d6508b44a4146c5a3c0b39f289e1fbfbf89ae271'),
   'south-pole':insetBytes('south-pole',1536,592,'06f7ed9dd70f46a393153a5120fff17f1d51fbed3b11d6a7d2cbb88280b313d8')
 };
+function modelFile(name,expected){
+  const src=html.match(new RegExp('id="model-'+name+'" data-model="(catalog/models/'+name+'-[0-9a-f]{12}\\.glb\\.gz)"'));
+  assert(src,'missing 3D model '+name);
+  const file=readFileSync(new URL(src[1],import.meta.url));
+  const digest=b=>createHash('sha256').update(b).digest('hex');
+  assert(src[1].includes(digest(file).slice(0,12))&&file.length<750000);
+  const bytes=gunzipSync(file);
+  assert.equal(digest(bytes),expected);
+  return Uint8Array.from(bytes);
+}
+const surfaceFiles={
+  'jezero-rings-4':insetBytes('jezero-rings-4',1024,254,'ddcafe825d39fcae3e951594c0eda7b7d6ded28990a55e9f058296a08d94b668','mars'),
+  'jezero-rings-7':insetBytes('jezero-rings-7',1024,350,'1de9610c74e557d4302766945200861cb03a1fa0a0b27dba651766c081eefc52','mars'),
+  'jezero-rings':insetBytes('jezero-rings',1024,261,'697fda05b0f29b7540d35d4162cdaa414d418e712873bbf26072aea0f9a3b023','mars'),
+  'mola32-jezero':insetBytes('mola32-jezero',1024,346,'cb5dced8816d23f29b10d8a933537bd53f5e950cb0fc11366b3dfbf2a30906a1','mars'),
+  'mola32-olympus':insetBytes('mola32-olympus',1024,455,'408661f15adef511ff0dc67065299951cf5dbdf0c4f594a1c057c2d45d014d6b','mars'),
+  'mola32-marineris':insetBytes('mola32-marineris',1024,520,'3b353377b69ddffde4868e8d75991688c97b8c2f3986b822eeee313d5095ba95','mars'),
+  'mola32-hellas':insetBytes('mola32-hellas',1024,347,'d4ed69f58fe37df985b205eaf5366a462ece191c7d3b62cc5af8735490a4ce27','mars'),
+  'mola1-world':insetBytes('mola1-world',1024,74,'6887e82e7c14bb0efe6cb0a807e0b37502d2e6424a96890087e8314ec059c41d','mars'),
+  ...Object.fromEntries([108,105,100,104,104,105,107,105,160,153,131,134,128,134,147,149,160,163,161,158,156,142,158,165,130,129,135,129,127,126,136,133,98,98].map((rows,i)=>{
+    const id='mola8-'+(i===32?'north':i===33?'south':i);
+    return [id,insetBytes(id,1024,rows,null,'mars')];
+  })),
+  'meg128-jezero':insetBytes('meg128-jezero',1024,133,'e849c7c586296a22c5cd7f3b918e7c2b3a0d8e43111c8f4f64ff637d04b631e6','mars'),
+  'meg128-olympus':insetBytes('meg128-olympus',1024,285,'a24a1ed9c71b08c52bc23e55af7f86458efbdd563d07154a10a552378ce0f671','mars'),
+  'meg128-marineris':insetBytes('meg128-marineris',1024,269,'d91062690433f53fdefd9ce59b87c01d070c22b03c81bc541641e2c4dcff5c9e','mars'),
+  'meg128-hellas':insetBytes('meg128-hellas',1024,81,'91b9ec8f9bd325ee2a09fa166eaf7bfaf4dc0474d9ce0b4a051182b9e0af571a','mars'),
+  'jezero-basin':insetBytes('jezero-basin',1024,351,'f2aea02aabc1170296ecd2a8b5654cc5affc359465250dbd8cd630fface27c25','mars'),
+  'jezero-0':insetBytes('jezero-0',1024,207,'87d429854c37577d01f96a38d365bae3c6d0d19ee69c0596e17d58584ea4a4de','mars'),
+  'jezero-1':insetBytes('jezero-1',1024,207,'2dfb6132eea263e4ec6904c555ae2ec29393548b776c759d8c05892565b183d7','mars'),
+  'jezero-2':insetBytes('jezero-2',1024,209,'d46cecf37f4ba547fa7d55e3d7e4afcfc45c73d1af75df37e38c1b4d38e2495b','mars'),
+  'jezero-3':insetBytes('jezero-3',1024,205,'d1175d6ead593bb46dd55932b919f2fac7ee8d3e6d5d4eb87dbb5f8a01ff641a','mars'),
+  'jezero-4':insetBytes('jezero-4',1024,206,'93ecb9747ffd30be79eea52224aaf9be407541b9bb77542365a223787b13f9a1','mars'),
+  'jezero-5':insetBytes('jezero-5',1024,207,'59183b0481301047f01649cb6e7c3426c1d5861c80b2408ececa4c56bbdf2e6f','mars'),
+  'jezero-6':insetBytes('jezero-6',1024,213,'1432014dc7b14d71423be176b442002e09c260cb5a7a8687a247ee56bb6cda62','mars'),
+  'jezero-7':insetBytes('jezero-7',1024,215,'fe66541a100808497cfca82e59e6580d12d42f941939ce9b6ca791364e5c993d','mars'),
+  'jezero-8':insetBytes('jezero-8',1024,213,'8f60316cdc5677ecc07ea689530d1eed951b10388737fae2a58531b32134fc2b','mars'),
+  'jezero-9':insetBytes('jezero-9',1024,213,'0d519f5ebe1ad58d94d931d18d0a5d7fbf877c9be850edf958ec8229c54bb042','mars'),
+  'jezero-10':insetBytes('jezero-10',1024,214,'2300ff5e4a17e838916890cbe096153ed3d19945d9af86db59004bafe115c6f8','mars'),
+  'jezero-11':insetBytes('jezero-11',1024,215,'4f30150a242d83fdb0f0c9bd3d8cfbfde8081fc1ca797c52ebd2203cff65ab3e','mars'),
+  'jezero-12':insetBytes('jezero-12',1024,224,'0996f16cab50d77be55e8ef41fa86a080f9070f5453567e57c1263737a7afe17','mars'),
+  'jezero-13':insetBytes('jezero-13',1024,222,'f1a3e0a84d1e87b410f52acc733532e371022bff7f91032efeb6217f47e679a8','mars'),
+  'jezero-14':insetBytes('jezero-14',1024,209,'560b9446e04880667567607d282170ce0bb9dc6d3d2369a7a4d440cfd8fa25f9','mars'),
+  'jezero-15':insetBytes('jezero-15',1024,208,'372947fd180c7c58dd419760b7bae6960ca04b4a897567550fdd218df252a02e','mars'),
+  'jezero-16':insetBytes('jezero-16',1024,235,'59f2662d9489211a8fb64671f0c0a3d8283ba281572460d37880ee5390e551d5','mars'),
+  'jezero-17':insetBytes('jezero-17',1024,227,'0ce59a320a3b7b6c80727dfbc730aae8391292ad7e600d6c6f206875d0be709f','mars'),
+  'jezero-18':insetBytes('jezero-18',1024,268,'93aae2a2bb89c7fc897493e969d9b11d05eeefb6c5a70d93bf0c15232e095ecb','mars'),
+  // Regional numerical grids are loaded by surface destinations only.
+};
 const context = createContext({
-  reliefFiles,
+  surfaceFiles,toneCenter,tonePatches,reliefFiles,TextDecoder,
+  modelFiles:{
+    explorer:modelFile('explorer','345ed9202de5e6876fc40af3357be3ca2afaa9efa0e9caf40c99583f00360d8c'),
+    turret:modelFile('turret','9b36579c3506062d045657d0cb1deba4ea5c52a0d91fe620d37172ea5ee61723'),
+    wheel:modelFile('wheel','3b2a760e244aedbfc49cf454a9e4d6e47d1cb632cc6fdf5c0a8890e8166a36e9'),
+    generator:modelFile('generator','cd1ef6b0748a0d3113e9958a0471c2f25f65859b81fbd1987835b64edb0d9dd3'),
+    ingenuity:modelFile('ingenuity','ac68e2c3446e24c2f9ae33c457c29011b1cc238ec18c3291b3db703c46519aed'),
+    perseverance:modelFile('perseverance','3d6797e99e6488fd2c0150e14f0039dd5972f21e6924f529a5a02d97d4b158ac'),
+  },
   capFiles:{
     north:insetBytes('north',960,377,'7f3db3156a7263e691d17b14c0c39a921a746cf27795391ab2554f251f2c1b7f',true),
     south:insetBytes('south',960,358,'43e9c8d1316e748774a13168ac5d153c47df8d054767213743984b48ff316060',true)
@@ -407,6 +581,41 @@ for (const file of separate?scripts:servedScripts) {
   // callbacks are needed to step through the controls deterministically.
   if (file === controls) runInContext('resize = render = prepareDisks = () => {}', context);
   runInContext(read(file), context, {filename: file});
+  if(file===controls)await runInContext(`(async()=>{
+    assert(typeof enterExpedition==='undefined','defer new planet surfaces');
+    const first=q=>earlyLunarAsset(new URLSearchParams(q));
+    assert.equal(first('visit=moon'),'lroc');
+    assert.equal(first('visit=moon&view=surface'),'apollo-11');
+    assert.equal(first('visit=yutu-2'),'change-4');
+    assert.equal(first('near=earth&body=change-6&view=surface'),'change-6');
+    assert.equal(first('visit=earthrise'),'rise-preview');
+    for(const id of ['mars','jezero','proxima-b','lunar-atlas','__proto__','../blue-ghost','apollo-11.js']){
+      assert(!first('visit='+id+'&view=surface'));
+    }
+    assert(!first('visit=apollo-11&view=surface&layers=0111'));
+    const arrivals=[];
+    const tag=$('script[data-terrain*="web/landings.js"]');
+    tag.dataset={terrain:'web/landings.js'};
+    document.head={appendChild(s){s.remove=()=>{};arrivals.push(s)}};
+    const start=()=>startExpedition(new URLSearchParams('visit=jezero'));
+    const pane=$('#walk-load');
+    start();assert(visit.loadingWalk.planet&&!pane.hidden);
+    endWalk(false,true);assert(!visit.loadingWalk&&pane.hidden);
+    start();
+    assert.equal(arrivals.length,1,'share concurrent requests for the same script');
+    arrivals[0].onerror();
+    await Promise.resolve();
+    assert(!visit.loadingWalk&&pane.hidden&&$('#status').textContent.includes('retry'));
+    start();assert.equal(arrivals.length,2,'allow retry after a failed load');
+    endWalk(false,true);
+    const old=$('#status').textContent='Cancelled';
+    arrivals[1].onerror();
+    await Promise.resolve();
+    assert.equal($('#status').textContent,old,'ignore stale responses after returning to orbit');
+    assert(!visit.walk&&!visit.loadingWalk&&pane.hidden);
+    delete tag.dataset;delete document.head;
+    console.log('Selective lunar preloads, on-demand planet loading, cancellation and retry passed.');
+  })()`,context);
   if(file===controls)runInContext(`
     assert(atlasStarted&&level===2&&!surveys.loaded);
     assert(!earthMaps.day.requested&&!earthMaps.night.requested&&!earthMaps.cover.requested,
@@ -5168,6 +5377,18 @@ function checkAtlas() {
   {
     const picker=$('#walk-picker');
     picker.showModal=()=>picker.open=true;picker.close=()=>picker.open=false;
+    const query=document.querySelectorAll;
+    const previews=[{complete:true,naturalWidth:536},{complete:false},{complete:true,naturalWidth:0}];
+    for(const [i,img] of previews.entries()){
+      img.dataset={map:'preview-'+i};
+      img.removeAttribute=key=>{delete img[key]};
+    }
+    document.querySelectorAll=k=>k==='#walk-sites img'?previews:query(k);
+    $('#walk-pick').onclick();picker.close();picker.onclose();
+    assert(previews[0].src&&!previews[1].src&&!previews[2].src);
+    $('#walk-pick').onclick();picker.onclose();
+    assert(previews.every(img=>img.src===img.dataset.map),'retry if the picker reopens');
+    picker.close();document.querySelectorAll=query;
     listeners.motion({matches:true});
     for(const site of lunarSites){
       $('#walk-pick').onclick();
@@ -6852,6 +7073,2520 @@ function checkAtlas() {
     }
     location.hash='';applyLink();
     console.log('Stable lunar illumination on manual takeover, polar crossings, bookmarks and landings passed.');
+  }
+  {
+    listeners.motion({matches:false});
+    location.hash='#visit=yutu-2&start=ground';applyLink();
+    const s=visit.walk;
+    const model=suitModel(),v=model.src;
+    assert.strictEqual(model,suitModel(),'one shared tailored suit');
+    assert(v.length%12===0&&model.bones.length===v.length/12);
+    assert(model.faces.length%3===0&&model.lower%3===0&&model.lower<model.faces.length);
+    assert(v.byteLength+model.faces.byteLength+model.bones.byteLength+model.groups.byteLength<2300000,'keep the visitor cache within the handheld budget');
+    assert.equal(new Set(model.bones).size,13,'independent upper and lower limbs');
+    assert(v.every(Number.isFinite));
+    const materials=new Set();
+    for(let k=0;k<v.length;k+=12){
+      close(hypot(v[k+3],v[k+4],v[k+5]),1,'tailored normals',.0002);
+      materials.add(v[k+11]);
+    }
+    for(const id of [9,14,15,16,17,18])assert(materials.has(id),'suit material '+id);
+    assert(model.faces.every(i=>i<v.length/12));
+    for(let i=0;i<model.lower;i++)assert.notEqual(v[12*model.faces[i]+11],9,'the visitor never sees the inside of a visor');
+    let vertices=0;
+    for(let t=0;t<12;t++){
+      s.air=t<10?0:.64;s.yaw=t*.734;s.pace=1.64;s.distance=.48*t;
+      s.forward=cos(t*.51);s.strafe=sin(t*.51);
+      const pose=suitTransforms(s),pair=walkPose(s);
+      assert(pose.spin.every(Number.isFinite)&&pose.offsets.every(Number.isFinite));
+      assert.equal(suitTransforms(s),pose,'same joints drive color and shadow passes');
+      for(const {hip,knee,foot,shoulder,elbow,glove} of pair){
+        for(const [a,b,len] of [[hip,knee,.414],[knee,foot,.39],[shoulder,elbow,.287],[elbow,glove,.264]]){
+          const d=hypot(...add(a,b,-1));
+          assert(abs(d-len)<.046,'joint outside a natural reach · '+d+' vs '+len);
+        }
+        assert(knee[2]<max(foot[2],hip[2]),'forward knee bend');
+      }
+      if(t===5){
+        const kit=walkBoots(s);
+        assert.equal(kit.length,model.lower*12);
+        assert.equal(walkBoots(s),kit);
+        assert(kit.every(Number.isFinite));
+        vertices=kit.length;
+      }
+    }
+    assert(vertices>0);
+    location.hash='';applyLink();
+    console.log('Tailored suit, shared visitor rig, first-person clipping, arm and leg motion passed.');
+  }
+  {
+    assert.equal(suitCubeFaces.length,6);
+    for(const [right,up,forward] of suitCubeFaces){
+      for(const a of [right,up,forward])close(hypot(...a),1,'visor basis length');
+      close(dot(right,up),0,'visor basis is orthogonal');
+      close(dot(cross(right,up),forward),-1,'cube orientation');
+    }
+    const rays=[[1,.3,-.24],[-1,-.16,.4],[.14,1,-.31],[.33,-1,-.29],[-.27,.32,1],[.19,.11,-1]];
+    for(let i=0;i<6;i++){
+      const [a,b,c]=suitCubeFaces[i],r=rays[i];
+      const [x,y,z]=r,uv=[[-z,-y],[z,-y],[x,z],[x,-z],[x,-y],[-x,-y]][i];
+      close(dot(r,a),uv[0],'visor horizontal sample');
+      close(dot(r,b),uv[1],'visor vertical sample');
+      close(dot(r,c),1,'visor face center');
+    }
+    console.log('Visor environment map uses all six cube directions with consistent orientation.');
+  }
+  {
+    location.hash='#visit=yutu-2&camera=mast';applyLink();
+    const s=visit.walk,rover=walkVehicle(s),land=walkGeometry(s).parts;
+    const m=suitMirrorSoftware(s,land,rover);
+    const texture=m.field;
+    assert(texture.some(v=>v>90),'sunlit hardware reaches the visor');
+    assert(texture.some(v=>v>0&&v<72),'dark insulation and wheel geometry register');
+    const r=s.rover,p=suitTransforms(s).offsets;
+    const q=add(roverPose(s).origin,[0,.66,0]);
+    const ray=add(q,[p[0],p[1]+1.64,p[2]],-1);
+    assert(suitMirrorRead(m,...ray)>0,'rover body seen in the correct direction');
+    assert.equal(suitMirrorRead(m,0,1,0),0,'sky is transparent in the hardware probe');
+    const hash=m.key;
+    s.yaw+=.65;
+    assert.equal(suitMirrorSoftware(s,land,rover).key,hash,'moving only the lens does not update the probe');
+    r.x+=.41;r.revision++;
+    const next=suitMirrorSoftware(s,land,walkVehicle(s));
+    assert.notEqual(next.key,hash);
+    assert.equal(next.field,texture,'software reflection storage reused');
+    location.hash='';applyLink();
+    console.log('Software visor reflects the actual lander and moving rover and reuses its cube.');
+  }
+  {
+    const {src:v,bones}=suitModel();
+    for(const side of [-1,1]){
+      const ids=[];
+      for(let k=0;k<bones.length;k++)if(bones[k]===(side===1?8:2)&&v[k*12+11]===18)ids.push(k*12);
+      assert(ids.length>40,'an embroidered patch follows each curved sleeve');
+      for(const i of ids){
+        const r=hypot(v[i],v[i+2]),height=v[i+1];
+        assert(side*v[i]>0&&height>-.238&&height<-.114,'patch stays on its own sleeve below the stripe');
+        assert(r<.116&&r>.086);
+        assert((v[i+3]*v[i]+v[i+5]*v[i+2])/r>.75,'badge faces out of the cloth');
+      }
+    }
+    console.log('Sleeve patches follow the shape of the pressure garment.');
+  }
+  {
+    listeners.motion({matches:false});
+    for(const site of lunarSites){
+      location.hash='#visit='+site.id+'&view=surface&start=ground&camera=suit';applyLink();
+      const s=visit.walk;
+      assert(s.exterior&&!walkRemote(s)&&!s.flight&&!s.drop,'suit view starts on foot');
+      const [x,z,face]=[s.x,s.z,suitYaw(s)];
+      for(const [w,h] of [[1280,720],[390,844],[844,390],[320,568]]){
+        const c=walkCamera(s,w,h),bottom=walkFloor(s.mesh,x,z);
+        const head=c.project([x,bottom+1.92,z]),shoe=c.project([x,bottom,z]);
+        assert(head.y>h*.09&&shoe.y<h*.91&&shoe.y-head.y>h*.49,'the complete suit fits at '+site.id+' '+w);
+        close(head.x,w*.5,'centered over the visitor',.01);
+        assert(dot([sin(face),0,-cos(face)],add(c.eye,[x,bottom,z],-1))>1.4,'face the observer before moving');
+      }
+      const glass=$('#walk-glass'),p={pointerId:17,button:0,clientX:200,clientY:101},start=s.yaw;
+      glass.setPointerCapture??=()=>{};
+      glass.onpointerdown(p);glass.onpointermove({...p,clientX:317,clientY:107});glass.onpointerup({...p,type:'pointerup'});
+      assert(shortAngle(s.yaw-start)>0,'drag right to orbit right');
+      assert.deepEqual([s.x,s.z,suitYaw(s)],[x,z,face],'orbit never turns the visitor in place');
+      for(let i=0;i<24;i++){
+        s.yaw=i*PI/12;s.tilt=.22;
+        const [u,v,w]=walkCamera(s,390,844).eye;
+        assert(v-walkFloor(s.mesh,u,w)>.09,'an orbit clears the terrain');
+      }
+      s.yaw=start;s.tilt=-.19;s.zoom=1.63;
+      const hash=walkHash();
+      assert(hash.includes('&camera=suit'));
+      location.hash='#visit='+site.id+hash;applyLink();
+      const r=visit.walk;
+      assert(r.exterior);
+      close(shortAngle(suitYaw(r)-face),0,'suit heading survives a deep link',.00002);
+      close(r.zoom,1.63,'exterior zoom survives a deep link');
+      key('keydown','s');for(let j=0;j<15;j++)advanceWalk(r,.04);key('keyup','s');
+      assert(r.distance>.8&&r.prints.length>0,'walk toward the viewer');
+      close(shortAngle(r.yaw+PI-r.exterior.face),0,'suit turns into the walk',.03);
+      assert(walkJump(r));
+      advanceWalk(r,.09);assert(r.air>0);
+      key('keydown','b');key('keyup','b');
+      assert(!r.exterior&&!walkRemote(r)&&r.air>0,'helmets and exterior follow the same jump');
+      assert.equal(r.zoom,1,'return to the original lens');
+    }
+    location.hash='#visit=yutu-2&start=ground';applyLink();
+    const s=visit.walk;
+    s.zoom=2.18;s.tilt=-.41;
+    $('#walk-suit').onclick();assert(s.exterior);
+    $('#walk-suit').onclick();assert(!s.exterior);
+    close(s.tilt,-.41,'restore helmet pitch');close(s.zoom,2.18,'restore helmet focal length');
+    $('#walk-suit').onclick();$('#walk-drive').onclick();
+    assert(!s.exterior&&s.driving);
+    key('keydown','b');key('keyup','b');assert(s.follow);
+    toggleRover(s);$('#walk-suit').onclick();assert(s.exterior);
+    moonTakeoff(s);assert(s.flight&&!s.exterior,'take off in first person');
+    location.hash='';applyLink();
+    console.log('On-foot suit view, camera clearance, walking, gestures, helmet, drive and flight transitions passed.');
+  }
+  {
+    location.hash='#visit=yutu-2&camera=suit';applyLink();
+    const s=visit.walk,model=suitModel();
+    const check=(s)=>{
+      const c=walkCamera(s,1280,720);
+      const v=suitVertices(s),flat=walkExplorer(s);
+      assert.equal(v.length,model.src.length);
+      assert.strictEqual(v,suitVertices(s));
+      for(let i=0;i<model.faces.length;i+=113){
+        const a=model.faces[i]*12;
+        for(let k=0;k<12;k++)close(v[a+k],flat[i*12+k],'same pose on the two CPU paths',.00001);
+      }
+      const u=suitFrustum(s,c);
+      assert(u.visible&&u.clear,'a full-length view does not need near clipping');
+    };
+    check(s);
+    for(let i=0;i<4;i++){
+      s.air=.24*i;s.yaw+=1.12;s.distance+=.7;s.pace=1.08;
+      check(s);
+    }
+    const c=walkCamera(s,1280,720);
+    c.forward=mul(c.forward,-1);
+    assert(!suitFrustum(s,c).visible,'avoid shading a visitor behind the observer');
+    location.hash='';applyLink();
+    console.log('Indexed visitor projection and clipping fallback use the same boot, suit and visor coordinates.');
+  }
+  {
+    location.hash='#visit=yutu-2&camera=mast';applyLink();
+    const s=visit.walk;
+    const batches=[walkGeometry(s).rocks,walkRockField(s)];
+    for(const data of batches){
+      const groups=stoneBounds.get(data);
+      assert(groups?.length&&groups.length%5===0);
+      let k=0;
+      for(let i=0;i<groups.length;i+=5){
+        const end=groups[i]*12;
+        assert(end>k&&end%36===0);
+        for(;k<end;k+=12){
+          const u=data[k]-groups[i+1],v=data[k+1]-groups[i+2],w=data[k+2]-groups[i+3];
+          const h=v-data[k+6],r=groups[i+4];
+          assert(u*u+max(v*v,h*h)+w*w<=r*r,'the entire sinking rock stays inside its visibility bounds');
+        }
+      }
+      assert.equal(k,data.length);
+    }
+    for(let j=0;j<4;j++){
+      s.yaw=j*1.57+.29;s.tilt=-.16*j;
+      const c=walkCamera(s,580,326);
+      const culled=walkRaster(s,c,240,135);
+      const groups=batches.map(data=>stoneBounds.get(data));
+      for(const data of batches)stoneBounds.delete(data);
+      const all=walkRaster(s,c,240,135);
+      assert.deepEqual(culled,all,'offscreen rocks have no effect on foreground or shadows');
+      batches.forEach((data,i)=>stoneBounds.set(data,groups[i]));
+    }
+    location.hash='';applyLink();
+    console.log('Conservative rock bounds preserve software pixels and shadows at every bearing.');
+  }
+  {
+    const initial=visitorPatterns,request=window.requestIdleCallback;
+    const tasks=[];
+    window.requestIdleCallback=fn=>tasks.push(fn);
+    visitorPatterns=undefined;
+    location.hash='#visit=change-4&view=surface&start=ground';applyLink();
+    const s=visit.walk;
+    warmSuit(s);warmSuit(s);
+    assert.equal(tasks.length,1,'only one pending piece of the suit');
+    tasks.shift()({timeRemaining:()=>15});
+    assert(!visitorPatterns&&tasks.length===1,'split the garment across idle slots');
+    const ready=suitModel();
+    assert.deepEqual(ready.src,initial.src,'early demand finishes exactly the same model');
+    tasks.shift()({timeRemaining:()=>10});
+    assert.equal(ready,visitorPatterns);
+    visitorPatterns=undefined;
+    warmSuit(s);location.hash='';applyLink();
+    tasks.shift()({timeRemaining:()=>10});
+    assert.equal(tasks.length,0,'leaving the surface cancels pending work');
+    window.requestIdleCallback=request;visitorPatterns=initial;
+    console.log('Idle suit preparation is incremental, cancelable and safe under immediate use.');
+  }
+  {
+    listeners.motion({matches:false});
+    location.hash='#visit=yutu-2&camera=suit';applyLink();
+    const s=visit.walk;
+    s.yaw=s.exterior.face=PI;
+    const marks=[];
+    for(let j=0;j<102;j++){
+      walkStep(s,1/60,0,1,false);
+      const pose=suitTransforms(s),feet=walkPose(s);
+      if(j>24){
+        const d=feet[0],f=d.foot;
+        const wx=s.x-f[0],wz=s.z-f[2],h=f[1]-.115+walkFloor(s.mesh,s.x,s.z)-walkFloor(s.mesh,wx,wz);
+        if(h<.001)marks.push([j,wx,wz]);
+        assert(h>-.001,'the shoe never sinks while swinging');
+        assert(pose.spin.every(Number.isFinite));
+      }
+    }
+    assert(marks.length>17,'the boots spend part of the gait in contact');
+    for(let i=1;i<marks.length;i++){
+      const [j,x,z]=marks[i],[k,u,v]=marks[i-1];
+      if(j===k+1)assert(hypot(u-x,v-z)<.004,'planted boots stay planted');
+    }
+    const before=suitTransforms(s).offsets[1];
+    for(let j=0;j<25;j++)advanceWalk(s,1/60);
+    const after=suitTransforms(s).offsets[1];
+    assert(abs(before-after)>.001,'weight shifts vertically through a step');
+    close(after,walkFloor(s.mesh,s.x,s.z),'relax the suit after walking',.00002);
+    assert.equal(s.pace,0);
+    location.hash='';applyLink();
+    console.log('The exterior walk keeps a planted foot still, then releases the knee and settles at rest.');
+  }
+  {
+    location.hash='#visit=change-4&view=surface&walk=12.23,4.54,-.682,-.152,1,0,1&camera=suit&pose=2.036,-.25,1';applyLink();
+    const s=visit.walk;s.air=.98;
+    const skin=suitVertices(s);
+    for(const pitch of [.23,0,-.15,-.32,-.6,-1.31]){
+      s.tilt=pitch;
+      const c=walkCamera(s,1280,720);
+      let top=720,bottom=0;
+      for(let k=0;k<skin.length;k+=12){
+        const p=c.project(skin.subarray(k,k+3));
+        top=min(top,p.y);bottom=max(bottom,p.y);
+      }
+      assert(top>37&&bottom<684,'antenna, helmet and boots all fit at the apex of a jump');
+    }
+    location.hash='';applyLink();
+  }
+  {
+    const rows=jezeroRoute.stops;
+    assert.equal(rows.length,267,'one final position per recorded sol through 1000');
+    assert.equal(jezeroRoute.legs.length,271,'keep NASA track gaps');
+    assert.deepEqual(rows[0].slice(0,3),[13,77.45088572,18.44462715]);
+    assert.equal(rows.at(-1)[0],1000);
+    close(rows.at(-1)[5],22888.77,'reported distance in meters',.01);
+    for(let i=0;i<rows.length;i++){
+      const [sol,lon,lat,z,heading,distance]=rows[i];
+      assert(rows[i].every(Number.isFinite));
+      assert(lon>77&&lon<78&&lat>18&&lat<19&&z< -2000&&z> -2900&&abs(heading)<=360);
+      if(i)assert(sol>rows[i-1][0]&&distance>=rows[i-1][5]);
+    }
+    for(const [sol,...vertices] of jezeroRoute.legs){
+      assert(sol>13&&sol<=1000&&vertices.length>=4&&vertices.length%2===0);
+      assert(vertices.every(v=>Number.isInteger(v)&&abs(v)<120000));
+    }
+    console.log('Jezero recorded stops, track separation, coordinates and cumulative distance passed.');
+  }
+  {
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+    assert.equal(p.radius,3396190);
+    for(const [x,z] of [[3.58,6.294],[0,0],[-6317,-2891],[2315,45071],[114,3400]]){
+      const q=surfacePosition(p,x,z),[u,v]=surfaceXZ(p,q);
+      close(x,u,'ground east coordinate round trip',.00001);close(z,v,'ground south coordinate round trip',.00001);
+    }
+    for(const [lat,lon] of [[89.997,357.612],[-89.995,12],[5.74,359.999],[0,34]]){
+      const a=groundFrame(lat,lon,marsDatum),b=surfacePosition(a,799.35,-2291);
+      const [x,z]=surfaceXZ(a,b);
+      close(x,799.35,'east including over the pole',.0001);close(z,-2291,'south including over the pole',.0001);
+    }
+    const j=jezeroPixel(p);
+    close(j.x,13511.824,'HiRISE east sample position',1e-7);
+    close(j.z,13318.305,'HiRISE north sample position',1e-7);
+    assert.equal(marsWindow(p)?.id,'jezero');
+    for(const [i,k] of ['olympus','marineris','hellas'].entries())assert.equal(marsWindow(marsSites[i]).id,k);
+    assert.equal(marsWindow({lat:-31,lon:40}),null);
+    console.log('Metric surface positions, east longitude, polar crossings and Mars map registration passed.');
+  }
+  {
+    const controls=[{lat:18.44462715,lon:77.45088572},...marsSites];
+    for(let i=0;i<4;i++){
+      const tile=marsWindow(controls[i]);
+      const key='meg128-'+tile.id,raw=surfaceFiles[key];
+      const data=unpackPlanetHeight(raw.data,tile);
+      raw.check(data);
+      assert.equal(data.length,tile.w*tile.h);
+      assert.equal(data[(tile.h/2)*tile.w+tile.w/2],[-2571,20270,-4299,-6628][i]);
+      const center=readSurfaceGrid(data,tile.w,tile.h,tile.w*.5,tile.h*.5);
+      assert(center> -9000&&center<22000);
+      close(readSurfaceGrid(data,tile.w,tile.h,2.5,3.5),data[3*tile.w+2],'center of regional grid cell');
+      assert.throws(()=>unpackPlanetHeight(raw.data.subarray(0,99),tile));
+    }
+    const sample=new Int16Array([9,2,3,-32768]);
+    assert.equal(readSurfaceGrid(sample,2,2,1,1),null,'do not blend through missing cells');
+    assert.equal(readSurfaceGrid(sample,2,2,-1,0),null,'stay within the mapped footprint');
+    console.log('MOLA 128-pixel regional grids, orientation and missing-sample handling passed.');
+  }
+  {
+    const fields=new Map();
+    for(const t of [jezeroBasin,...jezeroTiles]){
+      const id=surfaceFile(t),input=surfaceFiles[id];
+      const field=unpackPlanetHeight(input.data,t);
+      input.check(field);fields.set(id,field);
+      assert(t.step===16||!field.includes(-32768));
+      keepSurfaceTile(t,field);
+    }
+    assert.equal(surfaceRegions.size,4,'one regional grid with at most three local details');
+    let maxOffset=0;
+    const seen=new Set();
+    for(const [sol,lon,lat,height] of jezeroRoute.stops){
+      const pixel=jezeroPixel({lon,lat}),tile=jezeroWindow(pixel);
+      assert(tile,'every stop has one-meter coverage, including sol '+sol);
+      seen.add(tile.id);
+      const area=jezeroSample(tile,fields.get(surfaceFile(tile)),pixel.x,pixel.z);
+      assert(abs(area-height)<1,'published waypoint vs terrain for sol '+sol);
+      maxOffset=max(maxOffset,abs(area-height));
+      const wide=jezeroSample(jezeroBasin,fields.get('jezero-basin'),pixel.x,pixel.z);
+      assert(abs(area-wide)<10,'regional elevation at sol '+sol);
+    }
+    assert.equal(seen.size,14);
+    const q=jezeroPixel({lat:18.44462715,lon:77.45088572});
+    assert.equal(jezeroWindow(q).id,0,'first grid has an explicit zero index');
+    assert.equal(jezeroWindow({x:50,z:2048}),null);
+    assert.equal(jezeroSample(jezeroBasin,fields.get('jezero-basin'),0,0),null);
+    surfaceRegions.clear();
+    console.log('All 267 rover stops checked against the survey and all nineteen one-meter grids verified.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const g=marsGround(p);
+    const survey=g.survey(0,0);
+    assert.equal(survey.spacing,1);
+    assert(abs(survey.elevation+2569.91)<.25);
+    assert(abs(g.height(0,0,.25))<.06);
+    assert.equal(g.survey(-2700,-340).spacing,16);
+    assert.equal(g.survey(-26000,-3400).spacing,463);
+    assert.equal(g.survey(-260000,-340).spacing,0,'beyond the last loaded numerical grid');
+    for(const site of marsSites){
+      const top=marsGround(groundFrame(site.lat,site.lon,marsDatum));
+      const {elevation,spacing}=top.survey(0,0);
+      assert.equal(spacing,463);
+      assert(Number.isFinite(elevation)&&abs(top.height(0,0,.25))<2);
+      for(const x of [7.35,-128,9419,13380,70123,202342])assert(Number.isFinite(top.height(x,x*.71,12)));
+    }
+    const r=jezeroRoute.stops.find(([sol,lon,lat])=>jezeroWindow(jezeroPixel({lat,lon})).id===1);
+    const [u,v]=surfaceXZ(p,{lat:r[2],lon:r[1]});
+    prime(jezeroTiles[1]);
+    const h=marsGround(p);
+    close(h.survey(u,v).elevation,r[3],'adjacent frame reads same survey',.00015);
+    const boundary=jezeroTiles[1].top+32;
+    let lastHeight;
+    for(let z=boundary-26;z<boundary+26;z+=.25){
+      const q=groundFrame((1106618-z)/jezeroMeter,p.lon,marsDatum);
+      const height=h.survey(...surfaceXZ(p,q)).elevation;
+      if(lastHeight!=null)assert(abs(height-lastHeight)<.22,'no step at shared cell boundary');
+      lastHeight=height;
+    }
+    surfaceRegions.clear();
+    console.log('Jezero high and medium resolution, MOLA, neighboring grids and smooth survey boundaries passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const h=new URLSearchParams({visit:'jezero',start:'ground'});
+    const d=marsLanding(h,'mars');
+    assert.equal(d.sol,13);assert.equal(d.site.id,'jezero');
+    assert.equal(d.home.lon,77.45088572);
+    const pick=marsLanding(new URLSearchParams('visit=jezero&sol=99999'),'mars');
+    assert.equal(pick.sol,1000);
+    const fallback=marsLanding(new URLSearchParams('at=90.04,NaN&walk=3,NaN,1,2,3,3,1'),'olympus-mons');
+    assert.equal(fallback.site.id,'olympus-mons');
+    const x=marsLanding(new URLSearchParams('at=-.92,-80'),'mars');
+    assert.equal(x.site.id,'mars');assert.equal(x.home.lon,280);
+    const s=expeditionModel(d,h);
+    assert(s.mesh.verts.every(Number.isFinite));
+    assert.equal(s.index,4);assert.equal(s.drop,0);
+    assert.equal(s.spots.length,1);
+    assert.equal(s.planet.sol,13);
+    assert.equal(s.planet.gravity,3.71);
+    assert.equal(s.ground.survey(s.x,s.z).spacing,1);
+    const c=walkCamera(s,1280,720),mark=c.project([0,1,0]);
+    assert(mark.depth>3&&mark.depth<9&&abs(mark.x-640)<180&&abs(mark.y-360)<125);
+    walkJump(s);for(let i=0;i<36;i++)walkStep(s,1/60,0,0);
+    assert(s.air>.4&&s.air<.9,'lower jump under Martian gravity');
+    for(let i=0;i<90;i++)walkStep(s,1/60,0,0);assert.equal(s.air,0);
+    surfaceRegions.clear();
+    console.log('Mars landing selection, first-person rover framing and local gravity passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const start='#visit=jezero&sol=13&start=ground';
+    location.hash=start;applyLink();
+    let s=visit.walk;
+    assert.equal(s?.planet?.id,'mars');
+    assert.equal(s.planet.sol,13);
+    assert.equal(visitHost(),mars);
+    assert.equal($('#walk').hidden,false);
+    assert.equal($('#walk-load').hidden,true);
+    const down=k=>walkKey({target:canvas,preventDefault(){}},k);
+    down('b');assert(s.exterior);
+    for(let i=0;i<80;i++)walkStep(s,1/45,1,0);
+    assert(s.distance>2.9);
+    const heading=s.yaw,a=expeditionPoint(s),hash=walkHash();
+    assert(hash.includes('camera=suit')&&hash.includes('sol=13'));
+    location.hash='#visit=mars'+hash;applyLink();
+    s=visit.walk;
+    assert(s.exterior&&hypot(...surfaceXZ(a,expeditionPoint(s)))<.002,'return to same Mars suit view');
+    close(s.yaw,heading,'restored Mars angle',.00001);
+    down('b');down('g');
+    for(let i=0;i<170;i++)advanceWalk(s,1/60);
+    assert(s.flight?.height>=18);
+    down('w');down('+');
+    for(let i=0;i<180;i++)advanceWalk(s,1/60);
+    assert(hypot(...surfaceXZ(a,expeditionPoint(s)))>90,'free flight covers real ground');
+    assert.equal(s.flight.step,1);
+    s.keys.clear();
+    const orbit=walkHash(),origin=expeditionPoint(s);
+    location.hash='#visit=mars'+orbit;applyLink();
+    s=visit.walk;
+    assert(s.flight&&hypot(...surfaceXZ(origin,expeditionPoint(s)))<.003,'flight bookmark');
+    down('g');for(let i=0;i<250;i++)advanceWalk(s,1/60);
+    assert.equal(s.flight,null);assert.equal(s.air,0);
+    assert.equal(visit.walk,s);
+    down('m');assert.equal(s.info,'field');
+    down('escape');assert.equal(s.info,'');
+    down('h');assert.equal(s.info,'help');
+    down('escape');
+    location.hash='#visit=olympus-mons&view=surface&start=ground';applyLink();
+    s=visit.walk;
+    assert.equal(s.site.id,'olympus-mons');
+    assert.equal(s.spots.length,0);
+    endWalk();assert.equal(visit.walk,null);
+    location.hash='#visit=change-4&view=surface&start=ground';applyLink();
+    assert(visit.walk&&!visit.walk.planet);
+    assert.equal($('#expedition-panel').hidden,true);
+    endWalk();surfaceRegions.clear();
+    console.log('Mars walk, suit view, flight, map, sharing and return to the Moon passed.');
+  }
+  {
+    const raw=modelFiles.perseverance;
+    const result=readSurfaceModel(raw,'perseverance');
+    assert.equal(result.src.length,38697*12);
+    assert.equal(result.faces.length,42923*3);
+    assert(result.src.every(Number.isFinite));
+    assert(result.faces.every(i=>i<result.src.length/12));
+    assert.equal(new Set(result.groups).size,7);
+    assert.throws(()=>readSurfaceModel(raw,'wrong-model'));
+    assert.throws(()=>readSurfaceModel(raw.subarray(0,raw.length-1),'perseverance'));
+    const bad=raw.slice();
+    const i=new DataView(bad.buffer).getUint32(12,true)+28;
+    bad[i+20]=255;
+    assert.throws(()=>readSurfaceModel(bad,'perseverance'));
+    const index=raw.slice();
+    index[i+38697*24]=index[i+38697*24+1]=255;
+    assert.throws(()=>readSurfaceModel(index,'perseverance'));
+    console.log('Blender mesh, six moving contact groups, binary bounds and invalid packages passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const h=new URLSearchParams('visit=jezero&start=ground');
+    const s=expeditionModel(marsLanding(h,'mars'),h);
+    const model=readSurfaceModel(modelFiles.perseverance,'perseverance');
+    const layout=perseverancePose(s,s.spots[0]),parts=perseveranceMesh(s,model,layout);
+    assert.equal(parts.length,model.faces.length*12);
+    const gap=Array(7).fill(Infinity);
+    for(let k=0;k<model.faces.length;k++){
+      const g=model.groups[model.faces[k]],i=k*12;
+      if(g)gap[g]=min(gap[g],parts[i+1]-walkFloor(s.mesh,parts[i],parts[i+2]));
+    }
+    for(let i=1;i<=6;i++)assert(abs(gap[i])<.024,'wheel '+i+' contacts the local surface');
+    assert(parts.every(Number.isFinite));
+    assert.equal(layout.adjustments.length,7);
+    surfaceRegions.clear();
+    console.log('Perseverance suspension fit and every wheel contact verified at Jezero.');
+  }
+  {
+    const local=readSurfaceModel(modelFiles.explorer,'explorer');
+    const bytes=local.src.byteLength+local.faces.byteLength+local.bones.byteLength;
+    assert.equal(new Set(local.bones).size,13);
+    assert(bytes<2300000&&local.lower>2000&&local.lower<local.faces.length);
+    const materials=new Set();
+    for(let i=0;i<local.src.length;i+=12){
+      close(hypot(...local.src.slice(i+3,i+6)),1,'unit garment normal',.001);
+      materials.add(local.src[i+11]);
+    }
+    for(const id of [9,14,15,16,17,18])assert(materials.has(id),'garment finish '+id);
+    for(let i=0;i<local.lower;i++)assert.notEqual(local.src[12*local.faces[i]+11],9,'hide helmet in first person');
+    location.hash='#visit=yutu-2&start=ground';applyLink();
+    const s=visit.walk,prior=suitModel();
+    suitStart(s);const old=suitVertices(s);
+    wearSuit(s,local);
+    assert.equal(suitModel(),local);
+    assert.notEqual(suitVertices(s),old);
+    assert.equal(suitVertices(s).length,local.src.length);
+    for(let i=0;i<13;i++){
+      s.exterior.beat=TAU*i/12;s.exterior.strength=1;
+      const v=suitVertices(s),base=walkFloor(s.mesh,s.x,s.z);
+      let low=Infinity,high=-Infinity;
+      for(let j=1;j<v.length;j+=12){low=min(low,v[j]);high=max(high,v[j])}
+      assert(high-base>1.85&&high-base<1.96&&abs(low-base)<.13,'walk in a fitted garment');
+      assert.equal(walkBoots(s).length,12*local.lower);
+    }
+    assert.equal(suitProjectIndexed(s,walkCamera(s,W,H),s.sun,W,H,H*.895).length,9*local.bones.length);
+    wearSuit(s,prior);endWalk();
+    console.log('Blender suit, all 13 articulated parts, lens exclusion, stride and live model swap passed.');
+  }
+  {
+    const down=k=>walkKey({target:canvas,preventDefault(){}},k);
+    location.hash='#visit=proxima-landing&start=ground';applyLink();
+    let s=visit.walk;
+    assert.equal(s?.planet?.id,'proxima-b','surface must open on planet b');
+    assert.equal(visitHost(),proxima);
+    assert.equal(visit.body,'proxima-b');
+    assert.equal(s.ground.survey(0,0).elevation,null,'no measured height');
+    assert.equal(s.index,5);assert(!s.spots.length);
+    assert(proximaRadius()/RAD>.88&&proximaRadius()/RAD<.90,'physical angular radius');
+    const star=alienStarlight(expeditionPoint(s));
+    close(dot(star,star),1,'unit light vector');
+    assert(star[1]>.04&&star[1]<.21,'star near horizon');
+    close(alienStarlight(groundFrame(0,0,bWorldRadius))[1],1,'noon at 0,0');
+    close(alienStarlight(groundFrame(0,180,bWorldRadius))[1],-1,'anti-stellar point');
+    const checked=s.ground.height(21674,-1350,.25);
+    const dest=surfacePosition(s.planet.origin,21674,-1350);
+    const land=alienGround(dest);
+    close(checked+s.ground.ref+bWorldRadius*(1-cos(hypot(21674,1350)/bWorldRadius)),land.ref,'same physical landscape after a rebase',.000001);
+    down('l');assert(s.planet.flare,'opt-in flare');
+    for(let i=0;i<180;i++)advanceWalk(s,1/60);
+    assert(s.planet.burst>.5,'gradual peak');
+    down('l');assert(!s.planet.flare&&!s.planet.burst,'cancel');
+    down('b');assert(s.exterior);
+    for(let i=0;i<65;i++)walkStep(s,.036,.22,1);
+    const pos=expeditionPoint(s),yaw=s.yaw;
+    location.hash='#visit=proxima-b'+walkHash();applyLink();
+    s=visit.walk;
+    assert(s.exterior&&hypot(...surfaceXZ(pos,expeditionPoint(s)))<.005);
+    close(s.yaw,yaw,'restore angle',.00001);
+    down('g');assert(s.flight&&!s.exterior);
+    s.flight.step=4;s.flight.cruise=true;
+    for(let i=0;i<72;i++)advanceWalk(s,1/60);
+    assert(hypot(...surfaceXZ(pos,expeditionPoint(s)))>5900);
+    down('g');for(let i=0;i<240;i++)advanceWalk(s,1/60);
+    assert(!s.flight);
+    endWalk();assert.equal(visit.body,'proxima-b');
+    location.hash='#visit=proxima-b&view=surface&start=ground&at=-63,155';applyLink();
+    s=visit.walk;
+    assert(s?.planet?.beacon[1]<0&&s.sun[1]>.001);
+    assert(s.mesh.verts.every(Number.isFinite));
+    endWalk();
+    location.hash='#visit=alpha-centauri-c&view=surface';applyLink();
+    assert(!visit.walk,'stars cannot be landed on');
+    console.log('Simulated Proxima b surface checks passed.');
+  }
+  function primeJezeroFixtures(){
+    for(const t of [marsWindows[0],jezeroBasin,jezeroTiles[0]]){
+      keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    }
+  }
+  {
+    primeJezeroFixtures();
+    location.hash='#visit=jezero&sol=13&start=ground&camera=suit';applyLink();
+    const s=visit.walk,o=s.spots[0];
+    for(const [w,h] of [[1280,720],[390,844],[840,390]]){
+      const cam=walkCamera(s,w,h);
+      const target=cam.project([o.x,walkFloor(s.mesh,o.x,o.z)+1,o.z]);
+      const player=cam.project([s.x,walkFloor(s.mesh,s.x,s.z)+.95,s.z]);
+      assert(player.x>.15*w&&player.x<.49*w,'frame the visitor on the left');
+      assert(target.x>.54*w&&target.x<.84*w&&target.x-player.x>.21*w,'see rover beside visitor');
+      assert(abs(target.y-h*.5)<h*.35&&abs(player.y-h*.5)<h*.25);
+    }
+    endWalk();
+    surfaceRegions.clear();
+    console.log('Jezero portrait composition checks passed.');
+  }
+  {
+    location.hash='#visit=proxima-landing&start=ground&camera=suit';applyLink();
+    const s=visit.walk,t=suitTransforms(s),ridge=suitHorizon(s,t);
+    assert(ridge instanceof Uint8Array&&ridge.length===384);
+    assert(Math.max(...ridge)>145&&Math.min(...ridge)<142,'terrain silhouette in the visor');
+    assert.equal(ridge,suitHorizon(s,t),'reuse the horizon when only the camera moves');
+    const at=neighborStars();
+    assert(at[0].mag>.34&&at[0].mag<.47,'apparent visual brightness of the Sun near Proxima');
+    close(dot(neighborBearing(neighborSolarFrame),[0,1,0]),1,'direction of the Sun');
+    const supply=window.STARS;
+    window.STARS=undefined;
+    neighborRows=null;
+    assert.equal(neighborStars().length,1,'catalog delayed');
+    window.STARS=supply;
+    if(supply)assert(neighborStars().length>6000,'bright stars recomputed from HYG');
+    endWalk();
+    console.log('Horizon reflection and sky translated to Proxima passed.');
+  }
+  {
+    const picker=$('#walk-picker');
+    picker.showModal=()=>picker.open=true;picker.close=()=>picker.open=false;
+    listeners.motion({matches:false});
+    primeJezeroFixtures();
+    $('#walk-pick').onclick();$('#walk-now').onclick();
+    $('#land-jezero').onclick();
+    assert.equal(visit.walk.planet.id,'mars');
+    assert(!picker.open&&!visit.walk.drop);
+    endWalk();
+    $('#walk-pick').onclick();$('#walk-fly').onclick();
+    $('#land-proxima-b').onclick();
+    assert.equal(visit.walk.planet.id,'proxima-b');
+    assert(!picker.open&&visit.walk.flight?.show==='descent');
+    expeditionLift(visit.walk);assert(!visit.walk.flight);endWalk();
+    visitHud();assert(!$('#planet-landing').hidden&&$('#planet-pin').hidden);
+    $('#planet-land').onclick();assert.equal(visit.walk.planet.id,'proxima-b');
+    endWalk();location.hash='';applyLink();listeners.motion({matches:true});
+    surfaceRegions.clear();
+    console.log('Landing picker reaches Mars and Proxima b with both arrival modes.');
+  }
+  {
+    const palette=(uri,season)=>{
+      location.hash=uri;applyLink();
+      const s=visit.walk,c=walkCamera(s,384,216);
+      const buf=walkRaster(s,c,384,216);
+      let count=0,r=0,g=0,b=0;
+      for(let i=140*384*4;i<buf.length;i+=4){
+        if(!buf[i+3])continue;
+        r+=buf[i];g+=buf[i+1];b+=buf[i+2];count++;
+      }
+      assert(count>20000,'visible foreground');
+      if(season==='red')assert(r>g*1.22&&g>b*1.1,'software Mars has ocher terrain');
+      if(season==='ice')assert(b>r*1.37&&b>g*1.07,'software polar night has blue ice');
+      if(season==='twilight')assert(r>g*1.14&&b>g*.78,'software twilight has reflected color');
+      expeditionAir(s,4400);expeditionMesh(s,true);
+      const floor=walkSoftwareMesh(s);
+      assert.equal(floor.base,s.mesh.base,'software flight uses the current surface resolution');
+      endWalk();
+    };
+    primeJezeroFixtures();
+    palette('#visit=jezero&start=ground','red');
+    surfaceRegions.clear();
+    palette('#visit=proxima-landing&start=ground','twilight');
+    palette('#visit=proxima-landing&zone=night&start=ground','ice');
+    console.log('Software Mars, Proxima daylight and ice colors passed.');
+  }
+  {
+    const pole=groundFrame(89.997,14.6,bWorldRadius);
+    const h=new URLSearchParams({at:'89.997,14.6',start:'ground'});
+    const s=expeditionModel(alienLanding(h),h);
+    s.yaw=0;
+    expeditionAir(s,204,4);
+    const expected=surfacePosition(pole,0,-6000);
+    for(let i=0;i<20;i++){
+      expeditionAdvance(s,0,300);expeditionFollow(s);
+      if(i===1){
+        assert(expeditionPoint(s).lat>89.99&&abs(abs(s.yaw)-PI)<.0001,'turned south after crossing the pole');
+        const d=moonGroundVector(s,[sin(s.yaw),0,-cos(s.yaw)]);
+        close(d[2],-1,'same heading in local view',.0001);
+      }
+    }
+    assert(hypot(...surfaceXZ(expected,expeditionPoint(s)))<.003,'travel a great circle across the pole');
+    close(abs(s.yaw),PI,'heading survives rebase',1e-5);
+    const where=expeditionPoint(s);
+    const roundtrip=new URLSearchParams(walkPlanetLink(s));
+    function walkPlanetLink(s){return expeditionHash(s,a=>a.map(v=>+v.toFixed(5)).join(','))}
+    const other=expeditionModel(alienLanding(roundtrip),roundtrip);
+    assert(hypot(...surfaceXZ(where,expeditionPoint(other)))<.005);
+    close(shortAngle(s.yaw-other.yaw),0,'heading after link',.0001);
+    console.log('Planetary flight, polar heading, rebase and altitude links passed.');
+  }
+  {
+    const compare=decodeMola(molaBytes,1);
+    const grid=t=>unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t);
+    const overview=grid(marsPreview);
+    surfaceFiles['mola1-world'].check(overview);
+    let interior=0;
+    for(const tile of marsSwaths){
+      const part=grid(tile);
+      for(let y=0;y<tile.h;y++)for(let x=0;x<tile.w;x++){
+        const u=(x+tile.col+molaWidth)%molaWidth,v=clamp(y+tile.row,0,molaHeight-1);
+        if(part[x+y*tile.w]!==compare[u+v*molaWidth])assert.fail('surface window mismatch');
+        if(!tile.cap&&x>=12&&x<372&&y>=12&&y<372)interior++;
+      }
+    }
+    assert.equal(interior,molaWidth*molaHeight);
+    let i=0;
+    for(let y=0;y<180;y++)for(let x=0;x<360;x++){
+      let total=0;
+      for(let r=0;r<8;r++)for(let c=0;c<8;c++)total+=compare[(8*y+r)*molaWidth+x*8+c];
+      assert.equal(round(total/64)+0,overview[i++]);
+    }
+    const full=marsMaps.topography.heights;
+    marsMaps.topography.heights=null;
+    keepSurfaceTile(marsPreview,overview);
+    for(const lat of [90,89.942,84.251,83.99,45.008,44.991,.01,-.003,-44.99,-45.03,-84,-89.98,-90]){
+      for(const lon of [0,44.99999,45,91,179.99999,-.004,359.99999]){
+        const p=groundFrame(lat,lon,marsDatum),t=marsSwath(p);
+        if(!surfaceRegions.has(t.id))keepSurfaceTile(t,grid(t));
+        const g=marsGround(p);
+        const h=g.survey(0,0);
+        assert.equal(h.spacing,7409);
+        close(h.elevation,marsGlobal(compare,(lon+360)%360,lat),'seam or polar window',.0000001);
+      }
+    }
+    assert(surfaceRegions.size<=5,'bound the in-flight cache');
+    surfaceRegions.clear();
+    marsMaps.topography.heights=full;
+    console.log('All Mars regional and polar samples match the global MOLA grid, including overlaps.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0],marsPreview])prime(t);
+    const start='#visit=jezero&start=ground';
+    location.hash=start;applyLink();
+    let s=visit.walk;
+    assert.equal(marsLocation(s).title,'Jezero · Sol 13');
+    assert.equal(expeditionPhoto(s).place,'Sol 13');
+    const enter=k=>walkKey({target:canvas,preventDefault(){}},k);
+    enter('m');assert.equal($('#jezero-log').hidden,false);
+    $('#mars-chart').onclick();
+    assert.equal($('#field-world').hidden,false);assert.equal($('#jezero-log').hidden,true);
+    assert($('#field-here span').textContent.includes('km'));
+    const key=(key,shiftKey=false)=>$('#field-grid').onkeydown({key,shiftKey,preventDefault(){}});
+    key('ArrowUp',true);
+    assert($('#field-here b').textContent.includes('28.4'));
+    key('ArrowDown',true);key('ArrowDown');
+    assert($('#field-here b').textContent.includes('17.4'));
+    $('#mars-log').onclick();assert.equal($('#jezero-log').hidden,false);
+    enter('escape');
+    s.x=51000;
+    assert.equal(marsLocation(s).title,'Mars');
+    assert(!expeditionPhoto(s).place.includes('Sol'));
+    for(const site of marsSites){
+      [s.x,s.z]=surfaceXZ(s.planet.origin,site);
+      assert.equal(marsLocation(s).title,site.name);
+    }
+    assert.equal(mapPoint(0,0,marsDatum).lat,90);
+    assert.equal(mapPoint(.5,1,marsDatum).lat,-90);
+    assert.equal(mapPoint(1,.5,marsDatum).lon,180);
+    assert.equal(mapPoint(0,.5,marsDatum).lon,180);
+    for(const site of [...marsSites,...bZones]){
+      const [u,v]=mapPosition(site,1,1),back=mapPoint(u,v,marsDatum);
+      assert(abs(site.lat-back.lat)<1e-8&&abs(site.lon-back.lon)<1e-8);
+    }
+    location.hash='#visit=olympus-mons&view=surface&start=ground';applyLink();
+    s=visit.walk;
+    enter('n');assert.equal($('#field-world').hidden,false);
+    assert($('#field-land').textContent.includes('Olympus'));
+    enter('escape');enter('g');enter('r');
+    assert(!visit.walk.flight,'R returns to the original landing point during flight');
+    endWalk();surfaceRegions.clear();
+    console.log('World charts, current location, return and keyboard navigation passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const start='#visit=jezero&start=ground';
+    location.hash=start;applyLink();
+    let s=visit.walk;
+    const key=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const x=s.x,z=s.z;
+    const face=[s.yaw,s.tilt,s.zoom];
+    key('v');
+    assert.equal(s.instrument?.type,'mast');
+    assert(walkRemote(s));
+    const a=walkCamera(s,1280,720);
+    const traveler=[s.x,walkFloor(s.mesh,s.x,s.z)+1,s.z];
+    const left=a.project(traveler);
+    assert(left.depth>3&&abs(left.x-640)<80&&abs(left.y-360)<40);
+    assert(!a.gear&&walkCenter(s)===s.spots[0]);
+    key(' ');
+    const b=walkCamera(s,1280,720);
+    const right=b.project(traveler);
+    const parallax=add(b.eye,a.eye,-1);
+    close(dot(parallax,b.right),.242,'known stereo separation',1e-6);
+    close(hypot(...parallax),.242,'parallel optical axes',1e-6);
+    close(left.x-right.x,.242*b.focal/right.depth,'projected separation',1e-6);
+    assert.equal(a.focal,b.focal);
+    key('w');key('d');for(let i=0;i<18;i++)advanceWalk(s,1/60);s.keys.clear();
+    assert.equal(s.x,x);assert.equal(s.z,z);
+    assert(s.tilt>-.1);
+    const angle=s.yaw,hash=walkHash();
+    assert(hash.includes('camera=mast')&&hash.includes('eye=right'));
+    location.hash='#visit=mars'+hash;applyLink();
+    s=visit.walk;
+    assert.equal(s.instrument?.type,'mast');
+    assert.equal(s.instrument?.eye,1);
+    close(s.yaw,angle,'shared mast direction',.00001);
+    key('escape');
+    assert(!s.instrument&&!walkRemote(s));
+    assert(abs(s.yaw-face[0])<.00001&&abs(s.tilt-face[1])<.00001&&s.zoom===1);
+    for(const id of ['arm','wheels','power','mast']){
+      location.hash=start+'&camera='+id;applyLink();s=visit.walk;
+      assert.equal(s.instrument?.type,id);
+      const view=walkCamera(s,390,844);
+      assert(view.eye.every(Number.isFinite)&&view.eye[1]>walkFloor(s.mesh,view.eye[0],view.eye[2]));
+      assert(suitTransforms(s).offsets.every(Number.isFinite));
+      key('g');assert(!s.instrument&&s.flight);
+    }
+    endWalk();surfaceRegions.clear();
+    console.log('Mars stereo separation, astronaut framing, inspection views and shared lens passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [marsWindows[0],jezeroBasin,jezeroTiles[0]])prime(t);
+    const h=new URLSearchParams('visit=jezero&start=ground');
+    const s=expeditionModel(marsLanding(h,'mars'),h);
+    const m=readSurfaceModel(modelFiles.perseverance,'perseverance');
+    const base=perseveranceMesh(s,m,perseverancePose(s,s.spots[0]));
+    for(const [i,name] of ['mast','turret','wheel','generator'].entries()){
+      const view=inspectionViews[i],cut=i+1;
+      const part=i?readSurfaceModel(modelFiles[name],name):null;
+      const normal=m.faces.filter(v=>m.bones[v]===cut).length;
+      assert(normal>0,'nonempty patch in the base model');
+      if(part){
+        assert(part.bones.every(id=>id===cut));
+        assert(part.faces.length>normal*2);
+      }
+      const pose=perseverancePose(s,s.spots[0]);
+      s.instrument={view,type:view.id};
+      const parts=perseveranceMesh(s,m,pose,part);
+      assert.equal(parts.length,base.length-12*normal+12*(part?.faces.length||0));
+      assert(parts.every(Number.isFinite));
+      assert(pose.adjustments.every(d=>abs(d)<.24));
+      if(i){
+        const small=perseveranceMesh(s,m,pose);
+        assert.equal(small.length,base.length,'missing insert retains the full base');
+      }
+    }
+    surfaceRegions.clear();
+    console.log('High-resolution arm, wheel and generator fit in place. No duplicate surfaces.');
+  }
+  {
+    const initial=still;
+    listeners.motion({matches:false});
+    location.hash='#visit=proxima-landing&start=ground&camera=suit';applyLink();
+    const s=visit.walk;
+    const key=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const arm=()=>walkPose(s)[1];
+    const rest=arm().glove;
+    key('j');
+    let peak=0,crossings=0,last=arm().glove,previous=0;
+    for(let i=0;i<198;i++){
+      advanceWalk(s,1/60);
+      const {shoulder,elbow,glove}=arm();
+      close(hypot(...add(shoulder,elbow,-1)),.287,'arm has fixed upper length',1e-5);
+      close(hypot(...add(elbow,glove,-1)),.264,'fixed forearm',1e-5);
+      assert(hypot(...add(last,glove,-1))<.06,'no single-frame hand pop');
+      assert(glove[0]>.28,'hand clears visor');
+      if(i>55&&i<164){
+        const sign=Math.sign(glove[0]-.514);
+        if(i>60&&previous&&sign!==previous)crossings++;
+        previous=sign;
+      }
+      peak=max(peak,glove[1]);last=glove;
+      const pose=suitTransforms(s);
+      assert(pose.spin.every(Number.isFinite));
+    }
+    assert(peak>1.6&&crossings>=3,'hand waves twice, then holds a photo pose');
+    assert(walkHash().includes('wave=hold'));
+    const photo=suitTransforms(s);
+    advanceWalk(s,1/60);
+    assert.equal(photo,suitTransforms(s),'steady pose reuses the rig');
+    key('j');for(let i=0;i<60;i++)advanceWalk(s,1/60);
+    assert(!s.greeting);
+    close(hypot(...add(arm().glove,rest,-1)),0,'return to resting posture');
+    location.hash='#visit=proxima-landing&start=ground&camera=suit&wave=hold';applyLink();
+    assert(walkPose(visit.walk)[1].glove[1]>1.56);
+    key('b');assert(!visit.walk.greeting);
+    listeners.motion({matches:true});
+    key('b');key('j');
+    const stillPose=suitTransforms(visit.walk);
+    assert(stillPose.open===1,'reduced motion goes straight to the raised hand');
+    for(let i=0;i<48;i++)advanceWalk(visit.walk,1/60);
+    assert.equal(suitTransforms(visit.walk),stillPose);
+    key('j');assert(!visit.walk.greeting);
+    endWalk();listeners.motion({matches:initial});
+    console.log('Right-hand wave, fixed bone lengths, photo hold and return to rest passed.');
+  }
+  {
+    const h=new URLSearchParams('visit=proxima-landing&start=ground');
+    const s=expeditionModel(alienLanding(h),h);
+    const high=s.mesh;
+    let count=0;
+    const height=s.ground.height;
+    s.ground.height=(...a)=>{count++;return height(...a)};
+    s.x=4.14;expeditionMesh(s);
+    assert(count<7200,'a footstep only samples newly exposed terrain');
+    for(let i=0;i<129;i++){
+      const a=i*.7151,d=100+.0538*i*i;
+      const x=d*sin(a),z=d*cos(a);
+      assert.equal(walkFloor(s.mesh,x,z),walkFloor(high,x,z),'distant terrain stays fixed');
+    }
+    for(const [x,z] of [[-12.8,-75.6],[128,321],[-2033.9,370.8]]){
+      s.x=x;s.z=z;expeditionMesh(s);
+      const {rings,verts,faces}=s.mesh;
+      for(let i=0;i<rings.length-1;i++){
+        const fine=rings[i],coarse=rings[i+1];
+        const holeX=(fine.ox-coarse.ox)/coarse.step,holeZ=(fine.oz-coarse.oz)/coarse.step;
+        assert(Number.isInteger(holeX)&&Number.isInteger(holeZ));
+        assert(max(abs(holeX),abs(holeZ))+coarse.inner<coarse.half);
+        for(let j=0;j<fine.n;j++){
+          const id=fine.first;
+          for(const v of [id+j,id+fine.count-fine.n+j,id+j*fine.n,id+(j+1)*fine.n-1]){
+            const k=v*6;
+            const u=(verts[k]-coarse.ox)/coarse.step+coarse.half;
+            const w=(verts[k+2]-coarse.oz)/coarse.step+coarse.half;
+            const point=(a,b)=>verts[(coarse.first+a+coarse.n*b)*6+1];
+            const edge=.5*(point(floor(u),floor(w))+point(Math.ceil(u),Math.ceil(w)));
+            assert(abs(edge-verts[k+1])<.001,'every ring joins its parent');
+          }
+        }
+      }
+      assert(faces.every(v=>6*v<verts.length));
+      assert(verts.every(Number.isFinite));
+      assert(abs(walkFloor(s.mesh,s.x,s.z)-height(s.x,s.z,.25))<.13);
+    }
+    console.log('Independent terrain rings, exact seams, sample reuse and stable distant features passed.');
+  }
+  {
+    const collect=(p,center,pitch,radius)=>{
+      const seen=new Map();
+      fieldScatters(p,center,pitch,radius,28,(x,z,seed)=>{
+        assert(!seen.has(seed),'unique stone in this field');
+        seen.set(seed,surfacePosition(p,x,z));
+      });
+      return seen;
+    };
+    for(const [lat,lon,r] of [[18.44,77.45,marsDatum],[89.99992,0,marsDatum],[-89.9997,176,bWorldRadius],[0,359.99997,bWorldRadius]]){
+      const center=groundFrame(lat,lon,r);
+      const away=surfacePosition(center,2071.5,-3273.27);
+      const back=surfacePosition(center,-671.8,1431.203);
+      for(const [pitch,reach] of [[2.97,41],[18,319]]){
+        const a=collect(away,center,pitch,reach),b=collect(back,center,pitch,reach);
+        const expected=PI*reach*reach/pitch**2;
+        assert(a.size>.9*expected&&a.size<1.1*expected,'consistent surface density');
+        assert.equal(a.size,b.size);
+        for(const [seed,point] of a){
+          assert(b.has(seed)&&hypot(...surfaceXZ(point,b.get(seed)))<.0001,'persistent rocks across changes of origin');
+          assert(hypot(...surfaceXZ(center,point))<reach+.001);
+        }
+      }
+    }
+    const h=new URLSearchParams('visit=proxima-landing&start=ground');
+    const s=expeditionModel(alienLanding(h),h);
+    const first=walkRockField(s);assert(first.length>0&&first===walkRockField(s));
+    s.x=2720;s.z=-1301;expeditionMesh(s);
+    const far=walkRocks(s),bounds=stoneBounds.get(far);
+    assert(bounds.length>1900&&bounds[1]>2300,'outcrops follow a long walk');
+    expeditionAir(s,7800);expeditionMesh(s,true);
+    assert.equal(walkRocks(s).length,0);assert.equal(walkRockField(s).length,0);
+    console.log('Geographic outcrops and gravel remain anchored at both poles and across longitude zero.');
+  }
+  {
+    const load=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0],marsPreview])load(t);
+    const key=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const site=groundFrame(marsSites[0].lat,marsSites[0].lon,marsDatum);
+    const old=still;listeners.motion({matches:false});
+    location.hash='#visit=jezero&fly=olympus-mons';applyLink();
+    let s=visit.walk,f=s.flight;
+    assert(f?.mode==='route'&&f.seconds>10);
+    assert(f.length>7000000&&f.length<11000000);
+    const p0=expeditionPoint(s);
+    for(let i=0;i<30;i++)advanceWalk(s,.05);
+    key(' ');
+    assert(f.paused);
+    const elapsed=f.time;
+    advanceWalk(s,.1);assert.equal(f.time,elapsed);
+    key('+');assert.equal(f.rate,2);key(' ');assert(!f.paused);
+    let apex=0,previous=0,seen=0;
+    while(s.flight&&seen++<800){
+      advanceWalk(s,.05);
+      const p=expeditionPoint(s);
+      const distance=moonLeg(p0,p).angle*marsDatum;
+      assert(distance+.001>=previous,'monotone travel over the sphere');
+      previous=distance;
+      if(s.flight){
+        assert(Number.isFinite(s.yaw+s.tilt+f.height+f.speed));
+        apex=max(apex,f.height);
+      }
+      if(seen===15){
+        walkPanel(s,'moon');
+        const frozen=f.time;advanceWalk(s,.08);
+        assert.equal(f.time,frozen,'the field map holds the trip');
+        walkPanel(s,'');
+      }
+    }
+    assert.equal(s.flight,null);
+    assert(apex>640000&&hypot(...surfaceXZ(site,expeditionPoint(s)))<.002);
+    assert.equal(marsLocation(s).title,'Olympus Mons');
+    assert.equal(s.spots.length,0);
+    assert(s.ground.survey(s.x,s.z).spacing===463);
+    startPlanetTrip(s,marsPins(s)[0]);
+    for(let i=0;i<202&&s.flight;i++)advanceWalk(s,.06);
+    const saved=walkHash(),altitude=s.flight.height,p=expeditionPoint(s);
+    assert(altitude>350000&&saved.includes('&agl='));
+    key('escape');assert.equal(s.flight.mode,'free');assert.equal(s.flight.height,altitude);
+    assert(hypot(...surfaceXZ(p,expeditionPoint(s)))<.001);
+    key('w');const from=expeditionPoint(s);advanceWalk(s,.08);
+    assert(hypot(...surfaceXZ(from,expeditionPoint(s)))>0);
+    endWalk();
+    location.hash='#visit=proxima-landing&zone=night&fly=twilight';applyLink();
+    s=visit.walk;
+    assert(s.planet.altitude<0&&s.flight);
+    f=s.flight;
+    let rise=0;
+    for(let i=0;i<550&&s.flight;i++){
+      advanceWalk(s,.075);
+      if(s.planet.altitude>0&&!rise)rise=f.time;
+    }
+    assert(rise>0&&rise<f.seconds);
+    assert.equal(s.flight,null);
+    assert(hypot(...surfaceXZ(expeditionPoint(s),bZones[0]))<.001);
+    assert(s.planet.altitude>0);
+    startPlanetTrip(s,bZones[2]);advanceWalk(s,.1);
+    key('d');assert.equal(s.flight.mode,'free');
+    endWalk();listeners.motion({matches:old});surfaceRegions.clear();
+    console.log('Great-circle trips, flight controls, automatic approach and the terminator crossing passed.');
+  }
+  {
+
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    prime(marsPreview);
+    // At 1/4 radius the horizon dip is acos(4/5). A downward ray
+    // must hit the observer's own coordinates, even over a pole.
+    for(const link of ['#visit=proxima-landing&zone=night','#visit=jezero','#visit=proxima-landing&at=90,20']){
+      location.hash=link+'&start=ground';applyLink();
+      const s=visit.walk,q=expeditionPoint(s);
+      expeditionAir(s,min(1000000,q.radius/4)-1.66);
+      const sky=passFrame(s),d=sky.dip;
+      const vx=new Float64Array(4);
+      assert(!passHit(sky,sqrt(1-(d-.001)**2),.001-d,0,vx));
+      assert(passHit(sky,sqrt(1-(d+.001)**2),-d-.001,0,vx));
+      assert(vx[3]>.001&&vx[3]<.12);
+      assert(passHit(sky,0,-1,0,vx));
+      for(let j=0;j<3;j++)close(vx[j],q.n[j],'nadir');
+      close(vx[3],1,'incidence');
+      if(q.radius===marsDatum)close(sky.dip,.6,'Mars horizon');
+      if(s.planet.id==='proxima-b')close(dot(sky.sun,q.n),sin(s.planet.altitude),'fixed substellar point');
+      s.tilt=-.62;
+      const img=orbitPixels(s,walkCamera(s,161,97),161,97);
+      assert.equal(img.length,161*97*4);
+      const alpha=(i,j)=>img[(i+j*161)*4+3];
+      assert(alpha(80,0)<32&&alpha(80,96)===255);
+      const values=new Set();
+      for(let k=0;k<img.length;k+=4)if(img[k+3]===255)values.add(img[k+2]);
+      assert(values.size>=16,'shaded ground and atmosphere');
+      endWalk();
+    }
+    surfaceRegions.clear();
+    console.log('Mars and Proxima b grazing rays, nadir, polar views and software shading passed.');
+  }
+  {
+    const tiles=[marsSwaths[0],marsSwaths[31],marsSwaths[32],...marsDistricts,...marsWindows];
+    for(const tile of tiles){
+      const ppd=tile.ppd||128;
+      const field=unpackPlanetHeight(surfaceFiles[surfaceFile(tile)].data,tile);
+      const data=flightDetail(tile,field);
+      assert.equal(data,flightDetail(tile,field),'derived texture reused');
+      for(let j=9;j<tile.h-8;j+=17)for(let i=9;i<tile.w-8;i+=19){
+        const k=j*tile.w+i;
+        const u=((tile.ppd?tile.col/ppd:tile.west)+(i+.5)/ppd)/360;
+        const v=((tile.ppd?tile.row/ppd:90-tile.north)+(j+.5)/ppd)/180;
+        if(v<0||v>1)continue;
+        const xy=new Float64Array(2);
+        assert(localPassUV(data,u>0?u-1:u+1,v,xy)>0);
+        close(xy[0]*tile.w,i+.5,'longitude');
+        close(xy[1]*tile.h,j+.5,'latitude');
+        const val=round(128*globeSample(data,xy[0],xy[1],2,4)+globeSample(data,xy[0],xy[1],3,4)-8192);
+        assert.equal(val,field[k]);
+        if(abs(field[k+1]-field[k-1])>20)assert((field[k+1]-field[k-1])*(data.data[k*4]-128)>=0);
+        if(abs(field[k+tile.w]-field[k-tile.w])>20)assert((field[k+tile.w]-field[k-tile.w])*(128-data.data[k*4+1])>=0);
+      }
+    }
+    console.log('Flight detail textures retain MOLA heights, slope signs and georegistration.');
+  }
+  {
+    const meters=[-2568,20283,-4348,-6657];
+    for(const [i,area] of marsDistricts.entries()){
+      const data=unpackPlanetHeight(surfaceFiles[area.id].data,area);
+      surfaceFiles[area.id].check(new Uint8Array(data.buffer));
+      keepSurfaceTile(area,data);
+      const point=(x,y)=>groundFrame(90-(area.row+y+.5)/32,(area.col+x+.5)/32,marsDatum);
+      const center=point(area.w/2,area.h/2);
+      assert.equal(marsDistrict(center),area);
+      assert.equal(marsWindow(center),marsWindows[i]);
+      const ground=marsGround(center);
+      const sample=ground.survey(0,0);
+      assert.equal(sample.spacing,1852);
+      close(sample.elevation,meters[i],'MEG032 center');
+      for(let y=18;y<area.h-18;y+=41)for(let x=19;x<area.w-19;x+=61){
+        const q=point(x,y);
+        close(ground.survey(...surfaceXZ(center,q)).elevation,data[y*area.w+x],'MEG032 cell',.000001);
+      }
+      assert.equal(marsDistrict(point(-1,-1)),null);
+      assert(!marsRegionList(center).files.includes(area),'local landings do not wait for flight data');
+      assert(marsRegionList(center,1800).files.includes(area));
+      const small=marsWindows[i];
+      keepSurfaceTile(small,unpackPlanetHeight(surfaceFiles[surfaceFile(small)].data,small));
+      assert.equal(marsGround(center).survey(0,0).spacing,463,'fine terrain wins');
+      surfaceRegions.clear();
+    }
+    console.log('The four MEG032 surroundings and their regional overlaps passed.');
+  }
+  {
+    const load=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [marsWindows[1],marsDistricts[1],marsSwath({lat:6.88,lon:237.61}),marsPreview])load(t);
+    const motion=still;listeners.motion({matches:false});
+    for(const [id,end] of [['olympus-flight',olympusFloor],['proxima-dawn',bZones[0]]]){
+      const red=id==='olympus-flight';
+      location.hash='#visit='+id;applyLink();
+      let s=visit.walk,f=s?.flight;
+      assert(f?.show&&f.mode==='route'&&!f.paused,'guided flight from '+id);
+      const from=expeditionPoint(s);
+      const at=f.seconds*.39;
+      const scrub=$('#pass-timeline');
+      moonFlightReadout(s);
+      assert(!scrub.hidden);
+      scrub.value=at;scrub.oninput();
+      assert(f.paused);
+      close(f.time,at,'scrub');
+      const hash=walkHash(),alt=f.height,q=expeditionPoint(s),heading=s.yaw;
+      assert(hash.includes('&pass='+id));
+      location.hash='#visit='+(red?'mars':'proxima-b')+hash;
+      applyLink();s=visit.walk;f=s.flight;
+      assert(f?.show&&f.paused);
+      close(f.height,alt,'same playback altitude',.0001);
+      close(s.yaw,heading,'restored heading',.0002);
+      assert(hypot(...surfaceXZ(q,expeditionPoint(s)))<3);
+      seekPlanetTrip(s,0);
+      assert(hypot(...surfaceXZ(from,expeditionPoint(s)))<.002);
+      let last=0,rise=0,previous=s.tilt,wrap=s.yaw,down=f.height;
+      for(let j=0;j<=300;j++){
+        seekPlanetTrip(s,j*f.seconds/300);
+        assert(f.progress>=last&&f.progress<=1,'smooth forward travel');
+        if(red)assert(f.height<=down+.0001,'steady descent');
+        assert(abs(previous-s.tilt)<.077&&abs(shortAngle(s.yaw-wrap))<.052,'no snap on the approach');
+        last=f.progress;previous=s.tilt;wrap=s.yaw;down=f.height;
+        if(!red){
+          const d=s.planet.altitude+passDepression(s);
+          if(abs(d)<proximaRadius()){
+            rise+=f.seconds/300;
+            const c=walkCamera(s,1280,720),sun=c.project(add(c.eye,s.planet.beacon));
+            assert(sun.depth>.78&&sun.x>256&&sun.x<1024&&sun.y>132&&sun.y<516);
+          }
+        }
+      }
+      if(red){
+        const terrain=s.ground.survey(s.x,s.z);
+        assert.equal(terrain.spacing,463);
+        close(terrain.elevation,18159,'observed caldera floor sample');
+      }else assert(rise>1.15&&rise<5,'dawn is visible for long enough to watch');
+      assert(f.paused&&f.height<.01);
+      moonPause(s);advanceWalk(s,.09);
+      assert.equal(s.flight,null);assert(hypot(...surfaceXZ(expeditionPoint(s),end))<.002);
+      endWalk();
+    }
+    listeners.motion({matches:true});
+    location.hash='#visit=proxima-dawn';applyLink();
+    assert(visit.walk.flight.paused);
+    endWalk();listeners.motion({matches:motion});surfaceRegions.clear();
+    console.log('Mars arrival and Proxima dawn framing, smooth touchdown, scrubbing and time links passed.');
+  }
+  {
+    const near=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,...marsDistricts,jezeroBasin,jezeroTiles[0],marsPreview])near(t);
+    const anchor=(frame,p)=>{
+      const [x,z]=surfaceXZ(frame,p),d=Math.hypot(x,z)/frame.radius;
+      const w=fieldAxes(frame),t=1-d*d/6,y=-.5*frame.radius*d*d*(1-d*d/12);
+      const v=w.fine.map((a,i)=>a+t*(frame.e[i]*x+frame.s[i]*z)+frame.n[i]*y);
+      return v.map(a=>a-4096*round(a/4096));
+    };
+    const micro=(f,p)=>{
+      const g=marsGround(f),[x,z]=surfaceXZ(f,p);
+      return g.height(x,z,.25)-g.height(x,z,4);
+    };
+    for(const [lat,lon] of [[18.54,226.54],[0,.00001],[89.99998,1.33],[-89.9981,131.3],[18.4446,77.45]]){
+      const p=groundFrame(lat,lon,marsDatum);
+      const tilted=surfacePosition(p,-4095,1012),q=surfacePosition(p,2,-.9);
+      close(micro(p,q),micro(tilted,q),'rock grain stays put across an origin change',.000001);
+      const a=anchor(p,q),b=anchor(tilted,q);
+      assert(hypot(...a.map((x,j)=>x-b[j]))<.00001,'stable surface texture');
+    }
+    surfaceRegions.clear();
+    console.log('Sub-grid surface detail stays anchored after a four-kilometer rebase.');
+  }
+  {
+    const legs=ingenuityFlights;
+    assert.equal(legs.length,72);
+    assert.equal(legs[0].seconds,39.1);
+    assert.equal(legs[11].sol,174);assert.equal(legs[11].seconds,169.5);
+    assert.equal(legs[12].sol,193);assert.equal(legs[12].seconds,160.5);
+    assert.equal(legs.at(-1).sol,1036);assert.equal(legs.at(-1).date,'2024-01-18');
+    assert.equal(max(...legs.map(v=>v.peak)),24);
+    let count=0;
+    for(const [i,leg] of legs.entries()){
+      assert.equal(leg.number,i+1);
+      if(i)assert.deepEqual(leg.start,legs[i-1].end);
+      assert(leg.seconds>0&&leg.peak>0&&leg.stop[0]<=leg.sol);
+      const course=sortiePath(leg);
+      let lon=leg.start[0],lat=leg.start[1];
+      assert.equal(leg.track.length%2,0);
+      for(let k=0;k<leg.track.length;k+=2){
+        lon+=leg.track[k]*1e-7;
+        lat+=leg.track[k+1]*1e-7;
+        count++;
+        assert(jezeroWindow(jezeroPixel({lon,lat})),'one-meter coverage over every recorded flight');
+      }
+      assert(hypot(lat-leg.end[1],lon-leg.end[0])*jezeroMeter<.006);
+      const depart=rotorSample(course,0),arrival=rotorSample(course,leg.seconds);
+      const end=surfaceXZ(course.origin,{lat:leg.end[1],lon:leg.end[0]});
+      assert(hypot(depart.x,depart.z)<1e-6&&!depart.h);
+      assert(hypot(arrival.x-end[0],arrival.z-end[1])<.002&&!arrival.h);
+      assert(course.tiles.length>=1&&course.tiles.length<=3);
+      let peak=0,prev=depart;
+      for(let k=1;k<=200;k++){
+        const a=rotorSample(course,k*leg.seconds/200);
+        peak=max(peak,a.h);
+        assert(a.h>=0&&a.h<=leg.peak);
+        assert(Number.isFinite(a.x+a.z+a.yaw));
+        assert(hypot(a.x-prev.x,a.z-prev.z)<.1+leg.seconds/200*14,'unstable path on flight '+leg.number);
+        prev=a;
+      }
+      assert.equal(peak,leg.peak);
+    }
+    assert.equal(count,60602);
+    const first=sortiePath(legs[0]);
+    assert.equal(rotorSample(first,20).h,3);
+    console.log('All 72 flights, 60,602 geographic samples, 19 terrain windows and replay endpoints passed.');
+  }
+  {
+    const m=readSurfaceModel(modelFiles.ingenuity,'ingenuity');
+    assert.equal(m.hubs,21240);assert.equal(m.faces.length,9060*3);
+    assert.equal(m.src.length,7883*12);
+    assert.equal(new Set(m.bones).size,3);
+    const ends=damagedRotors(m);
+    assert(ends.faces.length<m.faces.length&&ends.faces.length>m.hubs);
+    for(const [k,i] of m.faces.entries()){
+      assert.equal(+!!m.layers[i],+(k>=m.hubs));
+      const j=12*i;
+      assert(hypot(m.src[j],m.src[j+2])<.614);
+      if(m.layers[i])assert(hypot(ends.src[j],ends.src[j+2])<.417);
+    }
+    assert.throws(()=>readSurfaceModel(modelFiles.perseverance,'ingenuity'));
+    const r={sample:{x:.23,z:1.06,h:2,yaw:.46},path:sortiePath(ingenuityFlights[0]),time:1.55,model:m};
+    const s={sortie:r,mesh:{},planet:{origin:r.path.origin}};
+    const f=(x,z)=>.13*x-.09*z;
+    const t=rotorPose(s,f);
+    assert.equal(t.body.length,9);
+    for(let k=0;k<3;k++){
+      assert(abs(hypot(...t.body.slice(k*3,k*3+3))-1)<1e-5);
+      assert.equal(t.offsets[k],t.offsets[k+3]);
+    }
+    assert(abs(t.offsets[1]-f(.23,1.06)-2)<.02);
+    const v=rotorTriangles(s,t);
+    assert.equal(v.length,m.faces.length*12);
+    assert(v.every(Number.isFinite));
+    r.sample={x:.23,z:1.06,h:0,yaw:0};
+    const ground=rotorPose(s,f);
+    const feet=Array(5).fill(Infinity);
+    const dst=rotorTriangles(s,ground);
+    for(let k=0;k<m.faces.length;k++){
+      const g=m.groups[m.faces[k]],y=dst[k*12+1]-f(dst[k*12],dst[k*12+2]);
+      if(g)feet[g]=min(feet[g],y);
+    }
+    assert(feet.slice(1).every(y=>abs(y)<.012));
+    console.log('NASA Ingenuity mesh, counter-rotating hubs, four ground contacts and damaged blades passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const shape=readSurfaceModel(modelFiles.ingenuity,'ingenuity');
+    surfaceModels.set('ingenuity',shape);
+    const enter=(n,t=8,extra='')=>{
+      for(const tile of sortiePath(ingenuityFlights[n-1]).tiles)prime(tile);
+      location.hash='#visit=ingenuity&sortie='+n+'&t='+t+extra;applyLink();
+      const s=visit.walk;
+      assert.equal(visitHost(),mars);
+      assert.equal(visit.body,'mars');
+      assert.equal(s.sortie.path.leg.number,n);
+      assert.equal(s.flight.mode,'rotor');assert(s.sortie.paused);
+      return s;
+    };
+    let s=enter(1,11);
+    const tap=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const p0=expeditionPoint(s);
+    const c=walkCamera(s,1280,720);
+    assert.equal(s.planet.sol,52,'first flight shows the camera station from sol 52');
+    const r=rotorPose(s);
+    const mid=c.project(add(r.offsets.slice(0,3),[0,.294,0]));
+    assert(abs(mid.x-640)<1&&abs(mid.y-360)<1);
+    const separation=hypot(...surfaceXZ(s.planet.marker,s.planet.home));
+    assert(separation>63&&separation<64);
+    tap('2');assert.equal(s.sortie.view,'nav');
+    assert(walkCamera(s,390,844).forward[1]<-.995);
+    tap(' ');advanceWalk(s,.1);assert(s.sortie.time>11);
+    tap('k');assert(s.sortie.paused);
+    const nav=walkHash();
+    location.hash='#visit=mars'+nav;applyLink();
+    s=visit.walk;assert(s.sortie.paused&&s.sortie.view==='nav');
+    close(s.sortie.time,11.1,'restored flight time',.0001);
+    tap('3');assert(!s.flight&&s.sortie.view==='ground');
+    const h=expeditionPoint(s);
+    assert(hypot(...surfaceXZ(p0,h))>2.9);
+    tap('b');assert(s.exterior);
+    tap('j');assert(s.greeting);
+    const field=walkHash();
+    location.hash='#visit=mars'+field;applyLink();
+    s=visit.walk;
+    assert(!s.flight&&s.exterior&&s.sortie);
+    assert(hypot(...surfaceXZ(h,expeditionPoint(s)))<.001);
+    tap('y');assert(s.flight&&s.sortie.view==='follow'&&!s.exterior);
+    seekSortie(s,500);assert.equal(s.sortie.time,39.1);
+    tap(' ');assert(!s.sortie.paused&&s.sortie.time===0);
+    advanceWalk(s,.1);tap('g');assert(!s.flight&&s.sortie);
+    tap('g');assert(!s.sortie&&s.flight.mode==='free');
+    s=enter(72,32.2);assert.equal(rotorPose(s).model,damagedRotors(shape));
+    assert.equal(sortiePhase(s.sortie),'Hard landing');
+    seekSortie(s,25);assert.equal(rotorPose(s).model,shape);
+    s=enter(69,69);
+    const q=expeditionPoint(s);
+    seekSortie(s,0);
+    assert(hypot(...surfaceXZ(q,expeditionPoint(s)))>240);
+    seekSortie(s,ingenuityFlights[68].seconds-.02);
+    tap(' ');advanceWalk(s,.1);
+    assert(s.sortie.paused&&sortiePhase(s.sortie)==='Touchdown');
+    location.hash='';applyLink();
+    assert(!visit.walk&&$('#air-console').hidden&&$('#walk-rotor').hidden);
+    surfaceModels.delete('ingenuity');
+    surfaceRegions.clear();
+    console.log('Ingenuity camera changes, time control, field links, walking, damage and replay handoff passed.');
+  }
+  {
+    const o=groundFrame(18.437,77.462,marsDatum);
+    const [u,v,sec,bend]=jezeroProjection(o);
+    for(let i=-4000;i<=4000;i+=1000)for(let j=-4000;j<=4000;j+=1000){
+      const a=jezeroPixel(surfacePosition(o,i,j));
+      assert(hypot(a.x-u-i*sec*(1-j*bend),a.z-v-j-.5*i*i*bend)<.012,'orbital tones track the spherical terrain');
+    }
+    const point=(x,z)=>({lon:(x+4577366)/jezeroMeter,lat:(1106618-z)/jezeroMeter});
+    assert.equal(jezeroToneCell(point(13400,13100),10)?.id,0);
+    assert.equal(jezeroToneCell(point(13400,13100),850)?.id,'basin');
+    assert.equal(jezeroToneCell(point(13400,13100),20000),null);
+    assert.equal(jezeroToneCell(point(16000,12300),5),null);
+    assert.equal(jezeroToneCell({lat:18.65,lon:226.25},.7),null);
+    console.log('Jezero surface and orbital image agree within 12 mm of projection error in the local frame.');
+  }
+  {
+
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const craft=readSurfaceModel(modelFiles.ingenuity,'ingenuity');
+    surfaceModels.set('ingenuity',craft);
+    for(const [n,t] of [[1,0],[1,11],[72,32.2]]){
+      const path=sortiePath(ingenuityFlights[n-1]);
+      for(const cell of path.tiles)prime(cell);
+      location.hash='#visit=ingenuity&sortie='+n+'&t='+t+'&rotor=ground&camera=suit&wave=hold';
+      applyLink();const s=visit.walk;
+      assert(!s.flight&&s.exterior&&s.greeting,'ground link frames the suit and aircraft together');
+      assert(expeditionPhoto(s).place.includes('Flight '+n));
+      const r=rotorPose(s);
+      for(const [w,h] of [[1280,720],[390,844],[320,560]]){
+        const c=walkCamera(s,w,h),foot=[s.x,walkFloor(s.mesh,s.x,s.z),s.z];
+        const actor=c.project(add(foot,[0,.94,0])),ship=c.project(add(r.offsets.slice(0,3),[0,.29,0]));
+        assert(hypot(actor.x-ship.x,actor.y-ship.y)>.22*min(w,h));
+        for(const q of [c.project(foot),c.project(add(foot,[0,1.95,0])),ship]){
+          assert(q.x>.108*w&&q.x<.895*w&&q.y>.07*h&&q.y<.922*h,'fit both subjects into the camera');
+        }
+      }
+      const view=walkHash();
+      location.hash='#visit=mars'+view;applyLink();
+      const back=visit.walk;
+      assert(back.exterior&&back.sortie.paused&&back.greeting);
+      assert(hypot(back.x-s.x,back.z-s.z)<.001&&abs(shortAngle(back.yaw-s.yaw))<.001);
+      suitEnd(back);
+      const right=walkCamera(back,390,844).project(add(r.offsets.slice(0,3),[0,.29,0]));
+      assert(abs(right.x-195)<9,'returning to the helmet keeps the helicopter in front');
+    }
+    location.hash='';applyLink();
+    surfaceModels.delete('ingenuity');surfaceRegions.clear();
+    console.log('Ingenuity suit portraits, small screens, wave and camera restoration passed.');
+  }
+  {
+    const book=rotorIndex(896,480);
+    let count=0;
+    for(const points of book.lines)for(let j=0;j<points.length;j+=2){
+      assert(points[j]>=35&&points[j]<=850&&points[j+1]>=25&&points[j+1]<455,'all paths fit the inset');
+      count++;
+    }
+    assert.equal(count,60602);
+    const touches=book.lines[24],i=floor(touches.length/4)*2;
+    assert.equal(pickRotorFlight(book,touches[i],touches[i+1]),25);
+    for(const n of [1,25,61,72]){
+      const model=sortiePath(ingenuityFlights[n-1]);
+      const layout=rotorInset(model,896,480);
+      assert(model.raw.every(v=>{const [x,y]=layout.pos(...v);return x>42&&y>29&&x<854&&y<451}));
+      const graph=sortieGraph(model,896,480);
+      for(const frac of [0,.13,.5,.91,1]){
+        const t=model.leg.seconds*frac;
+        const [x,y]=graph.point(t);
+        close(graph.time(x),t,'touching the altitude profile restores model time');
+        assert(y>27&&y<430);
+      }
+    }
+    console.log('All 60,602 map samples, track layouts and flight profile seeking passed.');
+  }
+  {
+
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const craft=readSurfaceModel(modelFiles.ingenuity,'ingenuity');
+    surfaceModels.set('ingenuity',craft);
+    for(const at of [0,11]){
+      location.hash='#visit=ingenuity&sortie=1&t='+at+'&rotor=ground&camera=suit&wave=hold';
+      applyLink();const s=visit.walk;
+      for(const [w,h] of [[1280,720],[768,1024],[390,844],[667,375]]){
+        let lo=1,hi=0,left=1,right=0,trim=1;
+        for(let i=0;i<=400;i++){
+          const t=39.1*i/400;
+          seekSortie(s,t);
+          const r=rotorPose(s);
+          const c=walkCamera(s,w,h),foot=[s.x,walkFloor(s.mesh,s.x,s.z),s.z];
+          const body=c.project(foot),cap=c.project(add(foot,[0,1.966,0]));
+          trim=min(trim,(body.y-cap.y)/h);
+          lo=min(lo,cap.y/h);hi=max(hi,body.y/h);
+          for(let j=0;j<16;j++){
+            const a=j*PI/8;
+            const q=c.project(add(r.offsets.slice(0,3),[.613*sin(a),.502,.613*cos(a)]));
+            lo=min(lo,q.y/h);hi=max(hi,q.y/h);
+            left=min(left,q.x/w);right=max(right,q.x/w);
+          }
+        }
+        assert(lo>.15&&hi<.93&&left>.07&&right<.93&&trim>.24,'all rotor angles and both boots fit throughout liftoff and touchdown');
+      }
+    }
+    location.hash='';applyLink();
+    surfaceModels.delete('ingenuity');surfaceRegions.clear();
+    console.log('Ingenuity and crew stay in shot throughout the first flight on four displays.');
+  }
+  {
+    const shapes=[suitModel(),readSurfaceModel(modelFiles.explorer,'explorer')];
+    for(let id=1;id<=5;id++){
+      const closed=suitFingerFrames(id,1,0),open=suitFingerFrames(id,1,1);
+      assert(closed.length===open.length&&open.length>=14);
+      for(let k=1;k<open.length;k++){
+        const len=a=>hypot(...add(a[k].p,a[k-1].p,-1));
+        close(len(closed),len(open),'finger links preserve length');
+      }
+      const tip=a=>a.at(-1).p;
+      if(id===5)assert(tip(open)[0]>.109&&tip(closed)[0]<.073,'thumb spreads outward');
+      else assert(tip(open)[1]<tip(closed)[1]-.02,'fingertips extend');
+    }
+    for(const model of shapes){
+      const original=model.src.slice(),opened=glovePatch(model,1);
+      assert(opened.data.length<12*1536&&opened.data.length>12*580);
+      const tips=Array.from({length:5},()=>[]);
+      for(let j=0;j<opened.data.length;j+=12){
+        const b=(opened.start+j)/12,digit=model.groups[b];
+        if(!digit)continue;
+        assert.equal(model.bones[b],10);
+        const p=opened.data;
+        close(hypot(...p.subarray(j+3,j+6)),1,'normal follows phalanx',.001);
+        if(p[j+7]>.999)tips[digit-1].push(...p.slice(j,j+3));
+      }
+      assert(tips.every(row=>row.length));
+      for(let i=1;i<=3;i++)assert(tips[i][0]-tips[i-1][0]>.032);
+      assert(glovePatch(model,1)===opened);
+      const after=glovePatch(model,0);
+      assert(original.every((x,i)=>x===model.src[i]));
+      assert(after.data.every((x,i)=>x===original[after.start+i]));
+    }
+    console.log('Articulated fingers, thumb spread and lossless return to rest passed on both suit meshes.');
+  }
+  {
+    const tap=k=>walkKey({target:canvas,preventDefault(){}},k);
+    location.hash='#visit=proxima-landing&zone=night&start=ground';applyLink();
+    let s=visit.walk;
+    const camera=()=>walkCamera(s,960,640);
+    assert(!helmetBeam(s,camera()));
+    s.tilt=-.372;
+    tap('p');
+    const a=helmetBeam(s,camera());
+    close(hypot(...a.ray),1,'unit lamp');
+    assert(dot(a.ray,camera().forward)>.96&&a.ray[1]<-.35,'beam tracks eye');
+    s.yaw+=PI/2;
+    const b=helmetBeam(s,camera());
+    assert(dot(a.ray,b.ray)<.38);
+    const lit=walkHash();
+    assert(lit.includes('&lamp=1'));
+    location.hash='#visit=proxima-b'+lit;applyLink();s=visit.walk;
+    assert(s.lamp&&!s.flight);
+    tap('b');
+    const c=helmetBeam(s,camera());
+    s.yaw+=1.05;
+    const d=helmetBeam(s,camera());
+    assert(dot(c.ray,d.ray)>.999,'orbiting the camera keeps the emitter on the helmet');
+    tap('g');assert(!helmetBeam(s,camera()));
+    location.hash='#visit=apollo-11&view=surface&start=ground&lamp=1';applyLink();
+    s=visit.walk;s.tilt=-.47;
+    assert(s.lamp&&walkHash().includes('&lamp=1'));
+    const h=walkRaster(s,camera(),128,86);
+    tap('p');assert(!s.lamp&&!walkHash().includes('&lamp=1'));
+    const off=walkRaster(s,camera(),128,86);
+    const count=h.reduce((n,x,i)=>n+(i%4!==3&&x>off[i]+12),0);
+    assert(count>750,'software path also casts light on nearby surfaces');
+    for(let j=3;j<h.length;j+=4)assert.equal(h[j],off[j],'sky stays clear');
+    location.hash='';applyLink();
+    console.log('Helmet light, suit aim, software pixels and shared links passed.');
+  }
+  {
+    const tiles=query=>earlyMarsTiles(new URLSearchParams(query)).join(',');
+    for(const id of ['jezero','perseverance','ingenuity']){
+      assert.equal(tiles('visit='+id),'jezero-0,jezero-rings');
+      assert.equal(tiles('visit='+id+'&layers=0111'),'');
+    }
+    for(const id of ['proxima-landing','mars','__proto__','olympus-flight','yutu-2','../jezero']){
+      assert.equal(tiles('visit='+id),'');
+    }
+    assert.equal(tiles('visit=jezero&sol=997'),'jezero-basin,meg128-jezero');
+    assert.equal(tiles('visit=ingenuity&sortie=72'),'jezero-basin,meg128-jezero');
+    for(const suffix of ['site=hellas','pass=olympus-flight','walk=44','id=1','at=3,130','origin=1,12']){
+      assert.equal(tiles('visit=jezero&'+suffix),'');
+    }
+    for(const sol of [null,'','0','7','13','abc','Infinity'])assert(!laterStop(new URLSearchParams('sol='+sol)));
+    assert(laterStop(new URLSearchParams('sol=14')));
+    const base=jezeroRoute.stops[0];
+    assert(Math.abs(marsSol13[4]-base[4])<=.0005);
+    assert(marsSol13.every((v,k)=>k===4||base[k]===v),'embedded stop is the same surveyed record');
+    console.log('Early landing hints are scoped to the right Jezero surveys.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const h=new URLSearchParams('visit=jezero&start=ground');
+    const s=expeditionModel(marsLanding(h,'mars'),h);
+    const pose=perseverancePose(s,s.spots[0]);
+    const detail=readSurfaceModel(modelFiles.perseverance,'perseverance');
+    const shaped=perseveranceOutline(s,pose);
+    const meshes=[perseveranceMesh(s,detail,pose),shaped];
+    assert(shaped.length%36===0&&shaped.byteLength<1800000&&shaped.every(Number.isFinite));
+    const local=v=>{
+      const points=[];
+      for(let i=0;i<v.length;i+=12){
+        const p=add([v[i],v[i+1],v[i+2]],pose.center,-1);
+        points.push([dot(p,pose.right),dot(p,pose.up),dot(p,pose.aft)]);
+      }
+      return points;
+    };
+    const [actual,simple]=meshes.map(local);
+    for(const k of [0,1,2])for(const sign of [1,-1]){
+      const extreme=v=>v.reduce((a,p)=>max(a,p[k]*sign),-Infinity);
+      assert(abs(extreme(actual)-extreme(simple))<.045,'arrival and NASA envelope '+k+' '+sign+' '+[extreme(actual),extreme(simple)]);
+    }
+    for(const [x,z] of roverAxles){
+      const wheel=simple.filter(p=>abs(p[0]-x)<.18&&abs(p[2]-z)<.266&&p[1]<.538);
+      assert(wheel.length&&wheel.some(p=>p[1]<.078));
+      const annulus=wheel.filter(p=>(p[0]-x)*Math.sign(x)>.158&&hypot(p[1]-.263,p[2]-z)<.164);
+      assert(!annulus.some(p=>hypot(p[1]-.263,p[2]-z)<.02),'open outer rim');
+    }
+    for(const [k,name] of ['turret','wheel','generator'].entries()){
+      const part=readSurfaceModel(modelFiles[name],name);
+      const scene=perseveranceOutline(s,pose,part);
+      assert(scene.length>part.faces.length*12&&scene.length<part.faces.length*12+shaped.length,'omit matching schematic surface');
+      const exact=perseveranceMesh(s,part,pose);
+      const insert=scene.subarray(scene.length-exact.length);
+      assert(insert.every((v,i)=>v===exact[i]),'independent '+name+' insert under partial network failure');
+    }
+    s.instrument={type:'mast'};
+    const headless=local(perseveranceOutline(s,pose));
+    assert(!headless.some(([x,y,z])=>x>.25&&y>1.879&&z<-.48),'avoid occluding a virtual mast camera');
+    surfaceRegions.clear();
+    console.log('Arrival rover clearance, six open wheels and surveyed model extents passed.');
+  }
+  {
+    const file=surfaceFiles['jezero-rings'];
+    const rings=decodeApproach(file.data);
+    const count=177799;
+    file.check(readMoonRegion(file.data,count,1,1));
+    assert.throws(()=>decodeApproach(file.data.subarray(0,file.data.length/2)));
+    const broken=file.data.slice();broken[4+new DataView(broken.buffer).getUint32(0,true)+4]^=1;
+    assert.throws(()=>decodeApproach(broken),'reject changed coverage');
+    const whole=[jezeroBasin,marsWindows[0]].map(t=>unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const [i,grid] of [rings.basin,rings.coarse].entries()){
+      for(let j=0;j<grid.length;j++)if(grid[j]!==-32767)assert.equal(grid[j],whole[i][j]);
+    }
+    surfaceRegions.clear();
+    keepSurfaceTile(jezeroTiles[0],unpackPlanetHeight(surfaceFiles['jezero-0'].data,jezeroTiles[0]));
+    const coordinates=[marsLanding(new URLSearchParams('visit=jezero'),'mars').origin,sortiePlan(new URLSearchParams('sortie=1')).path.origin];
+    for(const p of coordinates){
+      const first=marsGround(p,rings);
+      assert(first.approach&&!first.basin);
+      keepSurfaceTile(jezeroBasin,whole[0]);keepSurfaceTile(marsWindows[0],whole[1]);
+      const full=marsGround(p);
+      for(const [x,z,base] of [[0,6,.25],[44,-104,.25],[736,-272,1],[-212,988,4],[0,0,32]]){
+        const half=base>.25?28:34,levels=max(10,14-floor(Math.log2(base*4)*.74));
+        const unit=16*base,a=round(x/unit)*unit,b=round(z/unit)*unit;
+        const mesh=g=>fieldMesh(g,half,base,levels,a,b,null);
+        const m=mesh(first),n=mesh(full);
+        assert(m.verts.every((v,i)=>v===n.verts[i]),'identical heights and normals '+[p.lat,x,z,base]);
+        assert.deepEqual(first.survey(x,z),full.survey(x,z));
+      }
+      surfaceRegions.delete(surfaceFile(jezeroBasin));surfaceRegions.delete(surfaceFile(marsWindows[0]));
+    }
+    surfaceRegions.clear();
+    console.log('Jezero arrival masks, exact samples, surface normals and first flight passed.');
+  }
+  {
+    const {patch}=decodeApproach(surfaceFiles['jezero-rings'].data);
+    assert.equal(patch.data.length,128*128);
+    assert.deepEqual([patch.cell.left,patch.cell.top],[13456,13248]);
+    assert(patch.data.every((v,i)=>v===toneCenter[i]),'no resampling of initial brightness values');
+    assert.equal(toneWeight(patch,900),1);
+    const f={born:400};
+    listeners.motion({matches:false});
+    close(toneWeight(f,400),0,'start at the previous shade');
+    close(toneWeight(f,690),.5,'ease into the registered field');
+    close(toneWeight(f,1600),1,'arrive at full measured brightness');
+    listeners.motion({matches:true});
+    close(toneWeight(f,401),1,'skip the blend when motion is reduced');
+    listeners.motion({matches:false});
+    console.log('Arrival brightness preserves the full orthoimage and respects motion settings.');
+  }
+  {
+    const plan=query=>earlyLandingScripts(new URLSearchParams(query)).join(',');
+    for(const id of ['proxima-b','mars','moon','earthrise','__proto__','../proxima','ingenuity.js'])assert(!plan('visit='+id));
+    assert(!plan('visit=proxima-dawn&layers=0111'));
+    assert(!plan('visit=proxima-b&view=surface&id=alternate'));
+    for(const id of ['proxima-landing','proxima-dawn','olympus-flight','proxima-b&view=surface','mars&view=surface']){
+      assert.equal(plan('visit='+id),'landings');
+    }
+    assert.equal(plan('visit=ingenuity&sortie=16'),'landings,ingenuity');
+    assert.equal(plan('near=mars&view=surface&sortie=1'),'landings,ingenuity');
+    assert.equal(plan('near=proxima&body=proxima-b&view=surface'),'landings');
+    console.log('Planet module hints match direct surface links and skip orbital views.');
+  }
+  {
+    assert.equal(depotSamples.map(o=>o.serial).join(), '261,184,173,233,284,266,259,272,202,188');
+    assert.equal(depotSamples.map(o=>o.az).join(), '325,144,117,221,82,173,146,233,46,206');
+    assert.equal(depotSamples.map(o=>o.sol).join(),'653,655,661,666,668,672,675,680,682,690');
+    assert.equal(depotSamples.filter(o=>o.kind==='Igneous').length,4);
+    assert.equal(depotSamples.filter(o=>o.kind==='Sedimentary').length,3);
+    assert.equal(depotSamples[2].kind,'Regolith');
+    assert.equal(depotSamples[3].kind,'Atmosphere');
+    assert.equal(depotSamples[9].kind,'Witness');
+    const sols=[652,654,658,663,667,670,674,678,681,686];
+    for(const [i,o] of depotSamples.entries()){
+      const [,lon,lat]=jezeroRoute.stops.find(r=>r[0]===sols[i]);
+      const ground=groundFrame(o.lat,o.lon,marsDatum);
+      const delta=hypot(...surfaceXZ(ground,{lat,lon}));
+      assert(delta>.64&&delta<.94,'estimate the tube separately from the rover fix');
+      assert.equal(jezeroWindow(jezeroPixel(ground)).id,7);
+      const nearest=min(...depotSamples.filter(t=>t!==o).map(t=>hypot(...surfaceXZ(ground,t))));
+      assert(nearest>5.5&&nearest<20.1);
+    }
+    const arrival=depotPlan(new URLSearchParams('visit=three-forks&tube=10&logged=800&walk=1,2,3'));
+    assert.equal(arrival.params.get('sol'),'693');assert(!arrival.restore);
+    assert.equal(arrival.place.depot,9);assert.equal(arrival.logged,800);
+    for(const bad of ['0','-5','3.14','11','Infinity','__proto__','?sol=7']){
+      const plan=depotPlan(new URLSearchParams({visit:'three-forks',tube:bad,logged:-33}));
+      assert.equal(plan.index,0);assert.equal(plan.logged,0);
+    }
+    console.log('Three Forks sample records, dates, azimuths and geolocation checks passed.');
+  }
+  function depotFixture(){
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [marsWindows[0],jezeroBasin,jezeroTiles[0],jezeroTiles[7]])prime(t);
+    const enter=(n=1,extra='')=>{
+      location.hash='#visit=three-forks&tube='+n+extra;applyLink();
+      const s=visit.walk;
+      assert(s?.depot&&s.planet.sol===693);
+      assert.equal(s.spots[0].name,'Perseverance');
+      return s;
+    };
+    const tap=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const image=$('#tube-plate');
+    image.dataset={map:'WATSON.jpg'};
+    image.getAttribute=k=>image[k];
+    return {enter,tap};
+  }
+  {
+    const {enter,tap}=depotFixture();
+    let s=enter();
+    for(let i=0;i<10;i++){
+      const o=depotTarget(s),r=depotDistance(s,o);
+      assert(r<2.2&&r>1.4);
+      assert.equal(o.index,i);
+      const before=[s.x,s.z,s.yaw,s.tilt];
+      tap('e');
+      assert.equal(s.info,'sample');
+      for(let j=0;j<18;j++)advanceWalk(s,.05);
+      assert.equal(s.depot.lens.progress,1);
+      const camera=walkCamera(s,1280,720);
+      const p=tubeProjection(s,camera,o);
+      assert(p.x>300&&p.x<500&&p.y>200&&p.y<460);
+      assert.equal(s.depot.logged,(1<<(i+1))-1);
+      assert.deepEqual([s.x,s.z,s.yaw,s.tilt],before);
+      if(i===9)break;
+      continueDepot(s);
+      assert(s.depot.lens?.leaving);
+      assert(!walkHash().includes('&inspect=1'));
+      for(let j=0;j<420&&(s.depot.lens||s.depot.walking||s.look);j++)advanceWalk(s,.05);
+    }
+    assert.equal(nextTube(s.depot),-1);
+    assert(s.distance>84&&s.distance<86);
+    assert.equal(s.depot.logged,1023);
+    const hash=walkHash(),q=expeditionPoint(s);
+    assert(hash.includes('&tube=10&logged=1023&inspect=1'));
+    location.hash='#visit=mars'+hash;applyLink();s=visit.walk;
+    assert(s.depot.index===9&&s.depot.logged===1023&&s.info==='sample');
+    assert(hypot(...surfaceXZ(q,expeditionPoint(s)))<.002);
+    tap('escape');assert.equal(s.info,'');
+    tap('e');assert.equal(tubeCount(s.depot),10,'reviewing a tube does not add it twice');
+    continueDepot(s);assert.equal(s.info,'samples');
+    tap('escape');assert.equal(s.info,'');
+    assert.equal(earlyLandingScripts(new URLSearchParams('visit=three-forks')).join(),'landings,depot');
+    assert.equal(earlyMarsTiles(new URLSearchParams('visit=three-forks')).join(),'jezero-7,jezero-rings-7');
+    console.log('All ten Three Forks stops, inspection on foot, tube log and return links passed.');
+    location.hash='';applyLink();surfaceRegions.clear();
+  }
+  {
+    const {enter,tap}=depotFixture();
+    for(const [w,h] of [[1280,720],[768,1024],[770,1120],[390,844],[320,568],[667,375],[844,390]]){
+      let sep=1,lo=1,hi=0,left=1,right=0,minH=1,top=1,foot=0;
+      const s=enter(1,'&camera=suit');
+      for(let i=0;i<10;i++){
+        const o=depotTarget(s),r=depotDistance(s,o);
+        let c=walkCamera(s,w,h);
+        const p=tubeProjection(s,c,o);
+        const a=[s.x,walkFloor(s.mesh,s.x,s.z),s.z];
+        const boot=c.project(a),cap=c.project(add(a,[0,1.974,0]));
+        sep=min(sep,(p.x-boot.x)/(boot.y-cap.y));top=min(top,cap.y/h);foot=max(foot,boot.y/h);
+        minH=min(minH,(boot.y-cap.y)/h);
+        tap('e');
+        advanceWalk(s,1);
+        c=walkCamera(s,w,h);
+        const {axis,center}=tubeFrame(s,o);
+        for(const end of [-.093,.093]){
+          const b=c.project(add(center,axis,end));
+          lo=min(lo,b.y/h);hi=max(hi,b.y/h);
+          left=min(left,b.x/w);right=max(right,b.x/w);
+        }
+        if(i===9)break;
+        continueDepot(s);
+        for(let j=0;j<420&&(s.depot.lens||s.depot.walking||s.look);j++)advanceWalk(s,.05);
+      }
+      const side=w>760||w>h*1.28;
+      assert(sep>.36,'the backpack clears the tube at every stop');
+      assert(top>(h<=480?.265:.135)&&foot<.77&&minH>.28);
+      assert(left>.07&&right<(side?.63:.91)&&lo>.175&&hi<(side?.66:.456));
+    }
+    console.log('Third-person sample visibility and inspection framing passed at seven screen sizes.');
+    location.hash='';applyLink();surfaceRegions.clear();
+  }
+  {
+    const {enter,tap}=depotFixture();
+    const s=enter(4,'&camera=suit');
+    const t=depotTarget(s);
+    const len=tubeFrame(s,t);
+    assert.equal(t.record.name,'Roubion');
+    const part=craftKit();
+    drawTube(s,part,t,true);
+    assert(part.vtx.every(Number.isFinite)&&part.vtx.length%36===0);
+    let low=Infinity,high=-Infinity,contact=Infinity;
+    for(let i=0;i<part.vtx.length;i+=12){
+      const p=part.vtx.slice(i,i+3);
+      const along=dot(add(p,len.center,-1),len.axis);
+      low=min(low,along);high=max(high,along);
+      contact=min(contact,p[1]-walkFloor(s.mesh,p[0],p[2]));
+    }
+    close(high-low,.186,'combined tube and glove length',.00002);
+    assert(abs(contact)<.002,'housing rests on the rendered terrain');
+    const exterior=s.exterior,before=[s.x,s.z,s.yaw,s.tilt];
+    const camera=walkCamera(s,1280,720);
+    const pick=tubeProjection(s,camera,t);
+    assert(tubeTap(s,camera,pick.x,pick.y));
+    assert.equal(s.info,'sample');advanceWalk(s,1);
+    assert(walkShadows(s).close);
+    assert(!helmetLampAllowed(s));
+    tap('arrowright');tap('+');tap('l');
+    assert.equal(s.light,1);assert(s.depot.lens.zoom>1);
+    const closeup=walkCamera(s,1280,720);
+    assert(closeup.eye[1]-walkFloor(s.mesh,closeup.eye[0],closeup.eye[2])>.072);
+    const frame=walkRaster(s,closeup,144,90);
+    assert(frame.filter((v,i)=>i%4===3&&v===255).length>8600);
+    tap('escape');assert(!s.info&&s.exterior===exterior&&!walkShadows(s).close);
+    assert.deepEqual([s.x,s.z,s.yaw,s.tilt],before);
+    tap(']');tap('e');assert(s.depot.walking);
+    tap('a');advanceWalk(s,.04);assert(!s.depot.walking);
+    releaseWalk(s);tap('e');tap('escape');assert(!s.depot.walking&&visit.walk===s);
+    tap('g');assert(s.flight?.mode==='free'&&!s.info);
+    const link=walkHash();
+    location.hash='#visit=mars'+link;applyLink();assert(visit.walk.depot&&visit.walk.flight);
+    location.hash='';applyLink();surfaceRegions.clear();
+    assert($('#tube-view').hidden&&$('#depot-guide').hidden&&$('#walk-depot').hidden);
+    console.log('Sample length, floor contact, flight, manual takeover and software lens passed.');
+  }
+  {
+    depotFixture();
+    location.hash='#visit=jezero&start=ground';applyLink();
+    const s=visit.walk;
+    startPlanetTrip(s,depotSite(0));
+    const f=s.flight;
+    assert(f.length>2300&&f.length<2700&&f.target.model.sol===693);
+    for(let j=0;s.flight&&j<390;j++)advanceWalk(s,.05);
+    assert(visit.walk===s&&!s.flight&&s.depot&&s.planet.sol===693);
+    close(depotDistance(s,depotTarget(s)),2.08,'continuous flight arrives by tube 1',.0001);
+    assert(s.planet.marker&&hypot(s.spots[0].x,s.spots[0].z)>86);
+    const here=expeditionPoint(s);
+    const planet=s.planet;
+    const point=surfacePosition(planet.origin,-4412,240);
+    [s.x,s.z]=surfaceXZ(planet.origin,point);expeditionFollow(s);
+    [s.x,s.z]=surfaceXZ(planet.origin,here);expeditionFollow(s);
+    close(depotDistance(s,depotTarget(s)),2.08,'tube coordinates remain fixed across a rebase',.0001);
+    const row=jezeroRoute.stops[0];
+    startPlanetTrip(s,{sol:row[0],lon:row[1],lat:row[2],name:'Perseverance'});
+    const landing=s.flight;
+    finishPlanetTrip(s,landing);
+    assert.equal(s.planet.sol,13);assert(!s.depot);
+    location.hash='';applyLink();surfaceRegions.clear();
+    console.log('Flight from the first Perseverance stop, depot rebase and return to the rover passed.');
+  }
+  {
+    const {enter}=depotFixture();
+    const s=enter(1,'&camera=suit');
+    // Begin on the far side of a sample to put it directly in the way.
+    for(const a of s.depot.points)for(const b of s.depot.points){
+      if(a===b)continue;
+      const r=hypot(a.x-b.x,a.z-b.z),before=s.distance;
+      s.x=a.x-1.64*(b.x-a.x)/r;s.z=a.z-1.64*(b.z-a.z)/r;
+      s.yaw=shortAngle(Math.atan2(b.x-a.x,a.z-b.z)+groundTwist(s));
+      selectTube(s,b.index);approachTube(s);
+      for(let t=0;t<440&&(s.depot.walking||s.look);t++){
+        advanceWalk(s,.05);
+        for(const p of s.depot.points)assert(depotDistance(s,p)>.86,'guided boots clear the hardware');
+      }
+      assert(!s.depot.walking&&depotDistance(s,b)<1.73);
+      assert(s.distance-before<r+1,'the route takes a small detour');
+    }
+    location.hash='';applyLink();surfaceRegions.clear();
+    console.log('All 90 paths between the ten tubes keep a clear margin.');
+  }
+  {
+    const {enter,tap}=depotFixture();
+    for(const [w,h] of [[1280,720],[390,844],[667,375]]){
+      const s=enter(1,'&camera=suit');
+      for(let i=0;i<10;i++){
+        const o=depotTarget(s);
+        const from=walkCamera(s,w,h);
+        tap('e');
+        for(let j=0;j<=40;j++){
+          s.depot.lens.progress=j/40;
+          const c=walkCamera(s,w,h),p=tubeProjection(s,c,o);
+          const gap=c.eye[1]-walkFloor(s.mesh,c.eye[0],c.eye[2]);
+          const above=max(0,c.eye[1]-walkFloor(s.mesh,s.x,s.z)-1.95);
+          assert(gap>.15&&hypot(above,c.eye[0]-s.x,c.eye[2]-s.z)>.56);
+          assert(p.depth>.12&&p.x>w*.22&&p.x<w*.76&&p.y>h*.29&&p.y<h*.61);
+        }
+        if(i===9)break;
+        continueDepot(s);
+        assert(s.depot.lens.leaving&&!s.depot.walking);
+        for(let j=0;j<18&&s.depot.lens;j++)advanceWalk(s,.05);
+        assert(!s.depot.lens&&s.depot.walking);
+        const restored=walkCamera(s,w,h);
+        assert(hypot(...add(restored.eye,from.eye,-1))<1e-6);
+        for(let j=0;j<460&&(s.depot.walking||s.look||s.depot.lens);j++)advanceWalk(s,.05);
+      }
+    }
+    const s=enter(1,'&inspect=1');
+    continueDepot(s);advanceWalk(s,.28);
+    assert(s.depot.lens.progress>0&&s.depot.lens.progress<1);
+    tap('escape');advanceWalk(s,1);
+    assert(!s.info&&!s.depot.lens&&!s.depot.walking&&!s.distance);
+    tap('e');advanceWalk(s,1);tap('e');advanceWalk(s,1);
+    assert(!s.info&&!s.depot.lens&&!s.depot.walking);
+    console.log('Tube camera continuity, body clearance and cancelled departures passed.');
+    location.hash='';applyLink();surfaceRegions.clear();
+  }
+  {
+    const {enter,tap}=depotFixture();
+    const s=enter(1,'&camera=suit&lamp=1');
+    const hold=seconds=>{for(let j=0;j<Math.round(seconds*50);j++)advanceWalk(s,.02)};
+    hold(.78);
+    const camera=()=>walkCamera(s,1280,720);
+    const ground=walkFloor(s.mesh,s.x,s.z);
+    const rig=suitTransforms(s),beam=helmetBeam(s,camera()),legs=walkPose(s);
+    assert(rig.body[4]<.97&&rig.body[4]>.91,'inclined toward the sample');
+    for(const {hip,knee,foot,shoulder,elbow,glove,side} of legs){
+      close(hypot(...add(knee,hip,-1)),.414,'upper leg');
+      close(hypot(...add(knee,foot,-1)),.39,'lower leg');
+      close(hypot(...add(elbow,shoulder,-1)),.287,'upper arm');
+      close(hypot(...add(elbow,glove,-1)),.264,'forearm');
+      const k=side>0?7:1;
+      const p=add(suitMount(rig,1.331,-.008),rig.body,.245*side);
+      assert(hypot(...add(p,rig.offsets.slice(3*k,3*k+3),-1))<.000005);
+    }
+    const visor=suitMount(rig,1.643,-.035);
+    assert(visor[1]-ground<1.57&&visor[1]-ground>1.42);
+    assert(beam.ray[1]<-.61&&hypot(...add(visor,beam.at,-1))<.3);
+    const stillFeet=legs.map(p=>p.foot);
+    tap('j');hold(.86);
+    const flat=suitTransforms(s);
+    assert(flat.body[4]>.9999);
+    assert.deepEqual(stillFeet,walkPose(s).map(p=>p.foot));
+    tap('j');hold(1.52);
+    assert(suitTransforms(s).body[4]<.97);
+    tap(']');tap('e');hold(.85);
+    assert(suitTransforms(s).body[4]>.9999);
+    location.hash='';applyLink();surfaceRegions.clear();
+    console.log('The astronaut looks down at a nearby sample with fixed boots and aligned joints, visor and light.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [marsWindows[0],jezeroBasin,jezeroTiles[4]])prime(t);
+    const enter=(extra='')=>{
+      location.hash='#visit=phobos-transit'+extra;applyLink();
+      const s=visit.walk;
+      assert(s?.transit&&s.info==='transit','Mars transit opened');
+      assert.equal(s.planet.sol,396,'use the stop before the sol 397 drive');
+      assert.equal(s.spots[0].name,'Perseverance');
+      return s;
+    };
+    const tap=k=>walkKey({target:canvas,preventDefault(){}},k);
+    const s=enter('&t=24');
+    assert(!s.transit.playing);
+    const a=s.transit.frame;
+    close(a.az/RAD,117.866275031,'JPL solar azimuth');
+    close(a.el/RAD,37.611731756,'JPL solar elevation');
+    close(a.range,6898.0805679,'JPL Phobos range');
+    assert(a.covered>.222&&a.covered<.224);
+    assert.equal(phobosLimb.length,816);
+    assert(hypot(...add(a.sun,s.sun,-1))<1e-9);
+    const link=walkHash();
+    assert(link.includes('&transit=phobos')&&link.includes('&t=24'));
+    tap(' ');advanceWalk(s,.5);
+    assert(s.transit.time>24);
+    tap(' ');const when=s.transit.time;advanceWalk(s,.4);
+    assert.equal(s.transit.time,when);
+    tap('escape');advanceWalk(s,2);
+    assert(!s.transit&&!s.info&&s.planet.sol===396);
+    tap('g');assert(s.flight?.mode==='free');
+    location.hash='#visit=mars'+link;applyLink();
+    assert(!visit.walk.transit.playing&&visit.walk.transit.time===24);
+    location.hash='';applyLink();surfaceRegions.clear();
+    console.log('Phobos transit, sol 397 morning site, playback, landing and bookmark passed.');
+  }
+  {
+    const box=(...p)=>phobosArea(Float64Array.from(p));
+    close(box(-2,-2,2,-2,2,2,-2,2),1,'whole Sun inside polygon');
+    close(box(0,-2,2,-2,2,2,0,2),.5,'half the Sun');
+    close(box(2,2,2,-2,0,-2,0,2),.5,'opposite winding');
+    close(box(-.4,-.4,.4,-.4,.4,.4,-.4,.4),.64/PI,'polygon inside disk');
+    close(box(-2,-3,-2,3,-1,3,-1,-3),0,'one tangent');
+    close(box(2,-2,3,-2,3,2,2,2),0,'no overlap');
+    assert.equal(mastcamTimes.length,160);
+    assert.equal(mastcamTimes[159],46887);
+    assert.equal(mastcamOffset,1880);
+    assert.equal(mastcamIndex(0),0);
+    assert.equal(mastcamIndex(24),75);
+    assert.equal(mastcamIndex(phobosDuration),159);
+    assert(phobosDuration>=(mastcamTimes.at(-1)+mastcamOffset)/1000);
+    for(let i=0;i<160;i++){
+      const when=(mastcamTimes[i]+mastcamOffset)/1000;
+      assert.equal(mastcamIndex(when),i);
+      const q={transit:{time:when,mode:'compare'}};
+      stepMastcam(q,1);assert.equal(mastcamIndex(q.transit.time),min(159,i+1));
+      q.transit.time=when;stepMastcam(q,-1);
+      assert.equal(mastcamIndex(q.transit.time),max(i-1,0));
+    }
+    assert(phobosFrame(5.99).covered<1e-9&&phobosFrame(6.02).covered>1e-6);
+    assert(phobosFrame(41.3).covered>1e-6&&phobosFrame(41.4).covered<1e-9);
+    const sites=[marsWindows[0],jezeroBasin,jezeroTiles[4]];
+    for(const t of sites)keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    const home='#visit=phobos-transit';
+    const open=link=>{location.hash=link;applyLink();return visit.walk};
+    const s=open(home+'&t=0'),q=s.transit;
+    assert.equal(q.time,0);
+    const taps=k=>walkKey({target:canvas,preventDefault(){}},k);
+    for(let k=0;k<=phobosDuration*4;k++){
+      setPhobosTime(s,k/4);
+      for(const [w,h] of [[320,568],[390,844],[667,375],[1280,720],[820,1180]]){
+        const c=walkCamera(s,w,h);
+        const p=c.project(add(c.eye,q.frame.sun)),r=q.frame.radius*c.focal/p.depth;
+        const layout=phobosLayout(w,h);
+        assert(p.depth>0&&p.x>r&&p.x+r<w,'Sun inside horizontal field of view');
+        assert(p.y-r>layout.top&&p.y+r<layout.top+layout.height,'Sun clears playback controls');
+      }
+    }
+    seekPhobos(s,24);
+    const ray=s.sun,cam=walkCamera(s,1280,720);
+    returnFromPhobos(s);advanceWalk(s,0);
+    close(walkCamera(s,1280,720).focal,cam.focal,'same lens as the exit starts');
+    advanceWalk(s,1.4);
+    assert(q.zoom===0&&q.aim>0&&q.aim<1);
+    advanceWalk(s,.2);
+    assert(s.sunWatch===q&&!s.transit&&s.sun===ray,'keep the event sky on foot');
+    assert.equal(marsLocation(s).sol,397);
+    taps('k');advanceWalk(s,.15);taps('k');close(q.time,24.15,'watch on foot');
+    s.yaw=.4;s.tilt=-.032;s.zoom=1.31;
+    const saved=walkHash();
+    const before=walkCamera(s,W,H);
+    taps('t');advanceWalk(s,0);
+    const pick=walkCamera(s,W,H);
+    close(pick.focal,before.focal,'lens continuity on retarget');
+    assert(hypot(...add(before.forward,pick.forward,-1))<1e-9);
+    advanceWalk(s,2);assert.equal(q.zoom,1);
+    taps('escape');advanceWalk(s,2);
+    const after=walkCamera(s,W,H);
+    assert(hypot(...add(before.forward,after.forward,-1))<1e-9,'recover viewing direction');
+    close(before.focal,after.focal,'recover focal length');
+    taps('l');assert(!s.sunWatch&&s.light===1,'restore normal lighting');
+    const a=open('#visit=mars'+saved);
+    assert(a.sunWatch&&a.sunWatch.time===24.15&&!a.sunWatch.playing);
+    close(a.yaw,.4,'recover observer heading');close(a.zoom,1.31,'recover observer lens');
+    taps('g');assert(!a.sunWatch&&a.flight,'no local solar event while flying');
+    const c=open(home+'&t=24&scope=walk&walk=91,0,0,0,1,0,0');
+    assert(hypot(c.x,c.z)<7,'reject distant sky observer');
+    c.x=75.5;advanceWalk(c,.01);
+    assert(!c.sunWatch,'leave the site');
+    const end=open(home+'&t=99&scope=compare&play=1');
+    assert.equal(end.transit.time,phobosDuration);
+    assert(!end.transit.playing);
+    open('');surfaceRegions.clear();
+    console.log('Phobos disk coverage, framing, 160 Mastcam-Z timestamps and walking continuity passed.');
+  }
+  {
+    location.hash='#visit=proxima-landing&zone=night&start=ground&camera=suit';applyLink();
+    const s=visit.walk,p=s.planet;
+    assert(p.altitude<-proximaRadius());
+    assert.equal(p.daylight,0,'a fully hidden star cannot cast a ground shadow');
+    const bDiskAboveHorizon=alt=>diskAboveHorizon(alt,proximaRadius());
+    assert.equal(bDiskAboveHorizon(0),.5);
+    const r=proximaRadius();
+    for(let i=0;i<20;i++){
+      const a=i*.08*r;
+      assert(abs(bDiskAboveHorizon(a)+bDiskAboveHorizon(-a)-1)<1e-10);
+      assert(bDiskAboveHorizon(a)<=bDiskAboveHorizon(a+.001));
+    }
+    assert.equal(bDiskAboveHorizon(r),1);
+    const pose=suitTransforms(s),boots=suitFootContact(pose);
+    assert.equal(boots,suitFootContact(pose),'reuse resting pose');
+    for(const boot of boots){
+      const [x,z,dx,dz]=boot;
+      assert(suitBootShade(boot,x,z)<.46,'shade under planted sole');
+      assert(suitBootShade(boot,x-.13*dz,z+.13*dx)<suitBootShade(boot,x+.13*dx,z+.13*dz),'shape follows the tread');
+      assert.equal(suitBootShade(boot,x+1,z+1),1);
+    }
+    s.air=.53;
+    for(const boot of suitFootContact(suitTransforms(s)))assert.equal(suitBootShade(boot,boot[0],boot[1]),1,'no contact high off the ground');
+    location.hash='#visit=proxima-landing&zone=day&start=ground';applyLink();
+    assert.equal(visit.walk.planet.daylight,1);
+  }
+  {
+    const old=[W,H,still];still=false;
+    for(const [w,h,lat,lon,phase] of [[1280,720,0,0,0],[390,844,43,-.012,.39],[320,568,-81,155,.69],[1280,720,90,246,.8],[964,672,-90,359,.91]]){
+      W=w;H=h;
+      location.hash='#visit=proxima-b&phase='+phase;applyLink();
+      Object.assign(state,globePose(surfaceNormal(bOrbitFrame(),{lat,lon})));
+      frameAtlas();visitHud();
+      const c=getCam(),frame=bOrbitFrame(),p=proximaLayout(c).bodies.at(-1).p;
+      const site=bOrbitPoint(c.back);
+      assert.equal(visitDestination(),pointDescent);
+      assert.equal(bOrbitNormal(c,1,.08),null,'sky cannot become a landing site');
+      $('#inward').onclick();const s=visit.walk,f=s.flight;
+      assert.equal(f.show,'descent');
+      const lens=walkCamera(s,W,H),q=passFrame(s);
+      for(const [u,v] of [[0,0],[-.88,.16],[.61,-.34],[.0001,.0002],[-.02,.94]]){
+        const target=bOrbitPoint(bOrbitNormal(c,u,v),frame);
+        const expected=moonFrame(target.lat,target.lon).n;
+        const d=norm(add(add(orbitAxis(lens),lens.right,(p.x+u*p.size-W*.5)/lens.focal),lens.up,(H*.5-p.y+v*p.size)/lens.focal));
+        const out=[];
+        assert(passHit(q,...d,out));
+        assert(hypot(...add(expected,out,-1))<1e-9,'match crosshair and off-axis rays at orbital handoff');
+      }
+      const off=f.offY,zoom=s.zoom;
+      s.touches=new Map([[1,{x:0,y:0}],[2,{x:0,y:100}]]);
+      walkMagnify(s,zoom*.97);
+      assert.equal(f.mode,'free','pinch immediately takes control');
+      assert.equal(s.touches.size,2,'continue pinch across takeover');
+      assert(abs(s.zoom-.97*zoom)<1e-9);
+      assert.equal(f.offY,off,'no one-frame jump');
+      advanceWalk(s,.1);assert(abs(f.offY)<abs(off)&&abs(f.offY)>0);
+      advanceWalk(s,.4);assert.equal(f.offY,0);
+      location.hash='#visit=proxima-b&phase='+phase+walkHash();applyLink();
+      const restored=visit.walk;
+      assert(abs(restored.zoom-s.zoom)<1e-5&&abs(restored.tilt-s.tilt)<1e-5,'keep orbital focal length and nadir in shared links');
+      assert.equal(restored.flight.mode,'free');
+      assert(abs(restored.flight.height-f.height)<.00001);
+      expeditionLand(restored);advanceWalk(restored,7);
+      assert(!restored.flight);assert(abs(restored.zoom-clamp(s.zoom,1,7))<1e-5);
+      const landed=expeditionPoint(restored);
+      assert(hypot(...add(landed.n,moonFrame(site.lat,site.lon).n,-1))<1e-9);
+      liftWalk();assert(restored.flight.approach.up);
+      advanceWalk(restored,8);assert(!visit.walk);
+      assert(hypot(...add(getCam().back,c.back,-1))<1e-9,'ascent returns to the same point');
+    }
+    [W,H,still]=old;frameAtlas();
+  }
+  {
+    const at='38.78365,84.65351';
+    location.hash='#visit=proxima-landing&start=ground&at='+at;applyLink();
+    const s=visit.walk,q=expeditionPoint(s);
+    assert(abs(q.lat-38.78365)<1e-8&&abs(q.lon-84.65351)<1e-8,'camera framing must not move the visitor');
+    const c=walkCamera(s,W,H);
+    for(const offset of [-.18,0,.18])for(let d=1;d<100;d*=1.16){
+      const [x,y,z]=add(c.eye,norm(add(c.forward,c.right,offset)),d);
+      assert(y>walkFloor(s.mesh,x,z),'do not face into the cliff on arrival');
+    }
+    suitStart(s);
+    const orbit=walkCamera(s,W,H);
+    for(const [x,z] of suitFootContact(suitTransforms(s))){
+      const sole=[x,walkFloor(s.mesh,x,z)+.031,z],screen=orbit.project(sole);
+      assert(screen.depth>0&&screen.y>0&&screen.y<H,'feet in view');
+      for(let j=1;j<=22;j++){
+        const [u,v,w]=add(sole,add(orbit.eye,sole,-1),j/22);
+        assert(v>=walkFloor(s.mesh,u,w),'ridge in front of a boot');
+      }
+    }
+    const pose=suitTransforms(s);
+    for(const model of [suitModel(),readSurfaceModel(modelFiles.explorer,'explorer')]){
+      for(const foot of [6,12]){
+        const key=(foot-1)*9,at=3*foot;
+        let low=Infinity;
+        for(let j=0;j<model.bones.length;j++){
+          if(model.bones[j]!==foot+1||model.src[j*12+1]>-.114)continue;
+          const [x,y,z]=model.src.slice(j*12,j*12+3);
+          const [u,v,w]=[0,1,2].map(i=>pose.offsets[at+i]+x*pose.spin[key+i]+y*pose.spin[key+i+3]+z*pose.spin[key+i+6]);
+          low=min(low,v-walkFloor(s.mesh,u,w));
+        }
+        assert(low>-.018&&low<.018,'tread sits on sloping terrain, clearance '+low);
+      }
+    }
+    for(const grade of [-1.25,-.84,-.31,.29,.52,.87,1.15]){
+      const floor=(x,z)=>x*.23+grade*z;
+      const stance=suitBootFit(floor,0,0,1,0,0);
+      const step=suitBootFit(floor,0,0,1,0,.103);
+      assert(step.foot[1]-stance.foot[1]>.08,'stepping uphill still lifts the boot');
+    }
+    suitEnd(s);
+    const wanted=s.yaw;
+    s.yaw=1.23;s.tilt=-.77;
+    location.hash='#visit=proxima-b'+walkHash();applyLink();
+    assert(abs(visit.walk.yaw-1.23)<.00001&&abs(visit.walk.tilt+.77)<.00001,'respect saved camera');
+    const next=tripDestination(visit.walk,q);
+    assert(abs(shortAngle(next.yaw-wanted))<.00001,'arrive facing the same direction from a map flight');
+  }
+  {
+    location.hash='#visit=proxima-landing&start=ground&at=29.6878,85.21577';applyLink();
+    const s=visit.walk;
+    assert.equal(s.planet.daylight,1);
+    assert.equal(bRidgeLight(s),0,'a distant ridge blocks the low star above the valley');
+    const h=s.planet.horizon;
+    assert.equal(bRidgeLight(s),0);assert.equal(h,s.planet.horizon);
+    location.hash='#visit=proxima-landing&zone=twilight&start=ground';applyLink();
+    assert.equal(bRidgeLight(visit.walk),1,'the open basin catches direct light');
+  }
+  {
+    location.hash='#visit=proxima-b&view=surface&descent=1&t=0&entry=1.42,0.79,0.104,-0.143';applyLink();
+    const s=visit.walk,c=walkCamera(s,216,144);
+    const shifted={...c,offX:19,offY:-16};
+    const a=orbitPixels(s,shifted,216,144),b=orbitPixels(s,{...c,offX:0,offY:0},216,144);
+    let peak=0;
+    for(let y=1;y<127;y++)for(let x=20;x<215;x++)for(let k=0;k<4;k++){
+      const i=4*(y*216+x)+k;
+      peak=max(peak,abs(a[i]-b[i+4*(16*216-19)]));
+    }
+    assert(peak<2,'a shifted software camera must translate the same globe');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const [oldW,oldH,oldStill]=[W,H,still];still=false;
+    for(const [w,h,site] of [[1280,720,'olympus-mons'],[320,568,'valles-marineris'],[820,840,'hellas-planitia']]){
+      W=w;H=h;
+      location.hash='#visit='+site;applyLink();frameAtlas();visitHud();
+      const c=getCam(),frame=marsFrame(visit.time),at=marsProbe(c),pos=c.projectWorld(worldPosition(mars));
+      const size=R*.768;
+      assert.equal(visitDestination(),pointDescent,'offer a descent at the Mars altimeter');
+      $('#inward').onclick();
+      const s=visit.walk,f=s.flight,cam=walkCamera(s,w,h);
+      assert(f.show==='descent'&&!f.approach.up);assert.equal(s.light,3);
+      const basis=passFrame(s);
+      assert(abs(f.height-3.2*marsDatum+1.66)<.001);
+      for(const [x,y] of [[0,0],[-.93,.22],[.59,-.71],[.48,.08],[0,-.994]]){
+        const expected=marsCoords(globeRay(c,x,y),frame);
+        const d=norm(add(add(orbitAxis(cam),cam.right,(pos.x+x*size-W*.5)/cam.focal),cam.up,(H*.5-pos.y+y*size)/cam.focal));
+        const out=[];
+        assert(passHit(basis,...d,out));
+        const n=moonFrame(expected.lat,expected.lon).n;
+        assert(hypot(...add(out,n,-1).slice(0,3))<1e-7,'match Viking + MOLA projection across the disk');
+      }
+      assert(abs(dot(basis.sun,basis.q.n)-dot(frame.sun,c.back))<1e-7,'match the lighting at the crosshair');
+      advanceWalk(s,7.41);moonPause(s);const mid=walkHash();
+      assert(mid.includes('descent=1')&&mid.includes('play=0'));
+      location.hash='#visit='+site+'&phase='+visit.time+mid;applyLink();
+      const u=visit.walk,v=u.flight;
+      assert(v.paused&&abs(v.height-f.height)<.001&&abs(u.zoom-s.zoom)<.0001);
+      assert.equal(u.light,3);moonPause(u);advanceWalk(u,12);
+      const q=expeditionPoint(u);
+      assert(!u.flight&&abs(q.lat-at.lat)<1e-6&&abs(q.lon-at.lon)<1e-6);
+      assert(u.ground.survey(u.x,u.z).spacing>0,'retain measured MOLA relief');
+      assert(abs(dot(marsAxis.sun,c.back)-u.sun[1])<1e-7);
+      liftWalk();assert(u.flight.approach.up);
+      advanceWalk(u,8);assert(!visit.walk);
+      assert(dot(getCam().back,c.back)>1-1e-8,'return to the Mars crosshair');
+    }
+    [W,H,still]=[oldW,oldH,oldStill];frameAtlas();
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const here='#visit=jezero&light=globe&start=ground&phase=0&camera=suit';
+    location.hash=here;applyLink();
+    const s=visit.walk;
+    assert.equal(s.light,3);assert.equal(marsLightLabel(s),'Night side');
+    assert(s.solar.night>.999&&s.solar.daylight===0);
+    assert(s.solar.ray[1]<0&&s.sun[1]>.03,'preserve true ray and a finite shadow projection');
+    const off=s.solar;
+    const test=passFrame(s),v=test.sun;
+    const eclipse=walkHash();
+    assert([...s.sun,...off.ray,...off.exposure].every(Number.isFinite));
+    for(const expected of [0,1,2,3]){
+      walkClock(s);assert.equal(s.light,expected);
+      assert.equal(!!s.solar,expected===3);
+    }
+    assert(abs(dot(s.solar.ray,off.ray)-1)<1e-10);
+    location.hash='#visit=mars&phase=0'+eclipse;applyLink();
+    const u=visit.walk;
+    assert(u.solar?.night>.999&&u.exterior);
+    suitEnd(u);expeditionAir(u,1300000,6);
+    for(let i=0;i<12;i++){
+      expeditionAdvance(u,124367,792033);expeditionFollow(u);
+      const q=passFrame(u);
+      assert(hypot(...add(q.sun,v,-1))<1e-6,'the solar direction stays fixed in world coordinates during a long flight');
+      assert(u.solar.daylight>=0&&u.solar.daylight<=1);
+    }
+    location.hash='#visit=olympus-mons';applyLink();frameAtlas();visitHud();
+    $('#inward').onclick();const r=visit.walk;
+    walkClock(r);assert.equal(r.light,0);
+    assert(walkHash().includes('light=morning'));
+    seekPlanetTrip(r,0);moonBrake(r);
+    assert.equal(r.flight.ortho,1);advanceWalk(r,.36);assert.equal(r.flight.ortho,0);
+    assert(!r.flight.chart);
+    location.hash='';applyLink();
+    console.log('Mars and Proxima b descents, shared views, landings, globe lighting and orbital returns passed.');
+  }
+  {
+    const prime=t=>keepSurfaceTile(t,unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const t of [...marsWindows,jezeroBasin,jezeroTiles[0]])prime(t);
+    const p=groundFrame(18.44462715,77.45088572,marsDatum);
+
+    const old=[W,H,still],picker=$('#walk-picker');
+    picker.showModal=()=>picker.open=true;picker.close=()=>picker.open=false;
+    W=1280;H=720;still=false;
+    $('#walk-pick').onclick();$('#walk-fly').onclick();$('#land-jezero').onclick();
+    const s=visit.walk,f=s.flight;
+    assert.equal(f?.show,'descent','Fly in starts above Mars');
+    assert(f.height>1e7&&s.solar?.daylight===1&&f.approach.lock);
+    assert(Math.abs(walkCamera(s,W,H).forward[1]+1)<1e-7);
+    const start=expeditionPoint(s);
+    let last=Infinity,closest=Infinity,hash;
+    for(const at of [0,5,9,10.25,11.5,12.7,13.15,14,15,16,17.6,19,20.2]){
+      seekPlanetTrip(s,at);
+      const pos=expeditionPoint(s),distance=moonLeg(start,pos).angle*marsDatum;
+      assert(f.height<=last+.000001);last=f.height;
+      if(at===11.5)assert(distance>200,'approach across actual surveyed ground');
+      if(at>=13.15){
+        const o=s.spots[0],r=hypot(o.x-s.x,o.z-s.z);
+        assert(r<=closest+.001&&r>5.9,'close on Perseverance without reaching the vehicle');closest=r;
+        for(const [w,h] of [[1280,720],[320,568],[568,320]]){
+          const c=walkCamera(s,w,h);
+          for(const v of [-1.8,1.8])for(const height of [0,2.1]){
+            const p=c.project([o.x+v,walkFloor(s.mesh,o.x,o.z)+height,o.z]);
+            assert(p.depth>0&&p.x>w*.05&&p.x<w*.95&&p.y>h*.19&&p.y<h*.77,'keep the rover in frame throughout the approach');
+          }
+        }
+      }
+      if(at===14)hash=walkHash();
+    }
+    assert(abs(closest-5.92)<.01);
+    const goal=expeditionPoint(s);
+    location.hash='#visit=mars&phase='+visit.time+hash;applyLink();
+    const linked=visit.walk;
+    assert(linked.flight.paused&&linked.flight.approach.lock);
+    seekPlanetTrip(s,14);
+    assert(moonLeg(expeditionPoint(s),expeditionPoint(linked)).angle*marsDatum<.01,'restore at the same point on the approach');
+    assert(abs(s.yaw-linked.yaw)<.00001&&abs(s.tilt-linked.tilt)<.00001);
+    moonPause(linked);advanceWalk(linked,9);
+    assert(!linked.flight&&moonLeg(goal,expeditionPoint(linked)).angle*marsDatum<.02);
+    assert.equal(linked.planet.sol,13);
+    assert.equal(linked.light,3);
+    endWalk();
+    $('#walk-pick').onclick();$('#walk-fly').onclick();$('#land-proxima-b').onclick();
+    assert.equal(visit.walk.flight.show,'descent');assert(visit.walk.flight.height>2e7);
+    finishDescent(visit.walk);assert(!visit.walk.flight);
+    endWalk();$('#walk-now').onclick();[W,H,still]=old;
+  }
+  {
+    const cold=query=>earlyMarsTiles(new URLSearchParams(query)).join(',');
+    for(const q of ['visit=phobos-transit','visit=mars&transit=phobos','near=mars&transit=phobos&walk=2,3,0,0,1,0,0']){
+      assert.equal(cold(q),'jezero-4,jezero-rings-4');
+      assert.equal(cold(q+'&layers=0111'),'');
+    }
+    assert.equal(cold('visit=three-forks&tube=10'),'jezero-7,jezero-rings-7');
+    assert.equal(cold('visit=three-forks&at=18,77&walk=0,0,0,0,1,0,0'),'');
+  }
+  {
+    const pair=[jezeroBasin,marsWindows[0]],whole=pair.map(t=>unpackPlanetHeight(surfaceFiles[surfaceFile(t)].data,t));
+    for(const id of [4,7]){
+      const key='jezero-rings-'+id,file=surfaceFiles[key],rings=decodeApproach(file.data,key),tile=jezeroTiles[id];
+      file.check(readMoonRegion(file.data,approachWindows[key].samples,1,1));
+      assert.throws(()=>decodeApproach(file.data,'jezero-rings-'+(id===4?7:4)),'reject another site');
+      assert.throws(()=>decodeApproach(file.data.subarray(0,file.data.length-1400),key),'reject short tone patch');
+      for(const [i,grid] of [rings.basin,rings.coarse].entries()){
+        for(let j=0;j<grid.length;j++)if(grid[j]!==-32767)assert.equal(grid[j],whole[i][j]);
+      }
+      assert(rings.patch.data.every((v,i)=>v===tonePatches.get(id)[i]),'full field agrees with every 1 m brightness sample');
+      const points=id===4?[marsLanding(new URLSearchParams('sol=396'),'mars').origin]:
+        depotSamples.map((_,i)=>{const q=depotSite(i);return groundFrame(q.lat,q.lon,marsDatum)});
+      surfaceRegions.clear();
+      keepSurfaceTile(tile,unpackPlanetHeight(surfaceFiles[surfaceFile(tile)].data,tile));
+      for(const p of points){
+        const a=jezeroPixel(p),{left,top}=rings.patch.cell;
+        assert(abs(a.x-left-64)<38&&abs(a.z-top-64)<38);
+        const local=marsGround(p,rings);
+        pair.forEach((t,i)=>keepSurfaceTile(t,whole[i]));
+        const global=marsGround(p);
+        assert(local.approach&&!global.approach);
+        for(const [x,z] of [[0,0],[44,-28],[-68,4]]){
+          const mesh=g=>fieldMesh(g,34,.25,14,x,z,null);
+          const v=mesh(local).verts,w=mesh(global).verts;
+          assert(v.every((n,k)=>n===w[k]),'same ground and normals around each observing position');
+          assert.deepEqual(local.survey(x,z),global.survey(x,z));
+        }
+        if(id===7)for(const q of depotSamples){
+          const [x,z]=surfaceXZ(p,q);
+          assert.deepEqual(local.survey(x,z),global.survey(x,z),'tube height from any arrival');
+        }
+        pair.forEach(t=>surfaceRegions.delete(surfaceFile(t)));
+      }
+    }
+    surfaceRegions.clear();
+    console.log('Full and compact grids agree at the transit site and all ten sample tubes.');
+  }
+  {
+    listeners.motion({matches:false});
+    for(const outside of [false,true]){
+      location.hash='#visit=change-4&view=surface&start=ground&walk=16,19,0,-1.49,1,0,0'+(outside?'&camera=suit&pose=0,0,1':'');applyLink();
+      const s=visit.walk;
+      let steps=0;
+      function checkSole(print,boot){
+        assert(hypot(print.x-boot[0],print.z-boot[1])<1e-5,'print centered on actual sole');
+        assert(hypot(boot[2],boot[3])>.91,'stamp the supporting boot only');
+        assert(abs(shortAngle(print.yaw-Math.atan2(boot[3],boot[2])))<1e-4,'tread follows the boot angle');
+      }
+      for(let i=0;i<182;i++){
+        const sign=s.foot,n=s.prints.length;
+        walkStep(s,1/(i%4===0?30:60),0,1,i>=61&&i<119);
+        if(s.prints.length>n){
+          steps++;checkSole(s.prints.at(-1),suitFootContact(suitTransforms(s))[sign===1?1:0]);
+        }
+      }
+      assert(steps>=9&&steps<=13,'steps continue smoothly through changes of speed');
+      const n=s.prints.length;
+      assert(walkJump(s));for(let i=0;i<100;i++)walkStep(s,1/60,0,0);
+      assert(s.air>0&&s.prints.length===n,'no impressions while airborne');
+      for(let i=0;i<60;i++)walkStep(s,1/60,0,0);
+      assert(!s.air&&s.prints.length===n+2,'land with two feet');
+      const pair=suitFootContact(suitTransforms(s));
+      checkSole(s.prints.at(-2),pair[0]);checkSole(s.prints.at(-1),pair[1]);
+      endWalk();
+    }
+    console.log('Both cameras stamp the planted sole. Jumps leave a matched pair at touchdown.');
+  }
+  {
+    listeners.motion({matches:false});
+    location.hash='#visit=change-4&view=surface&start=ground&walk=16,19,0,-1.49,1,0,0&camera=suit&pose=0,0,1';applyLink();
+    const s=visit.walk;
+    assert(!s.dust,'no particle allocation before contact');
+    walkJump(s);
+    for(let i=0;i<150&&(s.air||s.vy);i++){
+      assert(!s.dust,'no spurts in midair');
+      walkStep(s,1/60,0,0);
+    }
+    assert(s.dust?.count>100&&s.dust.count<=grainLimit,'soft landing spray');
+    const a=s.dust.points.slice(),n=s.dust.count;
+    for(const gravity of [1.62,3.71,9.81]){
+      s.dust.points.set(a);s.dust.count=n;
+      const planet=s.planet;
+      if(gravity>2)s.planet={gravity,origin:s.world?.origin};
+      const dt=.01;settleDust(s,dt);
+      const v=s.dust.points;
+      assert.equal(n,s.dust.count);
+      for(let i=0;i<n*12;i+=12){
+        assert(abs(v[i]-a[i]-dt*a[i+3])<.00001,'horizontal velocity');
+        assert(abs(v[i+1]-a[i+1]-dt*(a[i+4]-.5*dt*gravity))<.00001,'height under local gravity');
+        assert(abs(v[i+4]-a[i+4]+dt*gravity)<.00001,'vertical velocity');
+      }
+      for(let j=0;j<220&&s.dust.count;j++){
+        settleDust(s,.02);
+        for(let i=0;i<s.dust.count*12;i+=12)assert(v[i+1]>=walkFloor(s.mesh,v[i],v[i+2])-.0001,'no visible grains under the ground');
+      }
+      assert(!s.dust.count,'all grains settle');s.planet=planet;
+    }
+    for(let i=0;i<240;i++){
+      walkStep(s,.022,0,1,true);settleDust(s,.022);
+      assert(s.dust.count<=grainLimit);
+    }
+    assert(s.dust.count>5);
+    const points=s.dust.points;assert(points.every(Number.isFinite));
+    listeners.motion({matches:true});settleDust(s,.01);
+    assert(!s.dust.count,'respect reduced motion');
+    for(let i=0;i<64;i++)walkStep(s,1/60,1,0);
+    assert(!s.dust.count);
+    endWalk();listeners.motion({matches:false});
+    console.log('Bounded grains follow local gravity, collide with terrain and respect reduced motion.');
+  }
+  {
+    listeners.motion({matches:false});
+    location.hash='#visit=change-4&view=surface&walk=12.23,4.54,-0.682,-0.152,1,0,1&camera=suit&pose=2.036,-0.25,1&rover=12.12,-.965,2.539,0';
+    applyLink();
+    const s=visit.walk;
+    const before=suitTransforms(s),boots=suitFootContact(before),y=before.visor[1];
+    walkJump(s);for(let i=0;i<150&&(s.air||s.vy);i++)advanceWalk(s,1/60);
+    let depth=0,peak=0,last=y;
+    for(let i=1;i<=45;i++){
+      advanceWalk(s,1/60);const pose=suitTransforms(s),anchor=pose.visor[1];
+      assert(abs(last-anchor)<.042,'weight follows through without stepping the visor down');
+      if(y-anchor>depth){depth=y-anchor;peak=i}
+      last=anchor;
+      const contact=suitFootContact(pose);
+      for(let j=0;j<2;j++)assert(hypot(boots[j][0]-contact[j][0],boots[j][1]-contact[j][1])<.0001,'keep both boots fixed as the knees bend');
+    }
+    assert(depth>.098&&depth<.19&&peak>=6&&peak<=11,'a brief knee bend absorbs the landing');
+    assert(abs(y-last)<.00001&&!s.touchdown,'settle back to standing without extra frames');
+    walkJump(s);for(let i=0;i<145&&(s.air||s.vy);i++)advanceWalk(s,1/60);
+    advanceWalk(s,.07);assert(s.touchdown?.bend>0);
+    listeners.motion({matches:true});advanceWalk(s,.04);
+    assert(!s.touchdown&&abs(suitTransforms(s).visor[1]-y)<.0001);
+    listeners.motion({matches:false});endWalk();
+    console.log('Landing response flexes the knees with a fixed contact pair and no residual motion.');
+  }
+  {
+    const pts=new Float32Array([0,0,-1,0,.3,0,.044,.75,1,.75,.62,-2]);
+    const s={dust:{count:1,points:pts},exterior:{}},cam={eye:[0,0,0],right:[1,0,0],up:[0,1,0],forward:[0,0,-1]};
+    const color=new Uint8ClampedArray(4096),z=new Float32Array(1024).fill(2);
+    const raster=()=>dustPixels(s,cam,color,z,32,32,115,()=>.72);
+    raster();assert(color.every(k=>k===0),'the near leg blocks the dust');
+    z.fill(.32);raster();
+    assert(color.some(k=>k>32),'lit dust stands out above the surface');
+    const center=(16+16*32)*4;
+    assert(color[center]>color[center+1]&&color[center+1]>color[center+2],'use local soil color');
+    pts[2]=.1;color.fill(0);raster();
+    assert(!color.some(k=>k),'no scattering behind the camera');
   }
   console.log('Continuous navigation checks passed.');
 }

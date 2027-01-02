@@ -2,6 +2,7 @@
 // Interpretive reconstructions in local meters. Only the central lander is
 // placed at survey coordinates. Secondary hardware is positioned for study.
 function walkHardware(s,includeRover=true){
+  if(s.planet)return expeditionHardware(s);
   if(s.index===3)return blueGhostHardware(s);
   const kit=craftKit();
   const {vtx,X,Y,Z,al,ink,rim,shell,white,joint,foil,dark,box,tube,strut,collar,face,dish}=kit;
@@ -230,6 +231,7 @@ function miniCamera(s){
   return [p.x+.217*b+.056*a,walkFloor(s.mesh,p.x,p.z)+.335,p.z-.217*a+.056*b];
 }
 function walkVehicle(s){
+  if(s.sortie)return rotorTriangles(s);
   if(s.index===2){
     if(s.cameraModel?.mesh===s.mesh)return s.cameraModel.data;
     const kit=craftKit(),p=s.spots[1],yaw=Math.atan2(-p.x,p.z),a=cos(yaw),b=sin(yaw);
@@ -262,15 +264,20 @@ function walkVehicle(s){
 // are generated in world-space tiles with a repeatable seed per site.
 // Write triangles straight into the GPU format. Reuse the same small
 // scratch space for every stone instead of building arrays per facet.
+const stoneBounds=new WeakMap();
 function walkStoneBuffer(sides){
   return {
     data:new Float32Array(sides*9*12),length:0,
-    point:new Float64Array(15*8),
-    finish(){return this.data.subarray(0,this.length)}
+    point:new Float64Array(15*8),bounds:[],
+    finish(){
+      const data=this.data.subarray(0,this.length);
+      stoneBounds.set(data,Float32Array.from(this.bounds));
+      return data;
+    }
   };
 }
-function walkStone(s,kit,rand,x,z,w,local){
-  const y=walkFloor(s.mesh,x,z),a=rand()*TAU,c=cos(a),d=sin(a);
+function walkStone(s,kit,rand,x,z,w,local,rotation=0){
+  const y=walkFloor(s.mesh,x,z),a=rand()*TAU+rotation,c=cos(a),d=sin(a);
   const h=w*(.27+rand()*.63),depth=.44+rand()*.53,shoulder=.45+.38*rand();
   const sides=w>.24?7:5,k=101+rand()*88;
   const lean=(rand()-.5)*.42,cut=(rand()-.5)*.31;
@@ -279,6 +286,7 @@ function walkStone(s,kit,rand,x,z,w,local){
     const grown=new Float32Array(max(kit.data.length*2,kit.length+sides*9*12));
     grown.set(kit.data);kit.data=grown;
   }
+  let radius2=0;
   function point(i,u,v,t,top){
     const dx=w*u+t*lean*h,dz=w*v*depth;
     const px=x+dx*c-dz*d,pz=z+dz*c+dx*d;
@@ -288,6 +296,8 @@ function walkStone(s,kit,rand,x,z,w,local){
     p[i]=px;p[i+1]=py;p[i+2]=pz;
     p[i+3]=(px-x)*scale;p[i+4]=ny*scale;p[i+5]=(pz-z)*scale;
     p[i+6]=local?max(0,py-floor+.024):0;p[i+7]=+top;
+    // Cover both the raised shape and the lowered distant version.
+    radius2=max(radius2,dx*dx+dz*dz+max((py-y)**2,(py-y-p[i+6])**2));
   }
   // Crown, then alternating base and rim positions.
   point(0,rand()*.32-.16,rand()*.29-.145,1,true);
@@ -304,7 +314,7 @@ function walkStone(s,kit,rand,x,z,w,local){
     const scale=1/(hypot(dx,dy,dz)||1),top=p[i+7];
     out[off++]=p[i];out[off++]=p[i+1];out[off++]=p[i+2];
     out[off++]=dx*scale;out[off++]=dy*scale;out[off++]=dz*scale;
-    out[off++]=p[i+6];out[off++]=0;
+    out[off++]=p[i+6];out[off++]=kit.fade||0;
     out[off++]=(top?k:k*.57)/255;out[off++]=k*(top?.975:.551)/255;
     out[off++]=k*(top?.956:.55)/255;out[off++]=7;
   }
@@ -322,8 +332,10 @@ function walkStone(s,kit,rand,x,z,w,local){
     tri(i+8,0,next+8);tri(i,i+8,next+8);tri(i,next+8,next);
   }
   kit.length=off;
+  kit.bounds.push(off/12,x,y,z,sqrt(radius2)+.001);
 }
 function walkRocks(s){
+  if(s.planet)return fieldOutcrops(s);
   const kit=walkStoneBuffer(1080*7),rand=rng(492+s.index*71);
   for(let i=0;i<1080;i++){
     const a=rand()*TAU,r=i<330?4.3+121*rand()**1.43:45+453*sqrt(rand());
@@ -350,6 +362,7 @@ function walkRockTile(s,i,j){
   return kit.finish();
 }
 function walkRockField(s){
+  if(s.planet)return fieldGravel(s);
   const p=walkCenter(s),cx=floor(p.x/20),cz=floor(p.z/20),old=s.stones;
   const cache=old?.mesh===s.mesh?old:null;
   if(cache?.cx===cx&&cache.cz===cz)return cache.data;
@@ -359,9 +372,14 @@ function walkRockField(s){
     const k=i+','+j,tile=cache?.tiles.get(k)??walkRockTile(s,i,j);
     tiles.set(k,tile);size+=tile.length;
   }
-  const data=new Float32Array(size);
+  const data=new Float32Array(size),bounds=[];
   let offset=0;
-  for(const tile of tiles.values()){data.set(tile,offset);offset+=tile.length}
+  for(const tile of tiles.values()){
+    const g=stoneBounds.get(tile);
+    for(let k=0;k<g.length;k+=5)bounds.push(g[k]+offset/12,g[k+1],g[k+2],g[k+3],g[k+4]);
+    data.set(tile,offset);offset+=tile.length;
+  }
+  stoneBounds.set(data,Float32Array.from(bounds));
   s.stones={mesh:s.mesh,tiles,cx,cz,data};
   return data;
 }
@@ -404,124 +422,11 @@ function walkTracks(s){
   return built.data=built.buffer.subarray(0,count*72);
 }
 
-// Use one skeleton for the shadow and the close-up first-person suit.
-// Feet on opposite sides of a slope need separate ground samples.
-function walkPose(s){
-  const step=still?0:sin(s.distance*PI/.69)*min(1,s.pace*.65);
-  const tuck=min(1,s.air),ground=walkFloor(s.mesh,s.x,s.z);
-  return [-1,1].map(side=>{
-    const phase=side*step*(s.forward??1),lateral=side*step*(s.strafe??0);
-    const hip=[side*.134,.89,0],shoulder=[.26*side,1.322,.012];
-    const elbow=[(.36+.25*tuck)*side,1.085,-.09-.122*phase];
-    const glove=[(.39+.37*tuck)*side,.91+.15*tuck,-.225*phase-.22];
-    const x=side*.164-.065*lateral,z=.26*phase+.17*tuck;
-    const yaw=moonGroundYaw(s);
-    const grade=walkFloor(s.mesh,s.x+x*cos(yaw)-z*sin(yaw),s.z+x*sin(yaw)+z*cos(yaw))-ground;
-    const lift=still?0:.095*max(0,side*cos(s.distance*PI/.69))*min(1,s.pace*.65);
-    const foot=[x,.115+.205*tuck+lift+grade*(1-tuck),z];
-    const knee=[x*.59+side*.066,.476+.14*tuck+.45*(foot[1]-.115),.12*phase-.076-.26*tuck-lift];
-    return {side,hip,knee,foot,shoulder,elbow,glove};
-  });
-}
-
-// Only build the detailed lower suit when the visitor looks down.
-function walkBoots(s){
-  const yaw=moonGroundYaw(s);
-  const key=[s.x,s.z,yaw,s.air,s.pace,s.distance,s.forward,s.strafe,still].join();
-  if(s.gear?.key===key&&s.gear.mesh===s.mesh)return s.gear.data;
-  const {vtx,box,tube,Y,joint,al,dark}=craftKit(),c=cos(yaw),d=sin(yaw);
-  const x=[c,0,d],z=[-d,0,c],axes=[x,Y,z],base=walkFloor(s.mesh,s.x,s.z)+s.air;
-  const at=p=>[s.x+p[0]*c-p[2]*d,base+p[1],s.z+p[0]*d+p[2]*c];
-  const fabric=[224,219,211,10],seam=[178,176,174,10],dust=[119,113,108,10];
-  const band=[171,48,33,10],sole=[61,57,56,10],pad=[131,132,131,10];
-  const piece=(o,u,v,w,a,b,h,m)=>box(at(add(o,[u,v,w])),[a,b,h],m,axes);
-  const link=(a,b,r,m,q=r,n=14,open=false)=>tube(at(a),at(b),r,m,q,n,open);
-  function fold(a,b,r,q,n){
-    const span=add(b,a,-1);
-    let last=a,w=r;
-    for(let i=1;i<=n;i++){
-      const t=i/n,p=add(a,span,t),v=lerp(r,q,t)+(i%2?.008:-.005);
-      link(last,p,w,i===n-1?seam:fabric,v,14,true);
-      last=p;w=v;
-    }
-  }
-  link([0,.769,.029],[0,.96,.022],.188,fabric,.212,20);
-  link([0,.923,.022],[0,.986,.025],.223,seam,.229,20);
-  piece([0,.945,-.205],0,0,0,.114,.066,.019,joint);
-  // Carry the chest and its front pack beyond the lower edge, even in
-  // the tall field of view of a phone. The lit side faces the astronaut.
-  link([0,.969,.025],[0,1.278,.036],.224,fabric,.24,26);
-  link([0,1.278,.036],[0,1.403,.04],.24,seam,.209,26);
-  const chest=[0,1.287,-.17];
-  piece(chest,0,0,0,.325,.162,.127,seam);
-  piece(chest,0,.008,-.069,.276,.109,.015,fabric);
-  for(const k of [-1,1]){
-    piece(chest,.113*k,.005,-.08,.021,.086,.009,seam);
-    piece(chest,.113*k,-.012,-.085,.024,.026,.007,joint);
-    piece(chest,.113*k,-.012,-.089,.017,.017,.003,al);
-  }
-  piece(chest,0,.076,-.006,.344,.034,.138,fabric);
-  piece(chest,0,.098,-.021,.268,.014,.088,dark);
-  for(const side of [-1,1]){
-    piece(chest,side*.147,.095,-.013,.016,.009,.068,joint);
-    piece(chest,side*.147,.1,-.013,.009,.004,.06,al);
-    const a=[side*.167,1.24,-.19],b=[side*.248,1.128,-.092];
-    for(let j=0;j<13;j++){
-      const point=f=>add(add(a,add(b,a,-1),f),[side*.015,-.021,-.049],sin(PI*f));
-      link(point(j/13),point((j+1)/13),j%2?.021:.023,j%2?seam:fabric,j%2?.023:.021,9,true);
-    }
-  }
-  for(let j=-2;j<=2;j++){
-    const x=j*.047;
-    piece(chest,x,.107,-.02,.039,.004,.063,joint);
-    piece(chest,x,.112,-.017,.032,.006,.043,j===-2?band:seam);
-    piece(chest,x,.116,-.025,.022,.003,.007,j===-2?fabric:dark);
-  }
-  for(const {side,hip,knee,foot,shoulder,elbow,glove} of walkPose(s)){
-    fold(hip,knee,.137,.102,10);fold(knee,foot,.105,.086,9);
-    const mid=add(knee,add(hip,knee,-1),.48),thigh=norm(add(hip,knee,-1));
-    link(mid,add(mid,thigh,.047),.132,band,.134,18);
-    link(add(knee,[0,-.07,-.023]),add(knee,[0,.019,-.03]),.099,pad,.113,18);
-    link(add(knee,[0,.019,-.03]),add(knee,[0,.076,-.013]),.113,seam,.101,18);
-    link(add(knee,[0,.006,-.03]),add(knee,[0,.013,-.03]),.114,dust,.115,18);
-    link(add(mid,thigh,.061),add(mid,thigh,.068),.134,band,.133,18);
-    // Rounded overshoe with a stepped rubber sole and two woven straps.
-    const boot=(y,a,b,r,m,q=r)=>link(add(foot,[0,y,a]),add(foot,[0,y,b]),r,m,q,14);
-    piece(foot,0,-.084,-.052,.188,.055,.306,sole);
-    piece(foot,0,-.059,-.059,.193,.031,.297,dust);
-    boot(-.018,.083,-.171,.091,dust,.099);
-    boot(-.018,-.171,-.21,.099,pad,.079);
-    boot(-.018,-.21,-.222,.079,dust,.018);
-    boot(-.018,-.106,-.126,.102,sole);
-    piece(foot,.06*side,.063,-.116,.029,.011,.035,al);
-    link(add(foot,[0,-.034,0]),add(foot,[0,.113,0]),.099,dust,.107,14);
-    link(add(foot,[0,.079,0]),add(foot,[0,.097,0]),.109,sole,.11,14);
-    fold(shoulder,elbow,.113,.092,7);fold(elbow,glove,.09,.062,7);
-    const axis=norm(add(glove,elbow,-1));
-    link(add(glove,axis,-.046),glove,.077,joint,.075,14);
-    link(add(glove,axis,-.028),add(glove,axis,-.012),.078,band,.078,14);
-    const palm=add(glove,[side*.006,-.061,-.062]);
-    link(glove,palm,.069,fabric,.062,16);
-    const thumb=add(palm,[-side*.066,.04,-.026]);
-    link(add(glove,[-side*.031,0,-.026]),thumb,.029,fabric,.022,10);
-    link(thumb,add(thumb,[-side*.009,-.011,-.042]),.022,pad,.013,10);
-    for(let j=0;j<4;j++){
-      const a=add(palm,[side*(j-1.5)*.023,(j-1.5)*.013,-.002]);
-      const b=add(a,[side*.005,-.024,-.046+.007*abs(j-2)]);
-      const tip=add(b,[-side*.017,-.03,-.025]);
-      link(a,b,.019,fabric,.017,10);link(b,tip,.017,pad,.014,10);
-      link(tip,add(tip,[-side*.012,-.009,-.004]),.014,pad,.007,8);
-    }
-  }
-  const data=new Float32Array(vtx);
-  s.gear={key,mesh:s.mesh,data};return data;
-}
-
 // Shadow caster for the first-person observer. The torso stays vertical
 // while the legs articulate about the hips and knees. Never draw it over
 // the visor. Its separation from the terrain follows the jump trajectory.
 function walkSuit(s){
-  if(walkRemote(s))return walkExplorer(s);
+  if(walkRemote(s)||s.exterior)return walkExplorer(s);
   const yaw=moonGroundYaw(s);
   const {vtx,box,tube,Y,white}=craftKit(),c=cos(yaw),d=sin(yaw);
   const axis=[c,0,d],aft=[-d,0,c],base=walkFloor(s.mesh,s.x,s.z)+s.air;
@@ -543,105 +448,6 @@ function walkSuit(s){
     pack(foot[0],foot[1]-.022,foot[2]-.06,.191,.162,.322);
   }
   return new Float32Array(vtx);
-}
-
-// Visible only from the mobile camera. This is the virtual visitor,
-// not a crew member of the uncrewed Chang’e missions.
-function walkExplorer(s){
-  const yaw=s.bootView.yaw,key=[s.x,s.z,yaw].join();
-  if(s.explorer?.mesh===s.mesh&&s.explorer.key===key)return s.explorer.data;
-  const {vtx,vertex,box,tube,ink,al,rim,white,joint,dark,shell}=craftKit();
-  const fabric=[221,218,210,10],seam=[159,156,148,10],dust=[119,117,115,10];
-  const stripe=[190,54,36,10],valve=[39,82,126,1],visor=[186,123,38,9];
-  const c=cos(yaw),d=sin(yaw),base=walkFloor(s.mesh,s.x,s.z);
-  const X=[c,0,d],Y=[0,1,0],Z=[-d,0,c],axes=[X,Y,Z];
-  const at=(x,y,z)=>[s.x+x*c-z*d,base+y,s.z+x*d+z*c];
-  const panel=(x,y,z,w,h,b,m)=>box(at(x,y,z),[w,h,b],m,axes);
-  const limb=(a,b,r,m=fabric,q=r,n=12)=>tube(at(...a),at(...b),r,m,q,n);
-  const line=(pts,r,m)=>{for(let j=1;j<pts.length;j++)limb(pts[j-1],pts[j],r,m,r,7)};
-  function shellPart(x,y,z,w,h,b,m,left=-PI,right=PI,low=-PI/2,high=PI/2,segments=14,rows=9){
-    const ring=[];
-    for(let j=0;j<=rows;j++){
-      const t=lerp(low,high,j/rows),prior=ring.slice();
-      for(let i=0;i<=segments;i++){
-        const a=lerp(left,right,i/segments),u=sin(a)*cos(t),v=sin(t),q=-cos(a)*cos(t);
-        const n=norm(add(add(mul(X,u/w),Y,v/h),Z,q/b));
-        ring[i]=[at(x+w*u,y+h*v,z+b*q),n,i/segments,j/rows,m];
-        if(i&&j)for(const p of [prior[i-1],ring[i-1],ring[i],ring[i],prior[i],prior[i-1]])vertex(...p);
-      }
-    }
-  }
-  function sleeve(a,b,r,q,folds){
-    let last=a,h=r;
-    for(let j=1;j<=folds;j++){
-      const t=j/folds,p=a.map((value,i)=>lerp(value,b[i],t));
-      const size=lerp(r,q,t)+(j%2?.009:-.004);
-      limb(last,p,h,j===folds?seam:fabric,size);
-      last=p;h=size;
-    }
-  }
-  panel(0,1.15,.237,.49,.66,.268,fabric);
-  panel(0,1.478,.239,.49,.028,.274,joint);
-  panel(0,1.565,.239,.46,.15,.258,fabric);
-  panel(0,1.16,.372,.404,.543,.014,seam);
-  panel(0,1.19,.383,.361,.429,.014,fabric);
-  limb([-.153,1.59,.269],[-.167,1.94,.28],.005,al);
-  shellPart(0,1.075,0,.264,.376,.207,fabric);
-  limb([0,.87,0],[0,1.34,0],.225,fabric,.265);
-  limb([0,.926,0],[0,.969,0],.247,seam);
-  // Pressure collar, helmet, gasket and gold visor.
-  limb([0,1.364,0],[0,1.456,0],.247,fabric,.202,20);
-  limb([0,1.432,0],[0,1.494,0],.195,joint,.197,24);
-  limb([0,1.462,0],[0,1.478,0],.204,rim,.204,24);
-  shellPart(0,1.635,-.019,.218,.211,.227,fabric,-PI,PI,-PI/2,PI/2,24,14);
-  shellPart(0,1.633,-.028,.225,.217,.23,dark,-1.26,1.26,-.77,.76,26,14);
-  shellPart(0,1.633,-.031,.227,.22,.233,visor,-1.17,1.17,-.682,.67,26,14);
-  shellPart(0,1.633,-.027,.231,.224,.258,shell,-1.26,1.26,.635,.76,26,2);
-  panel(0,1.272,-.254,.342,.187,.124,fabric);
-  panel(0,1.285,-.322,.303,.124,.017,dark);
-  panel(0,1.301,-.333,.144,.05,.009,joint);
-  for(let j=-3;j<=3;j++)panel(.035*j,1.251,-.335,.018,.013,.009,j<0?rim:shell);
-  for(const k of [-1,1]){
-    limb([k*.191,1.64,-.071],[k*.237,1.64,-.071],.065,seam);
-    limb([k*.229,1.64,-.071],[k*.24,1.64,-.071],.041,shell);
-    panel(.179*k,1.15,.379,.035,.64,.025,seam);
-    panel(.18*k,1.405,.013,.061,.043,.476,fabric);
-    panel(.176*k,1.344,-.226,.051,.151,.026,joint);
-    const port=[.1*k,1.076,-.241];
-    limb([.1*k,1.076,-.14],port,.05,joint);
-    limb(port,[.1*k,1.076,-.27],.039,k===1?stripe:valve);
-    line([[k*.1,1.074,-.27],[k*.129,1.01,-.298],[k*.21,.944,-.262],
-      [k*.259,.928,-.121],[k*.244,.975,.176]],.018,seam);
-    const shoulder=[k*.273,1.319,0],elbow=[k*.373,1.086,-.07],wrist=[k*.305,.952,-.29];
-    shellPart(...shoulder,.121,.124,.127,fabric);
-    sleeve(shoulder,elbow,.114,.091,8);
-    const lerpArm=t=>shoulder.map((v,j)=>lerp(v,elbow[j],t));
-    limb(lerpArm(.27),lerpArm(.41),.121,stripe,.117);
-    sleeve(elbow,wrist,.094,.079,8);
-    limb(wrist,[k*.295,.939,-.32],.075,joint);
-    shellPart(k*.285,.926,-.349,.065,.069,.085,fabric);
-    for(let j=0;j<4;j++){
-      const u=k*(.248+.023*j);
-      limb([u,.909,-.381],[u,.87,-.421+j*.006],.016,seam,.014,7);
-    }
-    limb([k*.248,.967,-.346],[k*.218,.94,-.403],.022,seam,.017,7);
-    const foot=[k*.181,.123,.042*k],contact=at(...foot);
-    const ground=walkFloor(s.mesh,contact[0],contact[2])-base;
-    foot[1]+=ground;
-    const knee=[k*.181,.493,-.064+.016*k],hip=[k*.134,.909,0];
-    sleeve(hip,knee,.13,.106,10);
-    sleeve(knee,foot,.104,.089,10);
-    shellPart(knee[0],knee[1],knee[2]-.062,.097,.107,.062,seam);
-    panel(k*.239,.716,-.021,.088,.191,.175,fabric);
-    panel(k*.254,.791,-.021,.075,.046,.189,seam);
-    panel(foot[0],ground+.059,foot[2]-.054,.199,.079,.322,dust);
-    panel(foot[0],ground+.028,foot[2]-.054,.205,.033,.339,dark);
-    shellPart(foot[0],ground+.098,foot[2]-.076,.103,.087,.151,seam);
-    limb(foot,[foot[0],ground+.211,foot[2]],.106,seam,.101);
-  }
-  const data=new Float32Array(vtx);
-  s.explorer={key,mesh:s.mesh,data};
-  return data;
 }
 
 // Stylized joints, protective jackets, power lines and a scoop.

@@ -7,7 +7,11 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="web/atlas.css?v=f722afc52db7">
+<link rel="preload" as="script" href="web/sky.js?v=bbc89efa202f">
+<link rel="preload" as="script" href="web/moon.js?v=abb44847afdc">
+<link rel="preload" as="script" href="web/missions.js?v=7df622c28c86">
+<link rel="preload" as="script" href="web/explore.js?v=39ec2ff7ea29">
+<link rel="stylesheet" href="web/atlas.css?v=7887f42d7c9d">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -88,8 +92,8 @@
         <i data-icon="play"></i><span>Play flight</span><small id="sunrise-length"></small>
       </button>
     </div>
-    <button id="walk-pick" aria-haspopup="dialog" aria-controls="walk-picker" aria-label="Moonwalk · Choose a landing site">
-      <i data-icon="walk"></i><span>Moonwalk</span><small>Choose a landing site</small><i data-icon="step"></i>
+    <button id="walk-pick" aria-haspopup="dialog" aria-controls="walk-picker" aria-label="Landings · Moon, Mars and Proxima b">
+      <i data-icon="walk"></i><span>Landings</span><small>Moon · Mars · Proxima b</small><i data-icon="step"></i>
     </button>
   </div>
   <figure id="eht-figure" hidden>
@@ -203,6 +207,10 @@
       <span>Sunrise</span>
     </button>
     <div id="lunar-sites" role="group" aria-label="Lunar landing sites" hidden></div>
+    <div id="planet-landing" hidden>
+      <button id="planet-land" title="Explore on foot"><i data-icon="walk"></i><span>Land at Jezero</span></button>
+      <button id="planet-pin" title="Land at the crosshair"><i data-icon="locate"></i>Land here</button>
+    </div>
     <button id="walk-enter" hidden title="Explore on foot in first person"><i data-icon="walk"></i><span>Land here</span><small>Moonwalk</small><i data-icon="inward"></i></button>
     <div id="orbit-map" class="glass" role="group" aria-label="Ground tracks" hidden>
       <div id="orbit-map-title"><span>Ground tracks</span><span id="orbit-map-range">Last orbit</span></div>
@@ -334,13 +342,14 @@
   <section id="walk" aria-label="Moonwalk" hidden>
     <canvas id="walk-sky" aria-hidden="true"></canvas>
     <canvas id="walk-world" aria-hidden="true"></canvas>
-    <canvas id="walk-glass" tabindex="0" role="application" aria-label="Lunar surface. Move with WASD and look with the arrow keys. G to take off or land. N for the Moon map. H for controls."></canvas>
+    <canvas id="walk-glass" tabindex="0" role="application" aria-label="Lunar surface. Move with WASD and look with the arrow keys. B for suit view. P for the helmet light. G to take off or land. N for the Moon map. H for controls."></canvas>
     <div id="walk-console">
       <div id="walk-top">
         <button id="walk-orbit" title="Return to orbit · Esc"><i data-icon="orbit"></i><span>Orbit</span></button>
         <div id="walk-site"><b></b><small></small></div>
         <div id="walk-tools">
           <button id="walk-light" aria-label="Change sunlight" title="Change simulated sunlight · L"><i data-icon="dawn"></i><span>Morning</span></button>
+          <button id="walk-lamp" title="Helmet light · P" aria-label="Helmet light" aria-pressed="false" hidden><i data-icon="lamp"></i></button>
           <button id="walk-shot" title="Take a photo · C" aria-label="Take a photo"><i data-icon="camera"></i></button>
           <button id="walk-clean" title="Hide controls · I" aria-label="Hide surface controls"><i data-icon="eye"></i></button>
           <button id="walk-help" title="Controls and sources · H" aria-label="Moonwalk controls and sources"><i data-icon="help"></i></button>
@@ -352,8 +361,14 @@
         <button id="walk-follow" aria-label="Follow camera" title="Follow camera · B" aria-pressed="false"><i data-icon="orbit"></i>Follow</button>
       </div>
       <div id="moon-go" role="group" aria-label="Lunar navigation" hidden>
-        <button id="moon-map" title="Choose a destination · N"><i data-icon="orbit"></i>Moon map</button>
+        <button id="moon-map" title="Choose a destination · N"><i data-icon="orbit"></i><span>Moon map</span></button>
         <button id="moon-lift" title="Take off or land · G"><i data-icon="inward"></i><span>Take off</span></button>
+        <button id="walk-suit" title="See your astronaut · B"><i data-icon="helmet"></i><span>Suit view</span></button>
+        <button id="walk-wave" hidden>Wave</button>
+        <button id="walk-watch" hidden>Transit</button>
+        <button id="watch-play" aria-label="Play transit on foot" hidden></button>
+        <button id="walk-rotor" hidden title="Replay Ingenuity flights · Y">Ingenuity</button>
+        <button id="walk-depot" hidden title="Travel to the Three Forks sample depot">Samples</button>
         <button id="moon-hd" aria-pressed="false" hidden>HD</button>
       </div>
       <section id="epoch-panel" aria-label="Historical sky" hidden>
@@ -377,6 +392,7 @@
       <section id="moon-deck" aria-label="Lunar flight" hidden>
         <div id="moon-readings"><span id="moon-stage"></span><b id="moon-height" title="Altitude above terrain"></b><b id="moon-speed" title="Ground speed"></b></div>
         <div id="moon-progress" hidden><i></i></div>
+        <input type="range" id="pass-timeline" min="0" max="30" step="0.01" aria-label="Flight time in seconds" hidden>
         <div id="moon-manual">
           <div id="moon-throttle">
             <button id="moon-slower" title="Slower · −" aria-label="Slower"><i data-icon="minus"></i></button>
@@ -394,6 +410,131 @@
         </div>
         <small id="moon-keys">WASD fly · Drag to look · Q / E altitude · + / − speed</small>
       </section>
+      <section id="phobos-view" aria-label="Phobos transit from Jezero" hidden>
+        <header>
+          <button id="phobos-walk" title="Walk beside Perseverance · Esc"><i data-icon="walk"></i>Walk</button>
+          <div><b>Phobos transit</b><small>Jezero · 2 Apr 2022</small></div>
+          <button id="phobos-info" aria-label="Transit data and sources" title="Sources · H"><i data-icon="help"></i></button>
+        </header>
+        <div id="phobos-modes" role="group" aria-label="Transit view">
+          <button id="phobos-ground" title="Watch from the rover site · 1">Ground</button>
+          <button id="phobos-filter" title="Track the Sun · 2">Solar filter</button>
+          <button id="phobos-pair" title="Compare with Mastcam-Z frames · 3">Compare</button>
+        </div>
+        <div id="phobos-steps" role="group" aria-label="Mastcam-Z film" hidden>
+          <button id="phobos-prev" aria-label="Previous Mastcam-Z frame" title="Previous frame · ←"></button>
+          <button id="phobos-next" aria-label="Next Mastcam-Z frame" title="Next frame · →"></button>
+        </div>
+        <div id="phobos-controls">
+          <div id="phobos-readout"><time></time><span>Model</span><b></b></div>
+          <div id="phobos-clock">
+            <button id="phobos-play" aria-label="Pause transit"></button>
+            <div>
+              <canvas id="phobos-curve" width="960" height="76" aria-hidden="true"></canvas>
+              <input type="range" min="0" max="49" step="0.01" value="0" id="phobos-time" aria-label="Transit time in seconds">
+            </div>
+            <button id="phobos-speed" aria-label="Transit speed">1×</button>
+          </div>
+          <div id="phobos-jumps">
+            <button id="phobos-entry">First contact</button>
+            <button id="phobos-middle">Mid-transit</button>
+            <button id="phobos-leave">Last contact</button>
+          </div>
+        </div>
+        <img id="phobos-frames" hidden alt="" data-map="catalog/mars/mastcam-397-6354fafa2fe5.png">
+        <p id="phobos-message" role="status" hidden></p>
+        <section id="phobos-notes" hidden aria-label="About the transit">
+          <div>
+            <button id="phobos-back" aria-label="Close transit notes"><i data-icon="close"></i></button>
+            <small>PERSEVERANCE · SOL 397</small>
+            <h2>A moon in silhouette</h2>
+            <p>Phobos never hides the whole Sun here. The line shows how much of the disk it covers. That fraction differs from the change in brightness.</p>
+            <p><b>Walk</b> · Stay in the event as you move around the rover. Press K to pause and T to track the Sun again. Changing light, taking off or walking beyond 75 m ends the replay.</p>
+            <p>The rover was still at its last stop from sol 396. The sol 397 drive came later. The sky uses the rover site throughout the walk.</p>
+            <p><b>Model</b> · The position comes from <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a>. The outline follows the <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/dsk/satellites/phobos_2014_09_22.cmt" target="_blank" rel="noopener">DLR shape model</a>. Color, solar texture, viewpoint, ground dimming and exposure are simulated.</p>
+            <p><b>Compare</b> · The <a href="https://science.nasa.gov/resource/perseverance-rover-sees-solar-eclipse-on-mars/" target="_blank" rel="noopener">Mastcam-Z observation</a> comes from the left camera on Perseverance. We center the Sun, display the detector samples in grayscale and match the transit phases. The first frame is aligned to 1.88 s in the model by comparing the changing visible area. This is an estimate. Use the arrows to step through the frames. The nearest image stays on screen outside the camera sequence.</p>
+            <p><a href="https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_mastcamz_ops_raw/" target="_blank" rel="noopener">PDS images</a> · NASA/JPL-Caltech/ASU/MSSS</p>
+          </div>
+        </section>
+      </section>
+      <section id="depot-guide" hidden aria-label="Three Forks sample walk">
+        <button id="tube-back" title="Previous tube" aria-label="Previous tube">‹</button>
+        <button id="tube-log" title="Choose a tube" aria-label="Choose a tube">
+          <small></small><b></b>
+        </button>
+        <button id="tube-forward" title="Next tube" aria-label="Next tube">›</button>
+        <button id="tube-action"></button>
+      </section>
+      <section id="tube-view" hidden aria-label="Inspect a sample tube">
+        <div id="tube-orbit" aria-hidden="true"></div>
+        <button id="tube-exit" title="Return to the surface · Esc"><i data-icon="close"></i>Back to walk</button>
+        <div id="tube-rig">
+          <button id="tube-spin" title="Turn around the tube"><i data-icon="orbit"></i>Rotate</button>
+          <button id="tube-sun" title="Change sunlight · L"><i data-icon="dawn"></i><span></span></button>
+        </div>
+        <div id="tube-card">
+          <div>
+            <small id="tube-progress"></small>
+            <h2 id="tube-name"></h2>
+            <b id="tube-kind"></b>
+            <p id="tube-story"></p>
+            <dl>
+              <div><dt>Dropped</dt><dd id="tube-sol"></dd></div>
+              <div><dt>Seal → grip</dt><dd id="tube-bearing"></dd></div>
+              <div><dt>Tube ID</dt><dd id="tube-id"></dd></div>
+            </dl>
+            <button id="tube-next"></button>
+            <p id="tube-source">Estimated location · 3D model<br>Photo by NASA/JPL-Caltech/MSSS</p>
+          </div>
+          <button id="tube-image" aria-label="Open all ten WATSON photos">
+            <img id="tube-plate" alt="Perseverance sample tubes photographed by WATSON" data-map="catalog/mars/pia25738-d617e743a566.jpg">
+            <small>WATSON</small>
+          </button>
+        </div>
+        <div id="tube-montage" hidden>
+          <div>
+            <div><b>Three Forks · WATSON</b><button id="tube-collapse">Close photos</button></div>
+            <div id="tube-strip"><img alt="All ten sample tubes in the order they were deposited"><i></i></div>
+            <p><span></span> · <a href="https://science.nasa.gov/photojournal/watsons-photomontage-of-mars-sample-depot/" target="_blank" rel="noopener">PIA25738</a> · NASA/JPL-Caltech/MSSS</p>
+          </div>
+        </div>
+      </section>
+      <section id="air-console" aria-label="Ingenuity flight replay" hidden>
+        <div id="air-caption">
+          <b></b><span></span>
+        </div>
+        <div id="air-film">
+          <button id="air-play" aria-label="Pause flight" title="Play or pause · Space"><i data-icon="play"></i></button>
+          <input id="air-time" type="range" min="0" max="39.1" step=".01" value="0" aria-label="Flight time in seconds">
+          <time></time>
+          <button id="air-rate" aria-label="Playback speed">1×</button>
+        </div>
+        <div id="air-lenses">
+          <button id="air-index" title="Open all 72 flights · M">Flight log</button>
+          <button id="air-follow" title="Follow the helicopter · 1">Follow</button>
+          <button id="air-nav" title="Look down from the helicopter · 2">Navcam</button>
+          <button id="air-ground" title="Stand near the helicopter · 3">On foot</button>
+        </div>
+      </section>
+      <aside id="rig-panel" aria-label="Perseverance inspection" hidden>
+        <div id="rig-stations" role="group" aria-label="Viewpoints">
+          <button id="rig-mast" title="Look through the mast · 1">Mastcam-Z</button>
+          <button id="rig-arm" title="Inspect the drill turret · 2">Arm</button>
+          <button id="rig-wheels" title="Inspect the front wheel · 3">Wheels</button>
+          <button id="rig-power" title="Inspect the generator · 4">Power</button>
+        </div>
+        <p id="rig-note"></p>
+        <div id="rig-controls">
+          <div id="rig-eyes" role="group" aria-label="Stereo pair">
+            <button id="rig-left" title="Left eye · Space" aria-label="Left eye">L</button>
+            <button id="rig-right" title="Right eye · Space" aria-label="Right eye">R</button>
+          </div>
+          <button id="rig-center">Frame me</button>
+          <button id="rig-wave" hidden>Wave</button>
+          <button id="rig-zoom" title="Magnify · Z" aria-label="Camera zoom"></button>
+          <button id="rig-back" title="Return to your suit · V">On foot</button>
+        </div>
+      </aside>
       <button id="walk-pin" hidden><i></i><span></span><b></b></button>
       <div id="walk-live" aria-live="polite" hidden></div>
       <button id="walk-stroll" hidden><span></span><i data-icon="close"></i></button>
@@ -490,6 +631,69 @@
             <div id="moon-hits" role="listbox" aria-label="Lunar places" hidden></div>
           </div>
           <button id="walk-dismiss" aria-label="Close panel"><i data-icon="close"></i></button></header>
+        <div id="expedition-panel" hidden>
+          <div id="expedition-details" hidden></div>
+          <div id="expedition-book" hidden>
+            <div id="expedition-stops" role="group" aria-label="Choose Mars map">
+              <button id="mars-log" aria-controls="jezero-log">Perseverance</button>
+              <button id="mars-rotor" aria-controls="air-log">Ingenuity</button>
+              <button id="mars-chart" aria-controls="field-world">Mars map</button>
+            </div>
+            <div id="air-log" hidden>
+              <div id="air-title"><b></b><small></small></div>
+              <div id="air-views" role="group" aria-label="Flight chart">
+                <button value="all" aria-pressed="true">All flights</button>
+                <button value="track" aria-pressed="false">Track</button>
+                <button value="height" aria-pressed="false">Altitude</button>
+              </div>
+              <canvas id="air-map" width="896" height="480" aria-label="Flight tracks over Jezero. Select any flight with the slider."></canvas>
+              <input hidden id="air-start" type="range" min="0" max="39.1" step=".1" value="0" aria-label="Start replay at time in seconds">
+              <div id="air-label"><b></b><span></span></div>
+              <input id="air-number" type="range" min="1" max="72" value="1" step="1" aria-label="Flight number">
+              <div id="air-picks">
+                <button value="1">First flight</button>
+                <button value="25">Flight 25</button>
+                <button value="61">24 m</button>
+                <button value="72">Final flight</button>
+              </div>
+              <div class="field-actions">
+                <button id="air-join">Fly along</button><button id="air-meet">Touchdown</button><button id="air-pair">Pose together</button>
+              </div>
+              <p id="air-story"></p>
+              <p id="air-note"></p>
+            </div>
+            <div id="jezero-log" hidden>
+              <div id="jezero-title"><b>Perseverance</b><small>Recorded route</small></div>
+              <canvas id="jezero-map" width="860" height="468" aria-label="Shaded Jezero terrain and recorded rover route. Choose a stop with the slider below."></canvas>
+              <div id="jezero-meter"><b></b><span></span></div>
+              <input id="jezero-sol" type="range" min="0" value="0" step="1" aria-label="Rover stop by sol">
+              <div id="jezero-anchors"></div>
+              <div class="field-actions">
+                <button id="jezero-fly">Fly to stop</button>
+                <button id="jezero-visit">Visit stop</button>
+              </div>
+              <div class="field-actions">
+                <button id="jezero-depot">Fly to Three Forks</button>
+                <button id="jezero-tubes">See samples</button>
+              </div>
+              <div class="field-actions">
+                <button id="jezero-phobos">Watch the Phobos transit · Sol 397</button>
+              </div>
+              <p id="jezero-note"></p>
+            </div>
+          </div>
+          <div id="field-world" hidden>
+            <div id="field-zones"></div>
+            <canvas id="field-grid" width="766" height="383" tabindex="0" aria-label="Simulated daylight on Proxima b. Tap or use the arrow keys to choose a landing point. Press Enter to land."></canvas>
+            <div id="field-here" aria-live="polite"><b></b><span></span></div>
+            <div class="field-actions">
+              <button id="field-fly">Fly here</button>
+              <button id="field-land">Land here</button>
+            </div>
+            <p id="field-note"></p>
+          </div>
+          <div id="expedition-reading"></div>
+        </div>
         <div id="moon-planner" hidden>
           <div id="moon-ground">
             <canvas id="moon-chart" width="960" height="480" tabindex="0" role="application" aria-label="Moon map. Tap or use the arrow keys to position a pin. Shift gives fine steps. Press plus or minus to zoom, zero to reset, Enter to fly."></canvas>
@@ -553,6 +757,8 @@
           <p id="walk-camera-note" hidden>Press <b>V</b> to use the low camera on the miniature rover. Drag to compose a portrait of Chang’e 6. The viewpoint is a reconstruction.</p>
           <p>Press <b>C</b> to take a photo from any viewpoint. The PNG stays on your device.</p>
           <p id="walk-rover-note" hidden><b>Yutu 2</b> · Press <b>V</b> to switch between your boots and the rover camera. Press <b>B</b> to switch between the simulated mast and follow cameras. Drag to look around. Use <b>W / S</b> to drive and reverse, <b>A / D</b> to steer, and <b>Space</b> to face forward. The route is yours. Speed is accelerated for exploration.</p>
+          <p><b>Helmet light · P</b> Light up the terrain as you walk. In first person, look where you want to aim. In suit view, turn by walking.</p>
+          <p><b>Suit view · B</b> See your astronaut from outside. Drag to orbit the suit. Zoom to inspect the visor. Walk to turn the suit in the direction you travel. Press <b>B</b> again to return to your helmet. The suit represents you, including at uncrewed sites.</p>
           <p>Drag in the direction you want to look, or use the arrow keys. Walk with <b>WASD</b> or the thumb stick. Hold <b>Shift</b> to run. Press <b>Space</b> to jump.</p>
           <p>Press <b>M</b> for the field map. Mark a spot on the orbital photo or the relief map and choose <b>Walk to pin</b>. Steer to take over. Map elevations are relative to a sphere of radius 1,737.4 km.</p>
           <p>Tap an arrow to face a landmark. Select its diamond or press <b>E</b> to inspect. Scroll or pinch to magnify. Press <b>L</b> to change the light, <b>R</b> to return to the lander and <b>I</b> to hide the controls. Tap the view to restore them.</p>
@@ -627,26 +833,35 @@
 </main>
 <dialog id="walk-picker" class="panel" aria-labelledby="walk-title">
   <div class="modal-head">
-    <h2 id="walk-title">Moonwalk</h2>
+    <h2 id="walk-title">Landings<span> and replays</span></h2>
+    <button id="walk-replays" aria-controls="walk-events">Replays <span aria-hidden="true">↓</span></button>
     <button id="walk-leave" aria-label="Close site chooser"><i data-icon="close"></i></button>
   </div>
-  <p>Choose where to start. Walk or fly between the four landing sites.</p>
+  <p>Walk or fly in a simulated landscape, or replay an event below.</p>
   <div id="walk-sites">
     <button id="land-apollo-11" aria-label="Land at Apollo 11">
       <img alt="" data-map="catalog/walk/preview-apollo-11-85ad365a5f2e.jpg" width="468" height="288">
-      <span><small>Near side · 1969</small><b>Apollo 11</b><em>Time a laser echo</em></span>
+      <span><small>Moon · 1969</small><b>Apollo 11</b><em>Time a laser echo</em></span>
+    </button>
+    <button id="land-jezero" aria-label="Land at Jezero on Mars">
+      <img alt="" data-map="catalog/mars/preview-jezero-d19c8e399370.jpg" width="536" height="300">
+      <span><small>Mars · Sol 13</small><b>Jezero</b><em>Meet Perseverance</em></span>
+    </button>
+    <button id="land-proxima-b" aria-label="Land on Proxima b">
+      <img alt="" data-map="catalog/stars/preview-proxima-479e0e810455.jpg" width="536" height="300">
+      <span><small>Simulated · 4.25 ly</small><b>Proxima b</b><em>See a stellar flare</em></span>
     </button>
     <button id="land-change-4" aria-label="Land at Chang’e 4">
       <img alt="" data-map="catalog/walk/preview-change-4-6d9780181ba6.jpg" width="468" height="288">
-      <span><small>Far side · 2019</small><b>Chang’e 4</b><em>Drive Yutu 2</em></span>
+      <span><small>Moon · 2019</small><b>Chang’e 4</b><em>Drive Yutu 2</em></span>
     </button>
     <button id="land-change-6" aria-label="Land at Chang’e 6">
       <img alt="" data-map="catalog/walk/preview-change-6-529324cf8070.jpg" width="468" height="288">
-      <span><small>Far side · 2024</small><b>Chang’e 6</b><em>Rover portrait</em></span>
+      <span><small>Moon · 2024</small><b>Chang’e 6</b><em>Rover portrait</em></span>
     </button>
     <button id="land-blue-ghost" aria-label="Land at Blue Ghost">
       <img alt="" data-map="catalog/walk/preview-blue-ghost-f07a0c7876ef.jpg" width="468" height="288">
-      <span><small>Near side · 2025</small><b>Blue Ghost</b><em>Watch the eclipse</em></span>
+      <span><small>Moon · 2025</small><b>Blue Ghost</b><em>Watch the eclipse</em></span>
     </button>
   </div>
   <div id="walk-arrival">
@@ -654,11 +869,15 @@
       <button id="walk-now" aria-pressed="true">Start on surface</button>
       <button id="walk-fly" aria-pressed="false">Fly in</button>
     </div>
-    <small>LROC terrain · Simulated equipment</small>
+    <small>Moon and Mars · Surveyed terrain</small>
   </div>
   <div id="walk-events">
     <button id="pick-rise"><i aria-hidden="true"></i><span><b>Earthrise</b><small>Apollo 8 · 1968</small></span><i data-icon="play"></i></button>
-    <button id="pick-shadow"><i aria-hidden="true"></i><span><b>Total eclipse</b><small>Moon and Earth · 2025</small></span><i data-icon="play"></i></button>
+    <button id="pick-olympus-flight"><i aria-hidden="true"></i><span><b>Olympus descent</b><small>Mars · 24 s</small></span><i data-icon="play"></i></button>
+    <button id="pick-proxima-dawn"><i aria-hidden="true"></i><span><b>Proxima dawn</b><small>Simulated · 28 s</small></span><i data-icon="play"></i></button>
+    <button id="pick-phobos-transit"><i aria-hidden="true"></i><span><b>Phobos transit</b><small>Mastcam-Z · 2022</small></span><i data-icon="play"></i></button>
+    <button id="pick-ingenuity"><i aria-hidden="true"></i><span><b>Ingenuity</b><small>Mars · 72 flights</small></span><i data-icon="play"></i></button>
+    <button id="pick-shadow"><i aria-hidden="true"></i><span><b>Total eclipse</b><small>Moon · 2025</small></span><i data-icon="play"></i></button>
   </div>
 </dialog>
 <dialog id="manual" class="panel">
@@ -688,7 +907,10 @@
     <p>Choose <b>Transit</b> to replay three shadows crossing Jupiter. The time buttons restore the view from Earth. Upper labels identify moons and lower labels identify their shadows. Tap a label to follow that moon.</p>
     <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile.</p>
     <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit four landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
-    <p>Choose <b>Moonwalk</b> on the Milky Way or <b>Land here</b> at a lunar site. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
+    <p>Choose <b>Landings</b> from the Milky Way to visit the Moon, Mars or a simulated Proxima b. Choose <b>Olympus descent</b> or <b>Proxima dawn</b> for a guided arrival. Drag the timeline to pause at a particular moment or steer to take control. On Mars or Proxima b, press <b>N</b> and choose <b>Fly here</b> to travel to another point. On the Moon or Mars choose <b>Land here</b> from orbit to descend at your target. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
+    <p>Press <b>P</b> for the helmet light or <b>B</b> for a suit view on foot. Choose <b>Wave</b> or press <b>J</b> to pose for the camera. Near Perseverance, <b>V</b> switches to the mast. Try <b>Space</b> for stereo or <b>1–4</b> to inspect the hardware. Open the Mars map with <b>N</b> or the rover log with <b>M</b> at Jezero.</p>
+    <p>Choose <b>Samples</b> at Jezero to reach Three Forks. Choose a tube, walk up to it and press <b>E</b> to inspect the model. Tap the WATSON photo to compare all ten real tubes. Open the tube log for sources and location estimates.</p>
+    <p>On Proxima b, press <b>T</b> to look for the star and <b>L</b> to try a simulated flare. Find our Sun from the night side at Polar ice.</p>
     <p>Open <b>Moon map</b> with <b>N</b> and pick any point on the Moon. Choose <b>Fly there</b> for a guided trip. Steer to take control, adjust speed with <b>+ / −</b> and press <b>G</b> to land or take off.</p>
     <p>Play the orbit of <b>Sirius</b>, or try <b>Alpha Centauri</b>. Choose AB for the close pair, then C and Planets to follow Proxima Centauri to its two modeled planets. Local clocks show elapsed model time.</p>
     <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, open <b>Wormhole</b> from <b>Explore</b> and choose Cross throat.</p>
@@ -737,6 +959,10 @@
     <div id="mars-evidence">
       <p><b class="ev-obs">Observed</b> · The <a href="https://astrogeology.usgs.gov/search/map/mars_viking_colorized_global_mosaic_232m">USGS Viking mosaic</a> uses orbiter images with artistic color by NASA Ames. <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html">NASA’s MOLA team</a> mapped terrain with a laser altimeter.</p>
       <p><b class="ev-inf">Derived</b> · The crosshair reads a ⅛° cell above or below the Martian areoid, a reference surface. Each value averages four cells of the published grid, which fills gaps by interpolation. Elevation colors are a scale in kilometers.</p>
+      <p><b class="ev-obs">Recorded</b> · <a href="https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_mastcamz_ops_raw/" target="_blank" rel="noopener">Mastcam-Z</a> captured Phobos crossing the Sun on sol 397. In <b>Compare</b>, the grayscale images follow the archive sequence. The orbit model uses JPL Horizons and the DLR shape model. Phase alignment is estimated.</p>
+      <p><b class="ev-obs">Recorded</b> · The <a href="https://science.nasa.gov/mission/mars-2020-perseverance/location-map/">Mars 2020 log</a> supplies 267 final stops through sol 1000. Gaps in the traverse are retained.</p>
+      <p><b class="ev-inf">Derived</b> · Near the route, <a href="https://doi.org/10.5066/P9REJ9JN">USGS HiRISE stereo terrain</a> reaches 1 m projected grid spacing. The local scene blends coarser grids farther away.</p>
+      <p><b class="ev-sim">Simulated</b> · The <a href="https://science.nasa.gov/resource/mars-perseverance-rover-3d-model/">NASA/JPL-Caltech model</a> has a simplified suspension pose. Camera views, small rocks, colors, shadows and visitors are illustrative.</p>
       <p><b class="ev-sim">Simulated</b> · Relief exaggerates slopes and adds sunlight and haze. Play one <a href="https://science.nasa.gov/mars/facts/">Martian solar day</a> from an illustrative phase. Choose Viking to see the colorized map alone.</p>
     </div>
     <h3>Jupiter</h3>
@@ -817,6 +1043,98 @@
 <img hidden alt="" id="dawn-15" data-map="catalog/earth/dawn-15-05b803402b2e.png" data-west="-103">
 <img hidden alt="" id="gfs" data-map="catalog/earth/gfs-8cf3423c5cfb.png">
 <img hidden alt="" id="mdis" data-map="catalog/mercury/mdis-8ed8014bfc26.jpg">
+<img hidden alt="" id="field-mola32-jezero" data-map="catalog/mars/flight/mola32-jezero-ba69f626a82c.png" data-bytes="353750">
+<img hidden alt="" id="field-mola32-olympus" data-map="catalog/mars/flight/mola32-olympus-eef676061f33.png" data-bytes="465098">
+<img hidden alt="" id="field-mola32-marineris" data-map="catalog/mars/flight/mola32-marineris-78775dbac99e.png" data-bytes="530784">
+<img hidden alt="" id="field-mola32-hellas" data-map="catalog/mars/flight/mola32-hellas-11b9b44a6aa1.png" data-bytes="355112">
+<img hidden alt="" id="field-mola1-world" data-map="catalog/mars/flight/mola1-world-7f001f431558.png" data-bytes="75188">
+<img hidden alt="" id="field-mola8-0" data-map="catalog/mars/flight/mola8-0-2c1528759073.png" data-bytes="109843">
+<img hidden alt="" id="field-mola8-1" data-map="catalog/mars/flight/mola8-1-09ed768db6e5.png" data-bytes="106769">
+<img hidden alt="" id="field-mola8-2" data-map="catalog/mars/flight/mola8-2-a4ee05ca5474.png" data-bytes="101690">
+<img hidden alt="" id="field-mola8-3" data-map="catalog/mars/flight/mola8-3-865253f23201.png" data-bytes="105991">
+<img hidden alt="" id="field-mola8-4" data-map="catalog/mars/flight/mola8-4-9551e021f0ac.png" data-bytes="105937">
+<img hidden alt="" id="field-mola8-5" data-map="catalog/mars/flight/mola8-5-f1a7a570da4d.png" data-bytes="107024">
+<img hidden alt="" id="field-mola8-6" data-map="catalog/mars/flight/mola8-6-36f3a10ab1ee.png" data-bytes="108300">
+<img hidden alt="" id="field-mola8-7" data-map="catalog/mars/flight/mola8-7-82c055d45b78.png" data-bytes="106424">
+<img hidden alt="" id="field-mola8-8" data-map="catalog/mars/flight/mola8-8-2b181bf09c04.png" data-bytes="163875">
+<img hidden alt="" id="field-mola8-9" data-map="catalog/mars/flight/mola8-9-ccd7df752f40.png" data-bytes="156297">
+<img hidden alt="" id="field-mola8-10" data-map="catalog/mars/flight/mola8-10-f926630711b6.png" data-bytes="134029">
+<img hidden alt="" id="field-mola8-11" data-map="catalog/mars/flight/mola8-11-27f47c76e4cc.png" data-bytes="135715">
+<img hidden alt="" id="field-mola8-12" data-map="catalog/mars/flight/mola8-12-48209227e553.png" data-bytes="129923">
+<img hidden alt="" id="field-mola8-13" data-map="catalog/mars/flight/mola8-13-a37dfa3aff83.png" data-bytes="136301">
+<img hidden alt="" id="field-mola8-14" data-map="catalog/mars/flight/mola8-14-3a0dbd3f725f.png" data-bytes="149429">
+<img hidden alt="" id="field-mola8-15" data-map="catalog/mars/flight/mola8-15-506b5ceacacc.png" data-bytes="151779">
+<img hidden alt="" id="field-mola8-16" data-map="catalog/mars/flight/mola8-16-e58e6376ddc0.png" data-bytes="163624">
+<img hidden alt="" id="field-mola8-17" data-map="catalog/mars/flight/mola8-17-b4b59d49a0c3.png" data-bytes="167158">
+<img hidden alt="" id="field-mola8-18" data-map="catalog/mars/flight/mola8-18-75d900953051.png" data-bytes="164240">
+<img hidden alt="" id="field-mola8-19" data-map="catalog/mars/flight/mola8-19-dc2adb08107b.png" data-bytes="161806">
+<img hidden alt="" id="field-mola8-20" data-map="catalog/mars/flight/mola8-20-caaddd6c3c08.png" data-bytes="159477">
+<img hidden alt="" id="field-mola8-21" data-map="catalog/mars/flight/mola8-21-4d24694ddf95.png" data-bytes="144819">
+<img hidden alt="" id="field-mola8-22" data-map="catalog/mars/flight/mola8-22-583099fa4dd8.png" data-bytes="161620">
+<img hidden alt="" id="field-mola8-23" data-map="catalog/mars/flight/mola8-23-19f9ba6cba1b.png" data-bytes="168314">
+<img hidden alt="" id="field-mola8-24" data-map="catalog/mars/flight/mola8-24-ca1d15b72694.png" data-bytes="132669">
+<img hidden alt="" id="field-mola8-25" data-map="catalog/mars/flight/mola8-25-9a9b6c181ad7.png" data-bytes="131724">
+<img hidden alt="" id="field-mola8-26" data-map="catalog/mars/flight/mola8-26-9eb35c4430fc.png" data-bytes="137583">
+<img hidden alt="" id="field-mola8-27" data-map="catalog/mars/flight/mola8-27-058809966f8d.png" data-bytes="130700">
+<img hidden alt="" id="field-mola8-28" data-map="catalog/mars/flight/mola8-28-18139c1809e6.png" data-bytes="128673">
+<img hidden alt="" id="field-mola8-29" data-map="catalog/mars/flight/mola8-29-2e46920deab3.png" data-bytes="127994">
+<img hidden alt="" id="field-mola8-30" data-map="catalog/mars/flight/mola8-30-8acb927b805e.png" data-bytes="138069">
+<img hidden alt="" id="field-mola8-31" data-map="catalog/mars/flight/mola8-31-53d13622deaf.png" data-bytes="135491">
+<img hidden alt="" id="field-mola8-north" data-map="catalog/mars/flight/mola8-north-88ec87a7054b.png" data-bytes="99955">
+<img hidden alt="" id="field-mola8-south" data-map="catalog/mars/flight/mola8-south-ef6db592dd64.png" data-bytes="100364">
+<img hidden alt="" id="field-meg128-jezero" data-map="catalog/mars/meg128-jezero-0057c9958cf5.png" data-bytes="135143">
+<img hidden alt="" id="field-meg128-olympus" data-map="catalog/mars/meg128-olympus-84ebfce96d83.png" data-bytes="289936">
+<img hidden alt="" id="field-meg128-marineris" data-map="catalog/mars/meg128-marineris-20bf222046f0.png" data-bytes="274020">
+<img hidden alt="" id="field-meg128-hellas" data-map="catalog/mars/meg128-hellas-fd67cf9eea54.png" data-bytes="81350">
+<img hidden alt="" id="tone-basin" data-map="catalog/mars/flight/tone-basin-230969b82534.png" data-bytes="674957">
+<img hidden alt="" id="tone-0" data-map="catalog/mars/flight/tone-0-cf2efce06b4d.png" data-bytes="692161">
+<img hidden alt="" id="tone-1" data-map="catalog/mars/flight/tone-1-c070e1232863.png" data-bytes="665725">
+<img hidden alt="" id="tone-2" data-map="catalog/mars/flight/tone-2-ed0a98f3cc6e.png" data-bytes="644329">
+<img hidden alt="" id="tone-3" data-map="catalog/mars/flight/tone-3-9bae60b55c8f.png" data-bytes="622098">
+<img hidden alt="" id="tone-4" data-map="catalog/mars/flight/tone-4-d9aadcb98d88.png" data-bytes="695163">
+<img hidden alt="" id="tone-5" data-map="catalog/mars/flight/tone-5-eb2a3309f020.png" data-bytes="604834">
+<img hidden alt="" id="tone-6" data-map="catalog/mars/flight/tone-6-97bc8bc3f36c.png" data-bytes="608736">
+<img hidden alt="" id="tone-7" data-map="catalog/mars/flight/tone-7-df9f603bb8fa.png" data-bytes="644577">
+<img hidden alt="" id="tone-8" data-map="catalog/mars/flight/tone-8-59580d0be77f.png" data-bytes="679860">
+<img hidden alt="" id="tone-9" data-map="catalog/mars/flight/tone-9-7673c8418084.png" data-bytes="636323">
+<img hidden alt="" id="tone-10" data-map="catalog/mars/flight/tone-10-cb1dae957bfc.png" data-bytes="641196">
+<img hidden alt="" id="tone-11" data-map="catalog/mars/flight/tone-11-a61fa6c6d257.png" data-bytes="649927">
+<img hidden alt="" id="tone-12" data-map="catalog/mars/flight/tone-12-a2f6dc1de228.png" data-bytes="678967">
+<img hidden alt="" id="tone-13" data-map="catalog/mars/flight/tone-13-a9c0b1fb568a.png" data-bytes="690623">
+<img hidden alt="" id="tone-14" data-map="catalog/mars/flight/tone-14-5981fa436d9f.png" data-bytes="718060">
+<img hidden alt="" id="tone-15" data-map="catalog/mars/flight/tone-15-0f05030f7ed4.png" data-bytes="664463">
+<img hidden alt="" id="tone-16" data-map="catalog/mars/flight/tone-16-3ed94fb1441b.png" data-bytes="713936">
+<img hidden alt="" id="tone-17" data-map="catalog/mars/flight/tone-17-7be4610dbd81.png" data-bytes="694015">
+<img hidden alt="" id="tone-18" data-map="catalog/mars/flight/tone-18-662cf6fdb0a1.png" data-bytes="692277">
+<img hidden alt="" id="field-jezero-rings" data-map="catalog/mars/jezero-rings-079aabd5cf56.png" data-bytes="169187">
+<img hidden alt="" id="field-jezero-rings-4" data-map="catalog/mars/jezero-rings-4-1edfa949c442.png" data-bytes="159659">
+<img hidden alt="" id="field-jezero-rings-7" data-map="catalog/mars/jezero-rings-7-930f49daa932.png" data-bytes="258094">
+<img hidden alt="" id="field-jezero-basin" data-map="catalog/mars/jezero-basin-0d97bf286f94.png" data-bytes="358621">
+<img hidden alt="" id="field-jezero-0" data-map="catalog/mars/jezero-0-630582f7ef37.png" data-bytes="187814">
+<img hidden alt="" id="field-jezero-1" data-map="catalog/mars/jezero-1-03545244ab23.png" data-bytes="188092">
+<img hidden alt="" id="field-jezero-2" data-map="catalog/mars/jezero-2-13909909d639.png" data-bytes="191890">
+<img hidden alt="" id="field-jezero-3" data-map="catalog/mars/jezero-3-8325f640c299.png" data-bytes="183229">
+<img hidden alt="" id="field-jezero-4" data-map="catalog/mars/jezero-4-f1ed25dfd70c.png" data-bytes="186210">
+<img hidden alt="" id="field-jezero-5" data-map="catalog/mars/jezero-5-8d68df81b13d.png" data-bytes="186397">
+<img hidden alt="" id="field-jezero-6" data-map="catalog/mars/jezero-6-76fabb22b92d.png" data-bytes="197775">
+<img hidden alt="" id="field-jezero-7" data-map="catalog/mars/jezero-7-7a1e01dadcac.png" data-bytes="202975">
+<img hidden alt="" id="field-jezero-8" data-map="catalog/mars/jezero-8-9c406bad79bd.png" data-bytes="198557">
+<img hidden alt="" id="field-jezero-9" data-map="catalog/mars/jezero-9-e5fb5e3511e2.png" data-bytes="198478">
+<img hidden alt="" id="field-jezero-10" data-map="catalog/mars/jezero-10-4a4cb857c8fa.png" data-bytes="202117">
+<img hidden alt="" id="field-jezero-11" data-map="catalog/mars/jezero-11-fdec57223636.png" data-bytes="203270">
+<img hidden alt="" id="field-jezero-12" data-map="catalog/mars/jezero-12-74d86638e29c.png" data-bytes="216753">
+<img hidden alt="" id="field-jezero-13" data-map="catalog/mars/jezero-13-aff475cdcffa.png" data-bytes="214739">
+<img hidden alt="" id="field-jezero-14" data-map="catalog/mars/jezero-14-40c65f22d14d.png" data-bytes="191604">
+<img hidden alt="" id="field-jezero-15" data-map="catalog/mars/jezero-15-60db239c3bc9.png" data-bytes="190360">
+<img hidden alt="" id="field-jezero-16" data-map="catalog/mars/jezero-16-dfee4db8398e.png" data-bytes="231228">
+<img hidden alt="" id="field-jezero-17" data-map="catalog/mars/jezero-17-310e8a2c4ad8.png" data-bytes="221228">
+<img hidden alt="" id="field-jezero-18" data-map="catalog/mars/jezero-18-15c3250dfeff.png" data-bytes="266041">
+<span hidden id="model-explorer" data-model="catalog/models/explorer-4a1006d7277b.glb.gz"></span>
+<span hidden id="model-turret" data-model="catalog/models/turret-cc54aec6600e.glb.gz"></span>
+<span hidden id="model-wheel" data-model="catalog/models/wheel-1f58e1bd3719.glb.gz"></span>
+<span hidden id="model-generator" data-model="catalog/models/generator-e5a5d0e6b848.glb.gz"></span>
+<span hidden id="model-ingenuity" data-model="catalog/models/ingenuity-82c466a473dd.glb.gz"></span>
+<span hidden id="model-perseverance" data-model="catalog/models/perseverance-edfadb87c8cb.glb.gz"></span>
 <img hidden alt="" id="viking" data-map="catalog/mars/viking-33f5c66b0faa.jpg">
 <img hidden alt="" id="mola" data-map="catalog/mars/mola-f5454df6801a.png">
 <img hidden alt="" id="jupiter-icon" data-map="catalog/jupiter/disk-9eae0a77708a.png">
@@ -925,10 +1243,15 @@
 <img hidden alt="" id="moon-cap-south" data-map="catalog/walk/regions/south-f3f338432f64.png" data-bytes="343521">
 <!-- end-lunar-grid -->
 <img hidden alt="" id="lola" data-map="catalog/moon/lola-9fe8a05bfe28.jpg">
-<script src="web/sky.js?v=78f15197bb97"></script>
-<script src="web/moon.js?v=5330eaafdd30"></script>
-<script src="web/missions.js?v=d659b529f054"></script>
-<script src="web/explore.js?v=fb5f781d7a15"></script>
+<script data-terrain="catalog/walk/blue-ghost.js?v=c734174e01ca"></script>
+<script data-terrain="catalog/walk/apollo-11.js?v=3b03f5e61b7d"></script>
+<script data-terrain="catalog/walk/change-4.js?v=4db3fd89c19b"></script>
+<script data-terrain="catalog/walk/change-6.js?v=cce2446221ef"></script>
+<script defer src="web/sky.js?v=bbc89efa202f"></script>
+<script defer src="web/moon.js?v=abb44847afdc"></script>
+<script defer src="web/missions.js?v=7df622c28c86"></script>
+<script defer src="web/explore.js?v=39ec2ff7ea29"></script>
+<script data-terrain="web/landings.js?v=72dd6506ca33"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
 <script data-survey="catalog/m31-surface/m31-flux.js?v=17697c71805a"></script>
@@ -936,17 +1259,17 @@
 <script data-survey="catalog/stars/star-data.js?v=4cd4b9e97dcd"></script>
 <script data-survey="catalog/galaxies/galaxy-data.js?v=104647c71f49"></script>
 <script data-survey="catalog/magellanic/variables.js?v=9dd8cc079aa6"></script>
+<script data-terrain="web/phobos.js?v=454904cb2dc9"></script>
+<script data-terrain="web/depot.js?v=7681ac0c3937"></script>
+<script data-terrain="web/ingenuity.js?v=33ab8786a18c"></script>
+<script data-terrain="catalog/mars/traverse.js?v=8dbd7f081458"></script>
 <script data-terrain="catalog/lunar-places/places.js?v=295f73045209"></script>
 <script data-terrain="catalog/saturn/profile.js?v=ee45fd3b9321"></script>
 <script data-terrain="catalog/moon/apollo-11.js?v=f4a14dc72a55"></script>
 <script data-terrain="catalog/moon/change-4.js?v=5f63d7c0cf56"></script>
 <script data-terrain="catalog/moon/change-6.js?v=baed1b3c3d74"></script>
 <script data-terrain="catalog/moon/blue-ghost.js?v=9502862d628b"></script>
-<script data-terrain="catalog/walk/blue-ghost.js?v=c734174e01ca"></script>
 <script data-terrain="catalog/stars/moon-stars.js?v=6bca8db9628d"></script>
 <script data-terrain="catalog/walk/overview.js?v=300a01385286"></script>
-<script data-terrain="catalog/walk/apollo-11.js?v=3b03f5e61b7d"></script>
-<script data-terrain="catalog/walk/change-4.js?v=4db3fd89c19b"></script>
-<script data-terrain="catalog/walk/change-6.js?v=cce2446221ef"></script>
 </body>
 </html>

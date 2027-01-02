@@ -1,0 +1,86 @@
+#walk-picker #pick-phobos-transit{background:linear-gradient(125deg,#241a19,#31241e)}
+#walk-picker #pick-phobos-transit i:first-child{background:radial-gradient(ellipse 24% 19% at 58% 41%,#0c0c0c 89%,transparent 101%),radial-gradient(circle closest-side,#ffe695,#ffbb53 73%,#ca5e33 81%,#973e292f 90%,transparent)}
+#walk-picker #pick-ingenuity{background:linear-gradient(125deg,#201f23,#2b2021)}
+#walk-picker #pick-ingenuity i:first-child{background:linear-gradient(174deg,#ab6d53,#f6cf94 65%,#bc7247 66%,#5e3f35);border-radius:9px}
+#pick-ingenuity i:first-child:after{content:'';position:absolute;inset:15% 4% 13%;background:linear-gradient(#222736 55%,#b9843d 70%,#362c26);clip-path:polygon(36% 0,63% 0,67% 10%,53% 10%,53% 23%,100% 23%,100% 28%,53% 28%,53% 38%,94% 38%,94% 44%,53% 44%,53% 50%,66% 50%,66% 73%,88% 100%,81% 100%,60% 76%,39% 76%,19% 100%,13% 100%,34% 73%,34% 50%,47% 50%,47% 44%,5% 44%,5% 38%,47% 38%,47% 28%,0 28%,0 23%,47% 23%,47% 10%,33% 10%)}
+#phobos-view{--gold:#ffdaa6;--edge-y:max(16px,env(safe-area-inset-bottom));--glass:#10131ce8;position:absolute;inset:0;pointer-events:auto;text-shadow:none;color:#f7f9fd;font-variant-numeric:tabular-nums}
+#phobos-view header{position:absolute;inset:max(19px,env(safe-area-inset-top)) max(24px,env(safe-area-inset-right)) auto max(24px,env(safe-area-inset-left));display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center}
+#phobos-view header>div{display:grid;justify-items:center;gap:2px;line-height:1.22;text-shadow:0 2px 8px #1b101080}
+#phobos-view header b{font-size:21px;font-weight:590;letter-spacing:-.033em}
+#phobos-view header small{font-size:13px;color:#efcfb1}
+#phobos-view header button{justify-self:start;color:var(--tint);background:var(--glass)}
+#phobos-view #phobos-info{justify-self:end;color:#f9efe6}
+#phobos-view #phobos-info,#phobos-view #phobos-back{width:42px;padding:0;justify-content:center}
+#phobos-modes,#phobos-controls,#phobos-message{position:absolute;left:50%;transform:translateX(-50%);background:var(--glass);box-shadow:0 3px 24px #08050030;border:1px solid #f7eaff29;backdrop-filter:blur(12px)}
+#phobos-modes{display:flex;gap:2px;padding:4px;border-radius:29px;bottom:calc(var(--edge-y) + 117px)}
+#phobos-modes button,#phobos-jumps button{min-height:34px;background:none;backdrop-filter:none;border:0;padding:0 14px;font-size:13px;color:#c1c7d1}
+#phobos-modes button[aria-pressed=true]{background:#ffddad;color:#22180e}
+#phobos-controls{width:min(634px,100% - 30px);border-radius:22px;bottom:var(--edge-y);padding:10px 16px 5px;display:grid;gap:2px}
+#phobos-clock,#phobos-jumps,#phobos-readout{display:flex;align-items:center;justify-content:space-between}
+#phobos-readout{font-size:13px;line-height:1.4;color:#d6e1f0;letter-spacing:.01em}
+#phobos-readout b{color:var(--gold);font-weight:590}
+#phobos-readout span{font-size:11px;letter-spacing:.085em;text-transform:uppercase;color:#a4afc3}
+#phobos-clock{gap:13px}
+#phobos-clock>div{flex:1;position:relative;height:38px;min-width:0}
+#phobos-curve,#phobos-time{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#phobos-curve{left:6px;width:calc(100% - 12px)}
+#phobos-time{cursor:ew-resize;appearance:none;touch-action:none;background:transparent;accent-color:var(--tint);border:0;padding:0}
+#phobos-time::-webkit-slider-thumb{appearance:none;background:var(--tint);width:12px;height:12px;border-radius:50%;box-shadow:0 0 0 4px #7ff6e12b}
+#phobos-time::-moz-range-thumb{background:var(--tint);width:12px;height:12px;border-radius:50%;border:0}
+#phobos-clock button{min-height:37px;min-width:44px;justify-content:center;padding:0 8px;font-size:13px}
+#phobos-clock #phobos-play{background:var(--tint);color:#0c1722}
+#phobos-jumps button{min-height:28px;font-size:12px;justify-content:center;flex:1}
+#phobos-curve{pointer-events:none}
+#phobos-message{margin:0;bottom:calc(var(--edge-y) + 166px);padding:9px 15px;min-width:min(90%,315px);border-radius:13px;color:var(--gold);font-size:13px;text-align:center}
+#phobos-steps{position:absolute;display:flex;justify-content:space-between;transform:translate(-50%,-50%);pointer-events:none}
+#phobos-steps button{width:42px;height:42px;padding:0;justify-content:center;color:#eff8fe;background:#111822b8;border-color:#c0d4e832}
+#phobos-steps button::before{content:'';display:block;width:9px;height:9px;border:solid currentColor;border-width:2px 2px 0 0;transform:translate(-2px) rotate(45deg)}
+#phobos-steps #phobos-prev::before{transform:translate(2px) rotate(-135deg)}
+#phobos-steps button:disabled{opacity:.28;cursor:default}
+#phobos-notes{position:absolute;inset:0;display:grid;place-items:center;background:#01050ab5;backdrop-filter:blur(10px)}
+#phobos-notes>div{width:min(450px,100% - 28px);max-height:calc(100% - 48px);overflow:auto;padding:26px;border:1px solid #decdff26;background:#111722;border-radius:22px;color:#cdd7e3}
+#phobos-notes small{color:#93f6e5;letter-spacing:.13em;font-size:11px;font-weight:600}
+#phobos-notes h2{color:#fff5e2;font-size:24px;margin:10px 0 16px;letter-spacing:-.022em}
+#phobos-notes p{margin:12px 0 0;font-size:14px;line-height:1.5}
+#phobos-notes a{color:#b0e9ee;text-underline-offset:3px}
+#phobos-notes button{float:right}
+@media(max-width:620px){
+  #phobos-view{--edge-y:max(10px,env(safe-area-inset-bottom))}
+  #phobos-view header{inset:max(10px,env(safe-area-inset-top)) 13px auto}
+  #phobos-view header b{font-size:17px}
+  #phobos-view header small{font-size:11px}
+  #phobos-view #phobos-walk{padding:0 10px;font-size:13px}
+  #phobos-view #phobos-walk i{display:none}
+  #phobos-controls{width:calc(100% - 20px);padding:8px 10px 3px}
+  #phobos-readout{font-size:12px}
+  #phobos-readout span{font-size:10px;letter-spacing:0;text-transform:none}
+  #phobos-clock{gap:8px}
+  #phobos-jumps button{font-size:12px;padding:0 2px;min-height:32px}
+  #phobos-modes{bottom:calc(var(--edge-y) + 112px)}
+  #phobos-modes button{padding:0 12px}
+}
+@media(max-width:364px){
+  #phobos-modes button{padding:0 9px;font-size:12px}
+  #phobos-jumps button{font-size:11px}
+  #phobos-readout{font-size:11px}
+}
+@media(max-height:492px) and (orientation:landscape){
+  #phobos-view{--edge-y:max(6px,env(safe-area-inset-bottom))}
+  #phobos-view header{top:max(7px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));right:max(10px,env(safe-area-inset-right))}
+  #phobos-view header>div,#phobos-jumps{display:none}
+  #phobos-modes{bottom:auto;top:max(7px,env(safe-area-inset-top))}
+  #phobos-modes button{font-size:12px;padding:0 10px}
+  #phobos-view #phobos-walk i{display:none}
+  #phobos-view #phobos-info{grid-column:3}
+  #phobos-controls{width:min(90%,540px);padding:7px 12px}
+  #phobos-message{bottom:calc(var(--edge-y) + 84px)}
+}
+#moon-go #walk-watch,#moon-go #watch-play{color:#ffdeb0;background:#362518ed;border-color:#ffd08688}
+#moon-go #watch-play{width:38px;padding:0;flex:none}
+#moon-go #watch-play svg{height:16px;width:16px}
+#moon-go #walk-watch{font-variant-numeric:tabular-nums}
+@media(max-width:725px){
+  #walk-console #moon-go:has(#walk-watch:not([hidden])){gap:4px;flex-wrap:wrap;max-width:calc(100% - 24px)}
+  #walk-console #moon-go:has(#walk-watch:not([hidden])) button{font-size:12px;padding-inline:7px}
+  #moon-go:has(#walk-watch:not([hidden])) button i{display:none}
+}

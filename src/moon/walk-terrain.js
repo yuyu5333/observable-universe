@@ -138,10 +138,19 @@ function walkExtendHorizon(s){
 // Match the actual triangle under each boot, including at level boundaries.
 function walkFloor(mesh,x,z){
   const {rings,verts}=mesh;
-  x-=mesh.ox;z-=mesh.oz;
   let layer=0;
-  const m=max(abs(x),abs(z));
-  while(layer+1<rings.length&&m>rings[layer].extent)layer++;
+  if(mesh.layered){
+    while(layer+1<rings.length){
+      const r=rings[layer];
+      if(abs(x-r.ox)<=r.extent&&abs(z-r.oz)<=r.extent)break;
+      layer++;
+    }
+    x-=rings[layer].ox;z-=rings[layer].oz;
+  }else{
+    x-=mesh.ox;z-=mesh.oz;
+    const m=max(abs(x),abs(z));
+    while(layer+1<rings.length&&m>rings[layer].extent)layer++;
+  }
   const {step,half,n,first}=rings[layer];
   const u=clamp(x/step+half,0,n-1),v=clamp(z/step+half,0,n-1);
   const i=min(n-2,floor(u)),j=min(n-2,floor(v)),k=6*(first+j*n+i)+1;

@@ -27,15 +27,16 @@ function marsHeight(field,lon,lat){
 
 // Keep the measured heights in meters for the cursor. The two extra
 // texture channels hold bounded east and north slopes for relief lighting.
-function marsSlopes(field){
-  const w=molaWidth,h=molaHeight,tex=new Uint8Array(w*h*4);
-  const dy=2*3389500*RAD/8;
+function marsSlopes(field,ppd=8,tile){
+  const w=tile?.w||360*ppd,h=tile?.h||180*ppd,tex=new Uint8Array(w*h*4);
+  const start=tile?(tile.row??(90-tile.north)*ppd):0;
+  const dy=2*3389500*RAD/ppd;
   const pack=s=>round(128+127*s/(1+abs(s)));
   for(let j=0,k=0;j<h;j++){
-    const dx=dy*max(.065,sin(PI*(j+.5)/h));
+    const dx=dy*max(.065,sin(PI*(j+start+.5)/(180*ppd)));
     const up=j===0?0:-w,down=j===h-1?0:w;
     for(let i=0;i<w;i++,k++){
-      const e=field[i===w-1?k-w+1:k+1]-field[i===0?k+w-1:k-1];
+      const e=field[i===w-1?(tile?k:k-w+1):k+1]-field[i===0?(tile?k:k+w-1):k-1];
       const n=field[k+up]-field[k+down];
       const a=field[k]+8192;
       tex[k*4]=pack(e*10/dx);
@@ -91,8 +92,9 @@ function marsPose(phase,id){
   return globePose(surfaceNormal(marsFrame(phase),marsTarget(id)));
 }
 function marsCoords(v,frame){
-  const lat=Math.asin(clamp(dot(v,frame.north),-1,1))/RAD;
-  const lon=Math.atan2(dot(v,frame.east),dot(v,frame.front))/RAD;
+  const x=dot(v,frame.east),z=dot(v,frame.front);
+  const lat=Math.atan2(dot(v,frame.north),hypot(x,z))/RAD;
+  const lon=Math.atan2(x,z)/RAD;
   return {lon:(lon+360)%360,lat};
 }
 function marsProbe(c){
@@ -110,13 +112,17 @@ const marsMaps={
 const marsLayers=['relief','viking','height'];
 const marsLayer=()=>!flags.model&&visit.map==='relief'?'height':visit.map;
 let marsVersion=0;
-function loadMarsMaps(){
-  for(const map of Object.values(marsMaps)){
+function loadMarsMaps(heightsOnly=false,imageOnly=false){
+  for(const map of heightsOnly?[marsMaps.topography]:imageOnly?[marsMaps.base]:Object.values(marsMaps)){
     if(map.requested)continue;
     const img=$('#'+map.id);
     if(!img?.dataset?.map)continue;
     map.requested=true;img.decoding='async';
-    img.onerror=()=>{map.failed=true;lastHud=-1;dirty=true};
+    function complete(){
+      if(map.listeners)for(const handle of map.listeners.splice(0))handle();
+      lastHud=-1;dirty=true;
+    }
+    img.onerror=()=>{map.failed=true;complete()};
     img.onload=()=>{
       if(img.naturalWidth!==map.width||img.naturalHeight!==map.height){img.onerror();return}
       if(map===marsMaps.base)map.image=img;
@@ -135,7 +141,7 @@ function loadMarsMaps(){
         }catch{img.onerror();return}
         finally{canvas.width=canvas.height=1}
       }
-      marsVersion++;lastHud=-1;dirty=true;
+      marsVersion++;complete();
     };
     img.src=img.dataset.map;
   }
@@ -170,17 +176,7 @@ function drawMars(c,p){
     // disk, even after a pan. Small outlines keep the terrain visible.
     pen.save();
     pen.globalAlpha=power;
-    const draw=()=>{
-      pen.beginPath();
-      for(let j=0;j<4;j++){
-        const a=cos(j*PI/2),b=sin(j*PI/2);
-        pen.moveTo(p.x+4*a,p.y+4*b);pen.lineTo(p.x+9*a,p.y+9*b);
-      }
-      pen.stroke();
-    };
-    pen.lineCap='round';
-    pen.lineWidth=3;pen.strokeStyle='#090f1ec9';draw();
-    pen.lineWidth=1.25;pen.strokeStyle='#edfffb';draw();
+    planetReticle(p);
     pen.restore();
   }
   return true;
@@ -192,7 +188,7 @@ function centerMars(x,y){
   if(!p||marsRaster.failed||!marsDisplay())return false;
   const v=globeRay(getCam(),(x-p.x)/p.size,(p.y-y)/p.size);
   if(!v)return false;
-  visit.body='mars';dismiss();showHover(null);
+  visit.body='mars';setVisitPlaying(false);dismiss();showHover(null);
   travel({...state,...globePose(v)},level,640);
   return true;
 }

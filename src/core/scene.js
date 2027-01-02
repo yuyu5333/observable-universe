@@ -70,6 +70,17 @@ function atlasLayout(){
     CY=lerp(CY,(start+end)*.5,gain);
     R=lerp(R,max(48,min((end-start)*.49,W*(stacked?.316:.404))),gain);
   }
+  if(mobile()&&H>540&&flags.model&&(host===mars||host===proxima||visit.body===componentC.id)){
+    // Leave room for both the landing row and the optional color key.
+    // Flipping the Mars layer must not move the selected point.
+    const red=host===mars,tight=H<=740;
+    const start=tight?(red?271:242):(red?298:282);
+    const end=H-(tight?181:251);
+    const width=min((tight?.342:.404)*W,H<615?(W*.5-89)/(red?.768:.59):W);
+    const fit=(end-start)*(red?.617:.739);
+    CY=lerp(CY,(start+end)*.5,gain);
+    R=lerp(R,max(44,min(width,fit)),gain);
+  }
   if(host===earth&&orbitMix()>0&&H>540){
     const mix=gain*orbitMix();
     if(mobile()){

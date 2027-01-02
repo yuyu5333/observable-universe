@@ -27,6 +27,13 @@ function displayFlight(direction){
       continue;
     }
     const subject=next&&d<0&&!on;
+    if(subject&&next===pointDescent){
+      button.querySelector('span').textContent='Descend';
+      button.querySelector('i').innerHTML=icon('inward');
+      button.setAttribute('aria-label',next.name);
+      button.title='Descend at the crosshair';
+      continue;
+    }
     const target=subject&&({'alpha-centauri-c':'Proxima','alpha-centauri-a':'Star A','proxima-b':'Proxima b',proxima:'Planets','galilean-moons':'Moons','galileo-regio':'Regio','sgr-a':'Sgr A*',cupola:'Cupola',moonwalk:'Land'})[next.id];
     if(!on&&d>0&&parent){
       const short={'galactic-center':'Center','alpha-centauri':'Trio','alpha-centauri-ab':'Pair',
@@ -493,7 +500,7 @@ document.addEventListener('pointerdown',e=>{
   if(!e.target.closest('#options,#layers'))closeOptions();
 });
 const simplify=s=>s.toLowerCase().replace(/[\s'’\-−·]/g,'');
-const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','satellites','cupola','earthrise','lunar-atlas','lunar-eclipse','triple-transit','m87-star',
+const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','jezero','proxima-landing','satellites','cupola','earthrise','lunar-atlas','lunar-eclipse','triple-transit','m87-star',
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
@@ -503,7 +510,7 @@ function suggestedObjects(){
 }
 function searchSymbol(o){
   if(isSkyReplay(o.id))return icon('dawn');
-  if(o===walkEntry||o===roverEntry)return icon('walk');
+  if(o===walkEntry||o===roverEntry||expeditionNames.includes(o.id))return icon('walk');
   if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
@@ -733,7 +740,9 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
       else if(orbiter(hit?.id)&&visit.body!==hit.id)openVisit(hit.id);
       else if(!hit)dismiss();
       else if(visitHost()===jupiter&&(hit===jupiter||galileans.includes(hit)))pickJovian(hit,e.clientX,e.clientY);
-      else if(hit!==mars||visitHost()!==mars||!centerMars(e.clientX,e.clientY))selectObject(hit);
+      else if(hit.id==='proxima-b'&&visit.body===hit.id){
+        if(!centerProxima(e.clientX,e.clientY))selectObject(hit);
+      }else if(hit!==mars||visitHost()!==mars||!centerMars(e.clientX,e.clientY))selectObject(hit);
     }
     start=null;save();
   }
@@ -1065,7 +1074,7 @@ function launchLocalVisit(){
   const catalogs=linkCatalogs(h);
   if(catalogs.missing)return;
   const id=h.get('visit'),host=h.get('near'),course=h.get('course');
-  const local=id?isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
+  const local=id?expeditionNames.includes(id)||isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
   if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
@@ -1110,7 +1119,15 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('#survey-state').hidden=true;
     surveys.deferred=rest;
     const brief=$('script[data-terrain*="/stars/moon-stars.js"]')?.dataset?.terrain;
-    if(brief){
+    if(visit.body==='proxima-b'){
+      surveys.wakeStars=stars;stars();
+    }else if(visit.body==='mars'||visitHost()===mars){
+      // Reserve bandwidth for elevations on the ground. The brief
+      // catalog is enough for high-altitude flights over Mars.
+      surveys.wakeStars=null;
+      surveys.passStars=brief?()=>loadMoonStars(brief,stars):stars;
+      if(visit.walk?.planet?.skyMap||visit.walk?.solar?.night)surveys.passStars();
+    }else if(brief){
       surveys.wakeStars=()=>loadMoonStars(brief,stars);
       if(visit.walk)surveys.wakeStars();
     }else if(visit.loadingWalk)surveys.wakeStars=stars;

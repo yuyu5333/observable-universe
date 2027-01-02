@@ -54,6 +54,7 @@ function walkEarth(s,r=0){
   return s.disk={key,cv,north};
 }
 function paintWalkSky(s,c,ctx){
+  if(s.planet){paintExpeditionSky(s,c,ctx);return}
   const {w,h,eye,focal,project}=c;
   ctx.fillStyle=s.skyPose?'#000':'#020307';ctx.fillRect(0,0,w,h);
   if(flags.stars)paintMoonStars(s,c,ctx);
@@ -98,26 +99,30 @@ function paintWalkSky(s,c,ctx){
     ctx.restore();
   }
 }
-function paintWalkWorld(s,c,sky,world){
-  if(s.reel&&!s.reel.rise&&s.tilt-Math.atan(.5*c.h/c.focal)>.24){
-    world.hidden=true;return;
-  }
+function prepareWalkDevice(world){
   if(walkDevice===undefined){
     world.addEventListener('webglcontextlost',e=>{e.preventDefault();walkDevice=null;dirty=true});
     world.addEventListener('webglcontextrestored',()=>{walkDevice=undefined;dirty=true});
     try{walkDevice=makeWalkLight(world)}
     catch(error){console.warn('Using software terrain',error);walkDevice=null}
   }
+}
+function paintWalkWorld(s,c,sky,world){
+  if(s.transit&&c.forward[1]>.59&&c.focal>c.h*2.3){world.hidden=true;return}
+  if(s.reel&&!s.reel.rise&&s.tilt-Math.atan(.5*c.h/c.focal)>.24){
+    world.hidden=true;return;
+  }
+  prepareWalkDevice(world);
   const mix=moonAirLayer(s,c,sky,world);
   if(mix===1)return;
-  if(s.world?.twist)c={...c,forward:moonGroundVector(s,c.forward),
+  if(groundTwist(s))c={...c,forward:moonGroundVector(s,c.forward),
     right:moonGroundVector(s,c.right),up:moonGroundVector(s,c.up)};
   const hardware=walkDevice&&walkDevice(s,c);
   world.hidden=!hardware||!!mix;
   sky.save();sky.globalAlpha=1-mix;
   if(mix&&hardware)sky.drawImage(world,0,0,W,H);
   if(!hardware){
-    const moving=moonInMotion(s)||s.pace||s.drop||s.rover?.speed||s.look||s.touches?.size||s.keys.size;
+    const moving=moonInMotion(s)||s.pace||s.exterior?.strength||s.drop||s.rover?.speed||s.look||s.touches?.size||s.keys.size;
     const scale=min(1,(moving?580:1160)/max(W,H));
     const photo=s.info==='photo';
     const w=photo?world.width:max(1,round(W*scale)),h=photo?world.height:max(1,round(H*scale));
@@ -164,6 +169,8 @@ function renderWalk(s){
   }
   ink.setTransform(min(2,DPR),0,0,min(2,DPR),0,0);
   ink.clearRect(0,0,W,H);
+  if(s.flight?.chart)marsDepartureMap(s,c,ink);
+  if(s.transit||s.sunWatch)shadePhobos(s.transit||s.sunWatch,ink);
   if(s.drop>.82&&s.transition){
     const a=(1-s.drop)/.18,k=exp(2.08*a);
     ink.save();ink.globalAlpha=1-smooth((a-.25)/.75);
@@ -171,6 +178,7 @@ function renderWalk(s){
     ink.restore();
   }
   walkHud(s,c,ink);
+  warmSuit(s);
 }
 
 // Keep the surveyed locations exact. Displace only the number labels
@@ -306,8 +314,8 @@ function walkCompass(s,c,p){
     p.fillText(String((round(a)+360)%360).padStart(3,'0')+'°',x,y+24);
     p.restore();
   }
-  if(s.follow)return;
-  p.save();p.translate(W/2,H/2);p.shadowColor='#000';p.shadowBlur=4;
+  if(s.follow||s.exterior)return;
+  p.save();p.translate(W/2+(c.offX||0),H/2+(c.offY||0));p.shadowColor='#000';p.shadowBlur=4;
   p.fillStyle='#f1fffadd';p.beginPath();p.arc(0,0,1.45,0,TAU);p.fill();
   for(let i=0;i<4;i++){p.rotate(PI/2);p.fillRect(7,-.5,4,1)}
   p.restore();
@@ -325,6 +333,9 @@ function walkHud(s,c,p){
   const ui=$('#walk-console'),drop=!!s.drop;
   ui.hidden=s.clean;
   if(s.clean)return;
+  waveButtons(s);
+  $('#walk-lamp').hidden=!helmetLampAllowed(s);
+  $('#walk-lamp').setAttribute('aria-pressed',!!s.lamp);
   if(s.reel){if(s.skyPose)planetLabels(s,c,p);reelHud(s);return}
   $('#walk-descent').hidden=!drop;
   $('#walk-bottom').hidden=$('#walk-stick').hidden=drop||!!s.info;
@@ -338,6 +349,7 @@ function walkHud(s,c,p){
   if(s.edge)$('#walk-live').textContent='360 m limit · Turn toward the lander';
   const pin=$('#walk-pin');
   pin.hidden=drop||!!s.info;
+  if(s.planet){expeditionHud(s,c,p);return}
   epochHud(s);
   moonHud(s,c,p);
   if(s.restoring||s.flight)return;
@@ -364,7 +376,7 @@ function walkHud(s,c,p){
     moonHeadingDial(s);pin.hidden=true;return;
   }
   walkMap(s,false);
-  if(s.world?.nav||s.portrait||s.earthFocus||s.tilt<-.92&&s.target!==1){pin.hidden=true;return}
+  if(s.exterior||s.world?.nav||s.portrait||s.earthFocus||s.tilt<-.92&&s.target!==1){pin.hidden=true;return}
   const o=walkStop(s);
   const head=s.target===0?[6.7,3.18,4.18,2.13][s.index]:s.target===1?[.56,1.58,.55,1.53][s.index]:.08;
   const pt=c.project([o.x,walkFloor(s.mesh,o.x,o.z)+head,o.z]);

@@ -2,6 +2,8 @@
 // The event clock operates independently of surface and flight motion.
 // Shared links always reopen at a still frame.
 function walkClock(s){
+  if(s.planet?.id==='proxima-b'){alienFlare(s);return}
+  if(s.planet){nextExpeditionLight(s);return}
   if(!s.epoch){
     // Choosing another preset restores local morning, noon or evening.
     if(!s.flight||s.flight.mode==='free')s.sunAnchor=null;

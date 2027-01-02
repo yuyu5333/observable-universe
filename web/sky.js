@@ -1785,6 +1785,8 @@ function starBackdrop(){
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const symbols={
+  lamp:'<path d="m8.3 12.3-5.1 5.1a2.4 2.4 0 0 0 3.4 3.4l5.1-5.1 3.6-.8 2-2-6.2-6.2-2 2-.8 3.6Zm1-3.3 5.7 5.7M16.4 6.5l2.7-2.7m-5.6-.1.7-2m5.9 8 2-.7"/>',
+  helmet:'<path d="M4 17C1 13 2 2 12 2s11 11 8 15l-2 3H6Zm2 3v2h12v-2M7 7Q4 8 6 15q6 2 12 0 2-7-1-8Z"/><path d="M9 10h3"/>',
   stars:'<path d="m9 4 1.9 5.1L16 11l-5.1 1.9L9 18l-1.9-5.1L2 11l5.1-1.9ZM18 3v5m-2.5-2.5h5m-2.5 9v6m-3-3h6"/>',
   camera:'<path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/><path d="M18 10h.5"/>',
   walk:'<path d="m13 4 .2-.2m1.2 1.1a1.8 1.8 0 1 1 0-3.6 1.8 1.8 0 0 1 0 3.6ZM6 12l1.5-4L12 7l4 4h3m-7-4-1.6 7 4.6 2 1.2 5.5m-6-8L8.8 18 5 21M4 7l1-2 3 .3"/>',
@@ -1914,6 +1916,73 @@ const compact=()=>W<=760;
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 let still=motionQuery.matches;
 const canvas=$('#scene'), pen=canvas.getContext('2d'), gpu=new ParticleRenderer($('#points'));
+;
+/* src/moon/early-visit.js */
+'use strict';
+// Start the first survey and any required landing modules while
+// the cameras are downloading. Only use existing paths from the document, never the
+// fragment as a URL. The offline build already has every grid.
+function earlyLunarAsset(h){
+  const id=h.get('visit'),view=h.get('view'),body=id||h.get('body');
+  if(h.has('m31')||h.has('id')||!id&&h.get('near')!=='earth')return;
+  if(!/^0[01]{3}$/.test(h.get('layers'))){
+    if(id==='earthrise')return 'rise-preview';
+    if(id==='lunar-eclipse')return 'rise-crisium';
+    if(id==='yutu-2')return 'change-4';
+    if(id==='moonwalk'||view==='surface'&&id==='moon')return 'apollo-11';
+    if(view==='surface'&&['apollo-11','change-4','change-6','blue-ghost'].includes(body))return body;
+  }
+  if(body==='moon'&&view!=='surface')return 'lroc';
+}
+// The opening Perseverance stop is included in the landing module.
+// Only later stops need the complete route before we can place the rover.
+function laterStop(h){
+  const sol=Number(h?.get('sol'));
+  return Number.isFinite(sol)&&sol>13;
+}
+function earlyMarsTiles(h){
+  const id=h.get('visit');
+  if(!/^0[01]{3}$/.test(h.get('layers'))&&!h.has('m31')&&!h.has('id')&&
+    (id==='phobos-transit'||h.get('transit')==='phobos'&&(id==='mars'||!id&&h.get('near')==='mars')))
+    return ['jezero-4','jezero-rings-4'];
+  if(!['jezero','perseverance','ingenuity','three-forks'].includes(id)||
+    /^0[01]{3}$/.test(h.get('layers'))||
+    ['m31','id','pass','site','at','origin','walk'].some(k=>h.has(k)))return [];
+  if((id==='three-forks'||h.has('tube'))&&!h.has('sortie'))return ['jezero-7','jezero-rings-7'];
+  const first=id==='ingenuity'||h.has('sortie')?Number(h.get('sortie'))<=1:!laterStop(h);
+  return first?['jezero-0','jezero-rings']:['jezero-basin','meg128-jezero'];
+}
+function earlyLandingScripts(h){
+  if(h.has('m31')||h.has('id')||/^0[01]{3}$/.test(h.get('layers')))return [];
+  const id=h.get('visit'),near=h.get('near'),surface=h.get('view')==='surface';
+  if(id==='proxima-landing'||id==='proxima-dawn'||
+      surface&&(id==='proxima-b'||!id&&near==='proxima'&&h.get('body')==='proxima-b'))return ['landings'];
+  if(['jezero','perseverance','ingenuity','olympus-flight','three-forks','phobos-transit'].includes(id)||surface&&(id==='mars'||!id&&near==='mars')){
+    if(id==='phobos-transit'||h.get('transit')==='phobos')return ['landings','phobos'];
+    if(id==='ingenuity'||h.has('sortie'))return ['landings','ingenuity'];
+    return id==='three-forks'||h.has('tube')?['landings','depot']:['landings'];
+  }
+  return [];
+}
+function warmLandingAsset(id,script=false){
+  const image=!script&&$('#'+id)?.dataset?.map;
+  const prefix=script?'web/':'/walk/';
+  const url=image||$('script[data-terrain*="'+prefix+id+'.js"]')?.dataset?.terrain;
+  if(!url||url.startsWith('data:'))return;
+  const hint=document.createElement('link');
+  hint.rel='preload';
+  hint.as=image?'image':'script';
+  hint.href=url;
+  document.head.append(hint);
+}
+if(location.hash&&document.currentScript?.src){
+  const h=new URLSearchParams(location.hash.slice(1)),id=earlyLunarAsset(h);
+  if(id)warmLandingAsset(id);
+  else{
+    for(const name of earlyLandingScripts(h))warmLandingAsset(name,true);
+    for(const file of earlyMarsTiles(h))warmLandingAsset('field-'+file);
+  }
+}
 ;
 /* src/core/navigation.js */
 'use strict';
@@ -2142,6 +2211,17 @@ function atlasLayout(){
     const start=stacked?203:225,end=H-(stacked?191:245);
     CY=lerp(CY,(start+end)*.5,gain);
     R=lerp(R,max(48,min((end-start)*.49,W*(stacked?.316:.404))),gain);
+  }
+  if(mobile()&&H>540&&flags.model&&(host===mars||host===proxima||visit.body===componentC.id)){
+    // Leave room for both the landing row and the optional color key.
+    // Flipping the Mars layer must not move the selected point.
+    const red=host===mars,tight=H<=740;
+    const start=tight?(red?271:242):(red?298:282);
+    const end=H-(tight?181:251);
+    const width=min((tight?.342:.404)*W,H<615?(W*.5-89)/(red?.768:.59):W);
+    const fit=(end-start)*(red?.617:.739);
+    CY=lerp(CY,(start+end)*.5,gain);
+    R=lerp(R,max(44,min(width,fit)),gain);
   }
   if(host===earth&&orbitMix()>0&&H>540){
     const mix=gain*orbitMix();
@@ -4388,7 +4468,20 @@ function globeRay(c,x,y){
   return z2<0?null:add(add(mul(c.right,x),c.up,y),c.back,sqrt(z2));
 }
 function globePose(front){
-  return {yaw:shortAngle(Math.atan2(front[0],front[2])-1.38),pitch:Math.asin(front[1])-.43,orbit:0};
+  return {yaw:shortAngle(Math.atan2(front[0],front[2])-1.38),pitch:Math.atan2(front[1],hypot(front[0],front[2]))-.43,orbit:0};
+}
+function planetReticle(p){
+  const draw=()=>{
+    pen.beginPath();
+    for(let j=0;j<4;j++){
+      const a=cos(j*PI/2),b=sin(j*PI/2);
+      pen.moveTo(p.x+4*a,p.y+4*b);pen.lineTo(p.x+9*a,p.y+9*b);
+    }
+    pen.stroke();
+  };
+  pen.lineCap='round';
+  pen.lineWidth=3;pen.strokeStyle='#090f1ec9';draw();
+  pen.lineWidth=1.25;pen.strokeStyle='#edfffb';draw();
 }
 function surfaceNormal(frame,site){
   if(!site)return frame.front;
@@ -4607,7 +4700,7 @@ function makeGlobeGPU(fragment,entries,layers,contextChanged,extent=globeExtent,
 
 // One cached offscreen surface per planet. If WebGL is unavailable or a
 // context is lost, the Canvas path uses the same angles and source data.
-function paintGlobe(cache,p,view,layer,version){
+function paintGlobe(cache,p,view,layer,version,ctx=pen){
   if(cache.gpu===undefined){
     const contextChanged=renderer=>{cache.gpu=renderer;cache.key=null;dirty=true};
     try{cache.gpu=cache.hardware(contextChanged)||false}
@@ -4629,7 +4722,7 @@ function paintGlobe(cache,p,view,layer,version){
     cache.key=key;
   }
   const r=p.size*extent;
-  pen.drawImage(cache.raster,p.x-r,p.y-r,2*r,2*r);
+  ctx.drawImage(cache.raster,p.x-r,p.y-r,2*r,2*r);
 }
 ;
 /* src/solar/sun.js */

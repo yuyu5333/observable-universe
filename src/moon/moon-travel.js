@@ -3,11 +3,13 @@
 // origin. Local frames keep foot-scale coordinates small for the GPU.
 const moonSpeeds=[8,40,200,1000,5000,25000,125000,300000];
 const moonCeiling=650000,moonHandoff=360;
-function moonAirspace(s){return s.flight?.height>=moonHandoff}
+function moonAirspace(s){return !s.planet&&s.flight?.height>=moonHandoff}
 function moonTargetHeight(f){
+  if(f.planet)return f.riseTo;
   return moonField.grid?f.riseTo:min(160,f.riseTo);
 }
 function moonInMotion(s){
+  if(s.sortie)return !s.info&&!s.sortie.paused;
   if(s.reel)return s.reel.playing&&!s.info&&!s.reel.notes;
   const f=s.flight;
   if(!f||s.info||f.paused)return false;
@@ -188,6 +190,7 @@ function moonUpdateSite(s){
   dirty=true;
 }
 function moonStart(s){
+  suitEnd(s);
   if(walkRemote(s))toggleRover(s);
   releaseWalk(s);
   if(s.info)walkPanel(s,'');
@@ -215,6 +218,11 @@ function moonTakeoff(s){
   }
 }
 function moonPower(s,delta){
+  if(s.planet){
+    const f=s.flight;
+    if(f?.mode==='free'){f.step=clamp(f.step+delta,0,flightGear(f.height));dirty=true;save()}
+    return;
+  }
   const f=s.flight;
   if(!f||f.mode!=='free')return;
   s.world.pace=f.step=clamp(f.step+delta,0,moonSpeeds.length-1);
@@ -223,7 +231,11 @@ function moonPower(s,delta){
 function moonBrake(s){
   if(!s.flight)return;
   const f=s.flight;
-  if(f.mode==='route'||f.mode==='survey'){
+  if(s.planet&&f.mode==='route'){
+    f.step=max(f.step,min(flightGear(f.height),floor(Math.log(max(1,f.height*.68)/8)/Math.log(5))));
+    f.target=null;f.show=null;f.path=null;f.approach=null;
+    if(f.offX||f.offY||f.ortho)f.recenter={x:f.offX,y:f.offY,ortho:f.ortho||0,chart:f.chart||0,t:0};
+  }else if(f.mode==='route'||f.mode==='survey'){
     s.world.nav=true;
     s.sunAnchor=moonSunMeridian(s);
   }
@@ -232,6 +244,7 @@ function moonBrake(s){
   releaseWalk(s);dirty=true;
 }
 function moonLand(s){
+  if(s.planet){expeditionLand(s);return}
   if(!s.flight)return;
   moonBrake(s);
   const f=s.flight;
@@ -249,7 +262,7 @@ function moonFinish(s){
   if(!s.world.outside&&s.world.selected===s.index)s.world.selected=(s.index+1)%lunarSites.length;
   s.trail.push(null,[s.x,s.z]);s.air=s.vy=0;
   releaseWalk(s);s.earthFocus=null;s.target=0;
-  moonUpdateSite(s);walkPrint(s);save();dirty=true;
+  moonUpdateSite(s);walkPrint(s,true);save();dirty=true;
 }
 function moonDestination(i){
   if(!Number.isInteger(i))return i;

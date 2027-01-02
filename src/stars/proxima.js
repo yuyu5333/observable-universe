@@ -64,7 +64,45 @@ function proximaLayout(c){
   }
   return {bodies,place,show,near};
 }
+// A synchronous illustration. The zero meridian faces the star as b
+// moves along the circular orbit. Use the same axes for the crosshair,
+// the large disk and the flight camera.
+const bEyeDistance=4.2;
+function bOrbitFrame(days=proximaDays()){
+  const north=norm(cross(proximaU,proximaV)),front=norm(mul(proximaPosition(proximaWorlds[1],days),-1));
+  return {north,front,east:cross(north,front)};
+}
+function bOrbitPoint(v,frame=bOrbitFrame()){
+  const x=dot(v,frame.east),z=dot(v,frame.front);
+  const lat=Math.atan2(dot(v,frame.north),hypot(x,z))/RAD;
+  const lon=Math.atan2(x,z)/RAD;
+  return {lat,lon:(lon+360)%360};
+}
+function bOrbitNormal(c,x,y){
+  const t=x*x+y*y;
+  if(t>1)return null;
+  const r=bEyeDistance,k=r*r-1,z=(r*t+k*sqrt(max(0,1-t)))/(k+t);
+  return add(mul(c.back,z),add(mul(c.right,x),c.up,y),(r-z)/sqrt(k));
+}
+function centerProxima(x,y){
+  const p=hot.find(r=>r.o.id==='proxima-b')?.p;
+  if(!p||visit.body!=='proxima-b'||visitHost()!==proxima)return false;
+  const v=bOrbitNormal(getCam(),(x-p.x)/p.size,(p.y-y)/p.size);
+  if(!v)return false;
+  setVisitPlaying(false);dismiss();showHover(null);
+  travel({...state,...globePose(v)},level,640);
+  return true;
+}
+let bSurfacePending=false;
+function prepareBGlobe(){
+  if(bSurfacePending||typeof drawBGlobe==='function')return;
+  bSurfacePending=true;
+  needSurfaceScript('landings',()=>typeof drawBGlobe==='function').then(()=>{
+    dirty=true;
+  },()=>{}); // Keep the lightweight fallback until an explicit landing retries.
+}
 function drawProxima(c,visible){
+  if(!visit.walk&&(visit.body==='proxima-b'||visit.body==='proxima'))prepareBGlobe();
   const {bodies,place,show,near}=proximaLayout(c);
   if(flags.grid&&show>.01&&near<.99&&!immersive){
     pen.save();pen.globalAlpha=show*(1-near);
@@ -82,7 +120,10 @@ function drawProxima(c,visible){
       glow(pen,p.x,p.y,p.size*4.87,'255,79,31',.31);
       drawExostar(pen,multipleStars['alpha-centauri'].seed+2,1.86,p.x,p.y,p.size,c);
     }else{
-      drawExoworld(pen,o.seed,o.type,p.x,p.y,p.size,light,near>.99&&!visitInMotion());
+      const linked=o.id==='proxima-b'&&typeof drawBGlobe==='function'&&!visit.walk;
+      if(linked)drawBGlobe(c,p);
+      else drawExoworld(pen,o.seed,o.type,p.x,p.y,p.size,light,near>.99&&!visitInMotion());
+      if(linked&&flags.names&&!immersive&&near>.85&&visit.body===o.id)planetReticle(p);
     }
     if(o===selected||o===hover)circle(pen,p.x,p.y,p.size+6,null,'#baffeeaf',1);
     pen.restore();

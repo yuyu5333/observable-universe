@@ -13,7 +13,11 @@ export const bundles={
     'src/moon/walk.css',
     'src/moon/moon-nav.css',
     'src/moon/sky-watch.css',
-    'src/moon/moon-atlas.css'
+    'src/moon/moon-atlas.css',
+    'src/expeditions/surface.css',
+    'src/expeditions/flight-log.css',
+    'src/expeditions/depot.css',
+    'src/expeditions/phobos.css'
   ],
   'web/sky.js':[
     'catalog/landmarks/landmarks.js',
@@ -25,6 +29,7 @@ export const bundles={
     'src/galaxies/clouds.js',
     'src/solar/planets.js',
     'src/core/atlas.js',
+    'src/moon/early-visit.js',
     'src/core/navigation.js',
     'src/core/scene.js',
     'src/stars/exoworlds.js',
@@ -76,6 +81,9 @@ export const bundles={
     'src/solar/saturn-globe.js',
     'src/solar/saturn.js',
     'src/solar/mars.js',
+    'src/expeditions/registry.js',
+    'src/expeditions/models.js',
+    'src/expeditions/light.js',
     'catalog/jupiter/horizons.js',
     'src/jupiter/jupiter.js',
     'src/jupiter/jupiter-globe.js',
@@ -99,6 +107,17 @@ export const bundles={
     'src/moon/blue-ghost.js',
     'src/moon/yutu.js',
     'src/moon/rover-view.js',
+    'src/moon/suit-patterns.js',
+    'src/moon/suit-gear.js',
+    'src/moon/suit-gloves.js',
+    'src/moon/suit-limbs.js',
+    'src/moon/suit-wave.js',
+    'src/moon/suit-pose.js',
+    'src/moon/suit-camera.js',
+    'src/moon/footfall.js',
+    'src/moon/suit-materials.js',
+    'src/moon/suit-visor.js',
+    'src/moon/suit-software.js',
     'src/moon/walk-hardware.js',
     'src/orbits/craft-renderer.js'
   ],
@@ -115,15 +134,106 @@ export const bundles={
     'src/flight/jupiter-flight.js',
     'src/galaxies/survey-targets.js',
     'src/flight/pilot.js',
+    'src/moon/helmet-light.js',
     'src/moon/walk-light.js',
     'src/moon/walk-view.js',
     'src/moon/walk-software.js',
     'src/core/controls.js'
+  ],
+  // Loaded on request from Mars or Proxima b. The offline file embeds it.
+  'web/landings.js':[
+    'src/expeditions/coordinates.js',
+    'src/expeditions/survey.js',
+    'src/expeditions/ortho.js',
+    'src/expeditions/approach.js',
+    'src/expeditions/mars-ground.js',
+    'src/expeditions/landing.js',
+    'src/expeditions/arrivals.js',
+    'src/expeditions/glide.js',
+    'src/expeditions/console.js',
+    'src/expeditions/field-book.js',
+    'src/expeditions/rover-outline.js',
+    'src/expeditions/perseverance.js',
+    'src/expeditions/sky.js',
+    'src/expeditions/proxima-b.js',
+    'src/expeditions/neighbor-sky.js',
+    'src/expeditions/alien-sky.js',
+    'src/expeditions/world-map.js',
+    'src/expeditions/software.js',
+    'src/expeditions/rover-camera.js',
+    'src/expeditions/terrain-rings.js',
+    'src/expeditions/geology.js',
+    'src/expeditions/crossing.js',
+    'src/expeditions/overlook.js',
+    'src/expeditions/planet-orbit.js',
+    'src/expeditions/descent.js',
+    'src/expeditions/cruise-light.js',
+    'src/expeditions/pass-detail.js',
+    'src/expeditions/passages.js'
+  ],
+  'web/phobos.js':[
+    'catalog/mars/phobos.js',
+    'catalog/mars/mastcam-time.js',
+    'src/expeditions/phobos-orbit.js',
+    'src/expeditions/phobos-filter.js',
+    'src/expeditions/phobos-clock.js'
+  ],
+  'web/depot.js':[
+    'catalog/mars/depot.js',
+    'src/expeditions/three-forks.js',
+    'src/expeditions/sample-tube.js',
+    'src/expeditions/microscope.js',
+    'src/expeditions/depot-guide.js'
+  ],
+  'web/ingenuity.js':[
+    'catalog/mars/ingenuity.js',
+    'src/expeditions/rotor.js',
+    'src/expeditions/helicopter.js',
+    'src/expeditions/flight-log.js',
+    'src/expeditions/air-map.js',
+    'src/expeditions/sortie.js'
   ]
 };
 
+// Time series from Horizons change smoothly. Keep the catalogs readable
+// and pack equal-scale integer differences by column in the served JS.
+// No interpolation, rounding of the source values or extra HTTP requests.
+function expandColumns(packed,order){
+  const columns=packed.map(([scale,...data])=>{
+    for(let k=order;k>0;k--)for(let i=k;i<data.length;i++)data[i]+=data[i-1];
+    return data.map(n=>n/scale);
+  });
+  return columns[0].map((_,i)=>columns.map(column=>column[i]));
+}
+function packColumns(rows,order){
+  const columns=rows[0].map((_,i)=>{
+    let scale=1;
+    while(rows.some(row=>Math.round(row[i]*scale)/scale!==row[i])){
+      if(scale>=1e9)throw Error('Unrepresentable ephemeris value');
+      scale*=10;
+    }
+    const data=rows.map(row=>Math.round(row[i]*scale));
+    for(let k=1;k<=order;k++)for(let j=data.length-1;j>=k;j--)data[j]-=data[j-1];
+    if(!data.every(Number.isSafeInteger))throw Error('Unsafe ephemeris delta');
+    return [scale,...data];
+  });
+  if(JSON.stringify(expandColumns(columns,order))!==JSON.stringify(rows))throw Error('Lossy ephemeris');
+  return 'expandColumns('+JSON.stringify(columns)+','+order+')';
+}
+function bundleSource(path,source){
+  const jupiter=path==='catalog/jupiter/horizons.js';
+  if(!jupiter&&path!=='catalog/lunar-sky/positions.js')return source;
+  const start=source.indexOf('=')+1;
+  const value=JSON.parse(source.slice(start,-1));
+  function encode(obj){
+    if(Array.isArray(obj))return packColumns(obj,jupiter?4:2);
+    if(typeof obj!=='object'||!obj)return JSON.stringify(obj);
+    return '{'+Object.entries(obj).map(([k,v])=>JSON.stringify(k)+':'+encode(v)).join(',')+'}';
+  }
+  return source.slice(0,start)+'(()=>{\n'+expandColumns+'\nreturn '+encode(value)+';\n})();';
+}
 export function renderBundle(file,read){
-  const chunks=bundles[file].map(path=>'/* '+path+' */\n'+read(path).trimEnd());
+  const chunks=bundles[file].map(path=>'/* '+path+' */\n'+bundleSource(path,read(path).trimEnd()));
   const separator=file.endsWith('.js')?'\n;\n':'\n';
   return '/* Generated by node build.mjs --stamp. Edit the listed source files. */\n'+chunks.join(separator)+'\n';
 }

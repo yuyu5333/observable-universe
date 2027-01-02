@@ -1,2 +1,3 @@
 web/*.js linguist-generated=true
 web/*.css linguist-generated=true
+catalog/models/*.glb.gz binary linguist-generated=true

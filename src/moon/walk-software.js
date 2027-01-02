@@ -2,6 +2,7 @@
 // Center the small mesh on the active observer. Sampling the same
 // triangles used by the walker keeps the lens above steep crater rims.
 function walkSoftwareMesh(s){
+  if(s.planet)return s.mesh;
   const {x,z}=walkCenter(s),d=max(abs(x),abs(z));
   const shift=d>88?2:d>44?1:0,step=.25*2**shift,tile=16*step;
   const ox=round(x/tile)*tile,oz=round(z/tile)*tile,old=s.softwareGround;
@@ -43,14 +44,26 @@ function walkShadowCover(shadow,n,x,y,height){
 function walkRaster(s,c,w,h,photo=false,target){
   const art=walkGeometry(s);
   const patch=walkRockField(s);
+  const anchor=walkCenter(s),sinkHeight=s.planet?(s.flight?.height||0)*.36:0;
   const mesh=photo?s.mesh:walkSoftwareMesh(s);
   const grain=art.soil??=walkGrain(),base=yutuFootprint(s);
-  const light=eclipseExposure(s.skyPose).ground;
+  const light=s.solar?.exposure||eclipseExposure(s.skyPose).ground;
+  const field=s.planet?fieldPalette(s,c):null;
+  const daylight=s.solar?.daylight??s.planet?.daylight??1;
+  const ridgeLight=s.planet?.beacon?bRidgeLight(s):daylight;
+  const cast=daylight-ridgeLight;
   const twilight=1-smooth((light[1]-.08)/.76);
   const pixels=target?target.frame.data.fill(0):new Uint8ClampedArray(w*h*4);
   const depth=target?target.depth.fill(0):new Float32Array(w*h);
-  const [lx,ly,lz]=moonGroundVector(s,s.sun),sz=walkShadeSize,side=sz/2,plane=sz/66;
-  const {center:[ox,oy,oz]}=walkShadows(s);
+  const {center:[ox,oy,oz],span}=walkShadows(s);
+  const sunlight=moonGroundVector(s,s.sun),[lx,ly,lz]=sunlight,sz=walkShadeSize,side=sz/2,plane=sz/(66*span);
+  const visitorMode=walkRemote(s)||!!s.exterior;
+  const rover=!s.wild&&walkVehicle(s);
+  const visitor=visitorMode&&suitFrustum(s,c);
+  let probe;
+  const helmet=visitorMode?suitTransforms(s):null;
+  const boots=!s.flight&&(helmet||c.gear)?suitFootContact(helmet||suitTransforms(s)):null;
+  if(helmet)helmet.ridge=suitHorizon(s,helmet);
   const east=lx/ly,south=lz/ly,sx=ox-oy*east,sz0=oz-oy*south;
   const {eye,right,up,forward}=c,lens=c.focal*w/c.w;
   const a=new Float64Array(36),clip=new Float64Array(36);
@@ -78,19 +91,36 @@ function walkRaster(s,c,w,h,photo=false,target){
         const index=y*w+x;
         if(z<depth[index])continue;
         depth[index]=z;
-        const wx=(v[i+3]*l+v[j+3]*u+v[k+3]*t)/z;
-        const wy=(v[i+4]*l+v[j+4]*u+v[k+4]*t)/z;
-        const wz=(v[i+5]*l+v[j+5]*u+v[k+5]*t)/z;
+        const distance=1/z;
+        const wx=(v[i+3]*l+v[j+3]*u+v[k+3]*t)*distance;
+        const wy=(v[i+4]*l+v[j+4]*u+v[k+4]*t)*distance;
+        const wz=(v[i+5]*l+v[j+5]*u+v[k+5]*t)*distance;
         const tx=side+plane*(wx-wy*east-sx),tz=side+plane*(wz-wy*south-sz0);
-        const shade=walkShadowCover(solar,sz,tx,tz,wy+.105);
-        const lambert=(v[i+6]*l+v[j+6]*u+v[k+6]*t)/z;
+        let sun=daylight;
+        if(cast){
+          const d=hypot(wx-c.eye[0],wy-c.eye[1],wz-c.eye[2]);
+          sun-=cast*(1-smooth((d-83)/479));
+        }
+        const shade=1-sun*(1-walkShadowCover(solar,sz,tx,tz,wy+.105*span));
+        const lambert=(v[i+6]*l+v[j+6]*u+v[k+6]*t)*distance;
         let bright=(kind===3?.44:kind===2?.34:soil?.145:.219)+(1-shade)*sqrt(max(0,lambert))*(soil?1.22:.95);
+        let grit=0,bed=0;
         if(soil){
           const sx=wx*89+wz*57,sy=wz*89-wx*57;
-          const grit=grain[4*((floor(sx)&255)+((floor(sy)&255)<<8))+2];
-          const bed=grain[4*((floor(wx*18)&255)+((floor(wz*18)&255)<<8))+2];
+          if(span<1){
+            const ox=sx*8,oy=sy*8;
+            bright*=.88+.001*grain[4*((floor(ox)&255)+((floor(oy)&255)<<8))+2];
+          }
+          grit=grain[4*((floor(sx)&255)+((floor(sy)&255)<<8))+2];
+          bed=grain[4*((floor(wx*18)&255)+((floor(wz*18)&255)<<8))+2];
           bright*=.39+.00291*grit+.00155*bed;
-          if(base)bright*=yutuContact(base,wx,wz);
+          if(base&&abs(wx-base[0])<=1.3&&abs(wz-base[1])<=1.3)bright*=yutuContact(base,wx,wz);
+          if(boots&&abs(wx-s.x)<1&&abs(wz-s.z)<1)bright*=suitBootShade(boots[0],wx,wz)*suitBootShade(boots[1],wx,wz);
+          if(terrain&&!field){
+            pixels[4*index]=183*bright;pixels[4*index+1]=177*bright;
+            pixels[4*index+2]=171*bright+7*shade;pixels[4*index+3]=255;
+            continue;
+          }
           if(kind===8){
             const u0=abs((v[i+7]*l+v[j+7]*u+v[k+7]*t)/z);
             const v0=abs((v[i+8]*l+v[j+8]*u+v[k+8]*t)/z);
@@ -99,7 +129,17 @@ function walkRaster(s,c,w,h,photo=false,target){
           }
         }
         if(highlight)bright*=.69+.64*walkSeed(floor(88*wx+36*wy),floor(72*wz-22*wy));
-        if(kind===9||kind===11)bright=max(.66,bright);
+        if(kind===9){
+          if(probe===undefined)probe=suitMirrorSoftware(s,art.parts,rover);
+          suitReflection(c,probe,wx,wy,wz,pixels,4*index,sunlight,helmet,ridgeLight);
+          continue;
+        }
+        if(kind===11||kind===19)bright=max(kind===11?.66:.93,bright);
+        if(kind===17||kind===18){
+          const u0=(v[i+7]*l+v[j+7]*u+v[k+7]*t)/z;
+          const v0=(v[i+8]*l+v[j+8]*u+v[k+8]*t)/z;
+          suitBadgePixel(kind,u0,v0,bright,pixels,4*index);continue;
+        }
         if(kind===12){
           const su=(v[i+7]*l+v[j+7]*u+v[k+7]*t)*37/z;
           const sv=(v[i+8]*l+v[j+8]*u+v[k+8]*t)*29/z;
@@ -113,6 +153,12 @@ function walkRaster(s,c,w,h,photo=false,target){
           const sv=(v[i+8]*l+v[j+8]*u+v[k+8]*t)*6/z;
           if(abs(su-round(su))<.038||abs(sv-round(sv))<.046)stripe=46;
         }
+        if(field){
+          const rgb=field(wx,wy,wz,r,g,b,bright,lambert,shade,grit,bed,kind);
+          pixels[4*index]=rgb[0]+stripe;pixels[4*index+1]=rgb[1]+stripe;
+          pixels[4*index+2]=rgb[2]+stripe;pixels[4*index+3]=255;
+          continue;
+        }
         pixels[4*index]=r*bright+stripe;pixels[4*index+1]=g*bright+stripe;
         pixels[4*index+2]=b*bright+stripe+7*shade;pixels[4*index+3]=255;
       }
@@ -122,14 +168,31 @@ function walkRaster(s,c,w,h,photo=false,target){
     const terrain=!!faces,stride=terrain?6:12;
     const length=terrain?faces.length:data.length/12;
     const masks=terrain?walkClipMasks(mesh,c,w,h,lens):null;
+    // Test a whole stone before projecting its 15 or 21 triangles. The
+    // light pass must keep offscreen rocks that cast a visible shadow.
+    const groups=!map&&stoneBounds.get(data);
+    const kx=w/(2*lens),ky=h/(2*lens),dx=sqrt(1+kx*kx),dy=sqrt(1+ky*ky);
+    let next=0,group=0;
     for(let f=0;f<length;f+=3){
+      if(groups&&f===next){
+        next=groups[group];
+        const x=groups[group+1]-eye[0],y=groups[group+2]-eye[1],z=groups[group+3]-eye[2],r=groups[group+4];
+        const d=x*forward[0]+y*forward[1]+z*forward[2];
+        group+=5;
+        if(d+r<.044||abs(x*right[0]+y*right[1]+z*right[2])>d*kx+r*dx||
+          abs(x*up[0]+y*up[1]+z*up[2])>d*ky+r*dy){f=next-3;continue}
+      }
       if(masks&&(masks[faces[f]]&masks[faces[f+1]]&masks[faces[f+2]]))continue;
       let behind=0;
       for(let l=0;l<3;l++){
         const k=(terrain?faces[f+l]:f+l)*stride,i=l*9;
         const x=data[k],z=data[k+2];
         let y=data[k+1];
-        if(data===patch&&!map&&data[k+6]>0){
+        if(s.planet&&(data===patch||data===art.rocks)&&data[k+6]>0){
+          const u=x-anchor.x,v=z-anchor.z;
+          const d=sqrt(u*u+v*v+sinkHeight*sinkHeight);
+          y-=data[k+6]*smooth((d/data[k+7]-.72)/.28);
+        }else if(data===patch&&!map&&data[k+6]>0){
           const u=x-eye[0],v=z-eye[2],q=u*u+v*v;
           if(q>=39*39)y-=data[k+6];
           else if(q>28*28)y-=data[k+6]*smooth((sqrt(q)-28)/11);
@@ -169,31 +232,62 @@ function walkRaster(s,c,w,h,photo=false,target){
       if(count===36)paintTri(v,0,18,27,map,terrain,data,f*stride,solar);
     }
   }
-  const key=[s.light,lx,ly,lz,ox,oz,s.stones.cx,s.stones.cz].join();
+  function drawVisitor(map,solar){
+    const skin=suitVertices(s),faces=suitModel().faces;
+    let frame;
+    if(map){
+      frame=s.suitFrame??=new Float32Array(skin.length/12*9);
+      for(let i=0,k=0;i<skin.length;i+=12,k+=9){
+        const y=skin[i+1];
+        frame[k]=side+plane*(skin[i]-y*east-sx);
+        frame[k+1]=side+plane*(skin[i+2]-y*south-sz0);frame[k+2]=y;
+      }
+    }else frame=suitProjectIndexed(s,c,sunlight,w,h,lens);
+    for(let i=0;i<faces.length;i+=3)
+      paintTri(frame,faces[i]*9,faces[i+1]*9,faces[i+2]*9,map,false,skin,faces[i]*12,solar);
+  }
+  // While driving, only the rover moves. Cache the stationary suit's
+  // shadow in the same light frame as the landing gear.
+  const parked=walkRemote(s)?suitTransforms(s).key:'';
+  const key=[s.light,span,lx,ly,lz,ox,oy,oz,s.stones.cx,s.stones.cz,parked,sinkHeight].join();
   if(art.softwareLight!==key){
     art.softwareLight=key;art.solar=new Float32Array(sz*sz).fill(-Infinity);
     draw(art.parts,null,true,art.solar);draw(art.rocks,null,true,art.solar);
     draw(patch,null,true,art.solar);
+    if(parked)drawVisitor(true,art.solar);
   }
   const solar=target?target.solar:art.solar.slice();
   if(target)solar.set(art.solar);
-  const suit=!s.flight&&walkSuit(s),rover=!s.wild&&walkVehicle(s);
-  if(suit)draw(suit,null,true,solar);
+  if(s.exterior)drawVisitor(true,solar);
+  else if(!parked&&!s.flight)draw(walkSuit(s),null,true,solar);
   if(rover)draw(rover,null,true,solar);
-  draw(mesh.verts,mesh.faces,false,solar);
   draw(art.rocks,null,false,solar);draw(art.parts,null,false,solar);
   draw(patch,null,false,solar);
   if(rover&&!s.portrait)draw(s.driving&&!s.follow?rover.subarray(0,s.rover.model.mast):rover,null,false,solar);
-  if(walkRemote(s))draw(suit,null,false,solar);
+  if(visitor.visible){
+    if(visitor.clear)drawVisitor(false,solar);
+    else draw(walkSuit(s),null,false,solar);
+  }
   if(c.gear)draw(walkBoots(s),null,false,solar);
+  // Shade only the terrain visible between opaque pieces of equipment.
+  draw(mesh.verts,mesh.faces,false,solar);
   draw(walkTracks(s),null,false,solar);
   const marks=yutuTreads(s);
   if(marks)draw(marks.data,null,false,solar);
-  if(s.skyPose?.coverage){
+  if(dustVisible(s,c)){
+    const intensity=.57+.61*sqrt(max(0,ly))+.38*max(0,dot(c.forward,sunlight))**3;
+    dustPixels(s,c,pixels,depth,w,h,lens,(x,y,z)=>{
+      const tx=side+plane*(x-y*east-sx),tz=side+plane*(z-y*south-sz0);
+      return .16+intensity*ridgeLight*walkShadowCover(solar,sz,tx,tz,y+.035);
+    });
+  }
+  if(s.solar?.night||s.skyPose?.coverage){
     const [r,g,b]=light;
     for(let i=0;i<pixels.length;i+=4){
       pixels[i]*=r;pixels[i+1]*=g;pixels[i+2]*=b;
     }
   }
+  const beam=helmetBeam(s,c);
+  if(beam)helmetSoftware(beam,c,pixels,depth,w,h,lens);
   return pixels;
 }

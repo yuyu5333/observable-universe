@@ -5,6 +5,16 @@
 #walk-cameras button:first-child{border-radius:12px 0 0 12px}
 #walk-cameras button:last-child{border-radius:0 12px 12px 0;margin-left:-1px}
 #walk-cameras button[aria-pressed=true]{position:relative;color:#bcfff4;background:#113436eb;border-color:#9aeddb79;z-index:1}
+#moon-go #walk-suit.external{color:#c6fff9;border-color:#a0fcec8c;background:#113436eb}
+@media(max-width:480px){
+  #walk-console #moon-go button{padding-inline:9px;gap:5px}
+  #moon-go button svg{width:16px}
+  #moon-go:has(#moon-hd:not([hidden])) button i{display:none}
+}
+@media(max-width:355px){
+  #walk-console #moon-go button{padding-inline:7px}
+  #moon-go button i{display:none}
+}
 #moon-go #moon-lift,#moon-deck :is(#moon-cruise,#moon-pilot){color:var(--tint);border-color:#9aeddb73;background:#0d292dcc}
 #moon-go #moon-lift:hover,#moon-deck :is(#moon-cruise,#moon-pilot):hover{background:#155054}
 #moon-lift.land i{transform:rotate(180deg)}

@@ -48,13 +48,14 @@ function moonAdvance(p,yaw,right,forward){
   const point=moonAt(add(mul(p.n,cos(angle)),tangent,sin(angle)));
   return {point,yaw:shortAngle(moonCourse({p,tangent,angle},1,point)-offset)};
 }
+function groundTwist(s){return (s.world||s.planet)?.twist||0}
 function moonGroundVector(s,v){
-  const t=s.world?.twist;
+  const t=groundTwist(s);
   if(!t)return v;
   const a=cos(t),b=sin(t);
   return [v[0]*a+v[2]*b,v[1],v[2]*a-v[0]*b];
 }
-function moonGroundYaw(s){return s.yaw-(s.world?.twist||0)}
+function moonGroundYaw(s){return s.yaw-groundTwist(s)}
 function moonRange(m){
   return m<1000?round(m)+' m':m<100000?(m/1000).toFixed(1)+' km':round(m/1000).toLocaleString('en-US')+' km';
 }

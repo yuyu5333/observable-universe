@@ -618,15 +618,16 @@ function marsHeight(field,lon,lat){
 
 // Keep the measured heights in meters for the cursor. The two extra
 // texture channels hold bounded east and north slopes for relief lighting.
-function marsSlopes(field){
-  const w=molaWidth,h=molaHeight,tex=new Uint8Array(w*h*4);
-  const dy=2*3389500*RAD/8;
+function marsSlopes(field,ppd=8,tile){
+  const w=tile?.w||360*ppd,h=tile?.h||180*ppd,tex=new Uint8Array(w*h*4);
+  const start=tile?(tile.row??(90-tile.north)*ppd):0;
+  const dy=2*3389500*RAD/ppd;
   const pack=s=>round(128+127*s/(1+abs(s)));
   for(let j=0,k=0;j<h;j++){
-    const dx=dy*max(.065,sin(PI*(j+.5)/h));
+    const dx=dy*max(.065,sin(PI*(j+start+.5)/(180*ppd)));
     const up=j===0?0:-w,down=j===h-1?0:w;
     for(let i=0;i<w;i++,k++){
-      const e=field[i===w-1?k-w+1:k+1]-field[i===0?k+w-1:k-1];
+      const e=field[i===w-1?(tile?k:k-w+1):k+1]-field[i===0?(tile?k:k+w-1):k-1];
       const n=field[k+up]-field[k+down];
       const a=field[k]+8192;
       tex[k*4]=pack(e*10/dx);
@@ -682,8 +683,9 @@ function marsPose(phase,id){
   return globePose(surfaceNormal(marsFrame(phase),marsTarget(id)));
 }
 function marsCoords(v,frame){
-  const lat=Math.asin(clamp(dot(v,frame.north),-1,1))/RAD;
-  const lon=Math.atan2(dot(v,frame.east),dot(v,frame.front))/RAD;
+  const x=dot(v,frame.east),z=dot(v,frame.front);
+  const lat=Math.atan2(dot(v,frame.north),hypot(x,z))/RAD;
+  const lon=Math.atan2(x,z)/RAD;
   return {lon:(lon+360)%360,lat};
 }
 function marsProbe(c){
@@ -701,13 +703,17 @@ const marsMaps={
 const marsLayers=['relief','viking','height'];
 const marsLayer=()=>!flags.model&&visit.map==='relief'?'height':visit.map;
 let marsVersion=0;
-function loadMarsMaps(){
-  for(const map of Object.values(marsMaps)){
+function loadMarsMaps(heightsOnly=false,imageOnly=false){
+  for(const map of heightsOnly?[marsMaps.topography]:imageOnly?[marsMaps.base]:Object.values(marsMaps)){
     if(map.requested)continue;
     const img=$('#'+map.id);
     if(!img?.dataset?.map)continue;
     map.requested=true;img.decoding='async';
-    img.onerror=()=>{map.failed=true;lastHud=-1;dirty=true};
+    function complete(){
+      if(map.listeners)for(const handle of map.listeners.splice(0))handle();
+      lastHud=-1;dirty=true;
+    }
+    img.onerror=()=>{map.failed=true;complete()};
     img.onload=()=>{
       if(img.naturalWidth!==map.width||img.naturalHeight!==map.height){img.onerror();return}
       if(map===marsMaps.base)map.image=img;
@@ -726,7 +732,7 @@ function loadMarsMaps(){
         }catch{img.onerror();return}
         finally{canvas.width=canvas.height=1}
       }
-      marsVersion++;lastHud=-1;dirty=true;
+      marsVersion++;complete();
     };
     img.src=img.dataset.map;
   }
@@ -761,17 +767,7 @@ function drawMars(c,p){
     // disk, even after a pan. Small outlines keep the terrain visible.
     pen.save();
     pen.globalAlpha=power;
-    const draw=()=>{
-      pen.beginPath();
-      for(let j=0;j<4;j++){
-        const a=cos(j*PI/2),b=sin(j*PI/2);
-        pen.moveTo(p.x+4*a,p.y+4*b);pen.lineTo(p.x+9*a,p.y+9*b);
-      }
-      pen.stroke();
-    };
-    pen.lineCap='round';
-    pen.lineWidth=3;pen.strokeStyle='#090f1ec9';draw();
-    pen.lineWidth=1.25;pen.strokeStyle='#edfffb';draw();
+    planetReticle(p);
     pen.restore();
   }
   return true;
@@ -783,7 +779,7 @@ function centerMars(x,y){
   if(!p||marsRaster.failed||!marsDisplay())return false;
   const v=globeRay(getCam(),(x-p.x)/p.size,(p.y-y)/p.size);
   if(!v)return false;
-  visit.body='mars';dismiss();showHover(null);
+  visit.body='mars';setVisitPlaying(false);dismiss();showHover(null);
   travel({...state,...globePose(v)},level,640);
   return true;
 }
@@ -847,421 +843,598 @@ function marsHud(panel){
   return label('Simulated light','Viking + MOLA');
 }
 ;
+/* src/expeditions/registry.js */
+'use strict';
+// Keep the search entries, globe controls and links usable without making
+// lunar landings pay for the other planets' terrain, maps or cameras.
+const marsWalk={id:'jezero',host:'mars',name:'Jezero Crater',stage:0,kind:'Surface',
+  en:'Mars · Walk with Perseverance',aliases:['Land on Mars','Mars landing','Mars walk','Mars 2020','Perseverance rover','Jezero delta']};
+catalog.push(marsWalk);
+const flightArchive={id:'ingenuity',host:'mars',name:'Ingenuity',stage:0,kind:'Surface',
+  en:'Mars · Replay 72 helicopter flights',aliases:['Mars helicopter','Wright Brothers Field','Ingenuity flight log','Rotorcraft']};
+catalog.push(flightArchive);
+const depotWalk={id:'three-forks',host:'mars',name:'Three Forks',stage:0,kind:'Surface',
+  en:'Mars · Inspect 10 sample tubes',aliases:['Sample depot','Mars samples','Perseverance sample tubes','WATSON','Roubion','Malay']};
+catalog.push(depotWalk);
+const phobosEvent={id:'phobos-transit',host:'mars',name:'Phobos transit',stage:0,kind:'Surface',
+  en:'Jezero · Solar eclipse on Mars',aliases:['Phobos','Solar eclipse on Mars','Martian eclipse','Mastcam-Z','Jezero eclipse','Martian moon']};
+catalog.push(phobosEvent);
+const expeditionNames=['jezero','perseverance','proxima-landing',flightArchive.id,depotWalk.id,phobosEvent.id];
+const bWalk={id:'proxima-landing',host:'proxima',name:'Land on Proxima b',stage:1,kind:'Surface',
+  en:'Proxima Centauri b · Simulated world',aliases:['Proxima b landing','Land on Proxima Centauri b','Red dwarf surface','Twilight ridge','Stellar flare','Alien world']};
+catalog.push(bWalk);
+const planetShows=[
+  {id:'olympus-flight',host:'mars',name:'Olympus descent',stage:0,kind:'Surface',
+    en:'Mars · Flight to the caldera',aliases:['Olympus Mons flight','Volcano flyover','Fly to Mars']},
+  {id:'proxima-dawn',host:'proxima',name:'Proxima dawn',stage:1,kind:'Surface',
+    en:'Proxima b · Simulated star rise',aliases:['Proxima sunrise','Alien dawn','Red dwarf sunrise','Dawn flight']}
+];
+for(const entry of planetShows){expeditionNames.push(entry.id);catalog.push(entry)}
+function surfaceLanding(h){
+  const id=h?.get('visit');
+  if(id==='proxima-landing'||id==='proxima-dawn')return 'proxima-b';
+  return expeditionNames.includes(id)?'mars':null;
+}
+function requestExpedition(id,args={}){
+  if(!flags.model){statusMsg('Enable Simulated structures to explore on foot.');return}
+  haltFlight();stopMove();stopTour();setSpin(false);dismiss();closeSearch();resetPilot();clearTimeout(saveTimer);
+  if(m31.active)m31Frame(false);
+  restoreVisit(new URLSearchParams({visit:id,view:'surface',...args}));
+  lastHud=-1;dirty=true;
+}
+function entryAxes(c,frame,q){
+  const local=v=>[dot(v,frame.east),dot(v,frame.north),dot(v,frame.front)];
+  const right=local(c.right);
+  return Math.atan2(dot(right,q.s),dot(right,q.e));
+}
+// Preserve the chosen surface normal at the handoff to the terrain.
+const pointDescent={id:'orbit-descent',name:'Descend here'};
+function entryCamera(q,red){
+  const c=getCam(),frame=red?marsFrame(visit.time):bOrbitFrame();
+  const p=red?c.projectWorld(worldPosition(mars)):proximaLayout(c).bodies.find(b=>b.o.id==='proxima-b').p;
+  if(red)p.size=R*.768;
+  const bearing=entryAxes(c,frame,moonFrame(q.lat,q.lon));
+  const zoom=p.size*sqrt(bEyeDistance**2-1)/min(.895*H,.855*W);
+  return [bearing,zoom,p.x/W-.5,p.y/H-.5];
+}
+function beginDescent(){
+  const host=visitHost(),red=host===mars;
+  if(!flags.model||!red&&(visit.body!=='proxima-b'||host!==proxima))return;
+  haltFlight();stopMove();stopTour();setVisitPlaying(false);resetPilot();dismiss();showHover(null);
+  const c=getCam(),q=red?marsProbe(c):bOrbitPoint(c.back);
+  const entry=entryCamera(q,red);
+  landAtSite(new URLSearchParams({at:[q.lat,q.lon].join(','),entry:entry.join(','),start:'ground',descent:'1'}));
+}
+function initPassages(){
+  for(const o of [...planetShows,phobosEvent,flightArchive]){
+    $('#pick-'+o.id).onclick=()=>{
+      $('#walk-picker').close();
+      requestExpedition(o.id);
+    };
+  }
+  const slider=$('#pass-timeline');
+  slider.oninput=()=>{if(visit.walk?.planet)seekPlanetTrip(visit.walk,Number(slider.value))};
+}
+function initExpeditions(){
+  initPassages();
+  $('#walk-depot').onclick=()=>{if(visit.walk?.planet)joinDepot(visit.walk)};
+  $('#walk-rotor').onclick=()=>{if(visit.walk?.planet)visitIngenuity(visit.walk)};
+  $('#planet-land').onclick=()=>requestExpedition(visitHost()===mars?'jezero':'proxima-landing');
+  $('#planet-pin').onclick=()=>{
+    if(visitHost()!==mars)return;
+    const p=marsProbe(getCam());
+    setVisitPlaying(false);stopMove();stopTour();resetPilot();dismiss();
+    landAtSite(new URLSearchParams({at:[p.lat,p.lon].join(',')}));
+  };
+}
+let inspectionBound=false;
+const landingScripts=new Map();
+function needSurfaceScript(name,available){
+  if(available())return Promise.resolve();
+  if(landingScripts.has(name))return landingScripts.get(name);
+  const url=$('script[data-terrain*="web/'+name+'.js"]')?.dataset?.terrain;
+  if(!url)return Promise.reject(new Error('Missing landing module'));
+  const js=document.createElement('script');
+  const load=new Promise((resolve,reject)=>{
+    js.src=url;
+    js.onload=js.onerror=()=>{
+      js.remove();
+      landingScripts.delete(name);
+      if(available())resolve();
+      else reject(new Error('Landing module unavailable'));
+    };
+  });
+  landingScripts.set(name,load);
+  document.head.appendChild(js);
+  return load;
+}
+function wantsPhobos(h){
+  return visitHost()===mars&&(h?.get('visit')===phobosEvent.id||h?.get('transit')==='phobos');
+}
+function wantsRotor(h){
+  return visitHost()===mars&&(h?.get('visit')==='ingenuity'||h?.has('sortie'));
+}
+function rotorAssets(){
+  return [needSurfaceScript('ingenuity',()=>typeof sortiePlan==='function'),loadSurfaceModel('ingenuity')];
+}
+function wantsDepot(h){
+  return visitHost()===mars&&(h?.get('visit')===depotWalk.id||h?.has('tube'))&&!wantsRotor(h)&&!h?.has('pass');
+}
+function depotAsset(){
+  return needSurfaceScript('depot',()=>typeof depotPlan==='function');
+}
+function startExpedition(h,arrival=!atlasStarted){
+  if(!flags.model||visit.walk||visit.loadingWalk)return;
+  const eclipse=wantsPhobos(h),rotor=!eclipse&&wantsRotor(h),depot=!eclipse&&wantsDepot(h);
+  if(typeof enterExpedition==='function'&&(!eclipse||typeof phobosPlan==='function')&&
+    (!depot||typeof depotPlan==='function')&&
+    (!rotor||typeof sortiePlan==='function'&&surfaceModels.has('ingenuity'))){
+    if(!inspectionBound){initInspection();inspectionBound=true}
+    enterExpedition(h,arrival);
+    return;
+  }
+  visit.playing=false;
+  const token=visit.loadingWalk={arrival,planet:true};
+  const pane=$('#walk-load');
+  pane.hidden=false;
+  pane.classList.toggle('arrival',token.arrival);
+  $('#walk-load span').textContent=eclipse?'Finding Phobos over Jezero…':rotor?'Reading Ingenuity flights…':depot?'Locating Three Forks…':'Preparing landing…';
+  $('#walk-approach').hidden=true;
+  function complete(ready){
+    if(visit.loadingWalk!==token)return;
+    visit.loadingWalk=null;
+    pane.hidden=true;
+    $('#walk-load span').textContent='Reading lunar terrain…';
+    // A direct arrival owns the loading screen until terrain is ready,
+    // including when the atlas finished booting while the code loaded.
+    if(ready&&flags.model){startExpedition(h,token.arrival);return}
+    surveys.wakeStars?.();
+    dirty=true;
+    if(!ready)statusMsg('Landing unavailable. Check your connection and retry.',4500);
+  }
+  const load=needSurfaceScript('landings',()=>typeof enterExpedition==='function');
+  const tasks=[load];
+  if(eclipse)tasks.push(needSurfaceScript('phobos',()=>typeof phobosPlan==='function'));
+  else if(rotor)tasks.push(...rotorAssets());
+  else if(depot)tasks.push(depotAsset());
+  const ready=tasks.length===1?load:Promise.all(tasks);
+  ready.then(()=>complete(true),()=>complete(false));
+}
+;
+/* src/expeditions/models.js */
+'use strict';
+// Fixed glTF profile written by catalog/models/mesh_pack.py. No
+// external buffers or scripts. Refuse unfamiliar layouts before drawing.
+const surfaceModels=new Map(),modelRequests=new Map();
+function readSurfaceModel(bytes,name){
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);
+  const u32=i=>view.getUint32(i,true);
+  const check=value=>{if(!value)throw Error('Invalid surface model')};
+  check(bytes.length>32&&bytes.length<4000000&&u32(0)===0x46546c67&&u32(4)===2&&u32(8)===bytes.length);
+  const head=u32(12),start=28+head;
+  check(head>0&&head<=8192&&head%4===0&&u32(16)===0x4e4f534a&&start<bytes.length);
+  check(u32(start-4)===0x004e4942&&u32(start-8)===bytes.length-start);
+  const doc=JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+head)));
+  const {nodes,bufferViews:r,accessors:acc}=doc;
+  check(doc.asset?.version==='2.0'&&nodes.length===1&&nodes[0].name===name);
+  const scale=nodes[0].scale[0],count=acc[0].count,length=acc[5].count;
+  check(scale>0&&scale<=4&&nodes[0].scale.every(k=>k===scale));
+  check(Number.isInteger(count)&&count>0&&count<=65535&&length>0&&length%3===0&&length<=450000);
+  const end=start+24*count;
+  check(r[0].byteStride===24&&r[0].byteLength===24*count&&r[1].byteOffset===24*count);
+  check(r[1].byteLength===length*2&&end+length*2<=bytes.length&&end+length*2+3>=bytes.length);
+  const offsets=[0,8,12,16,20,0],codes=[5122,5120,5123,5121,5121,5123];
+  for(let i=0;i<6;i++){
+    const a=acc[i];
+    check(a.bufferView===(i===5?1:0)&&(a.byteOffset??0)===offsets[i]&&a.componentType===codes[i]);
+    check(a.count===(i===5?length:count)&&!!a.normalized===(i<4));
+  }
+  const src=new Float32Array(count*12),faces=new Uint16Array(length);
+  const groups=new Uint8Array(count),bones=new Uint8Array(count),layers=new Uint8Array(count);
+  const gamma=new Float32Array(256);
+  for(let i=0;i<256;i++)gamma[i]=i<=.0031308*255?i/255*12.92:1.055*(i/255)**(1/2.4)-.055;
+  for(let k=0,j=0,pos=start;k<count;k++,j+=12,pos+=24){
+    for(let i=0;i<3;i++){
+      src[j+i]=view.getInt16(pos+2*i,true)*scale/32767;
+      src[j+i+3]=view.getInt8(pos+8+i)/127;
+      src[j+i+8]=gamma[bytes[pos+16+i]];
+    }
+    const l=src[j+3]**2+src[j+4]**2+src[j+5]**2;
+    check(l>.97&&l<1.03);
+    src[j+6]=view.getUint16(pos+12,true)/65535;
+    src[j+7]=view.getUint16(pos+14,true)/65535;
+    src[j+11]=bytes[pos+20];
+    bones[k]=bytes[pos+21];groups[k]=bytes[pos+22];layers[k]=bytes[pos+23];
+    check(src[j+11]<=19&&bones[k]<=13&&groups[k]<=6&&layers[k]<=13);
+  }
+  for(let i=0;i<length;i++){
+    faces[i]=view.getUint16(end+2*i,true);
+    check(faces[i]<count);
+  }
+  if(name==='ingenuity'){
+    const hubs=doc.meshes[0].extras?.hubs;
+    check(Number.isInteger(hubs)&&hubs>0&&hubs<length&&hubs%3===0);
+    for(let k=0;k<length;k++){
+      const i=faces[k];
+      check(bones[i]>=1&&bones[i]<=3&&groups[i]<=4&&layers[i]===+(k>=hubs));
+    }
+    return {src,faces,bones,groups,layers,hubs};
+  }
+  if(name==='explorer'){
+    // Store the glove, leg and torso positions in a neutral standing
+    // pose in glTF. Return each part to the local frame of its joint.
+    const {bind,lower}=doc.meshes[0].extras;
+    check(bind.length===13&&bind.every(m=>m.length===12&&m.every(Number.isFinite)));
+    check(lower>0&&lower<length&&lower%3===0);
+    for(let i=0;i<count;i++){
+      const k=12*i,b=bind[bones[i]-1];
+      check(b&&bones[i]>0);
+      const x=src[k]-b[9],y=src[k+1]-b[10],z=src[k+2]-b[11];
+      const a=src[k+3],v=src[k+4],c=src[k+5];
+      for(let j=0,t=0;j<3;j++,t+=3){
+        src[k+j]=x*b[t]+y*b[t+1]+z*b[t+2];
+        src[k+j+3]=a*b[t]+v*b[t+1]+c*b[t+2];
+      }
+      const scale=hypot(src[k+3],src[k+4],src[k+5]);
+      check(scale>.94&&scale<1.06);
+      for(let j=3;j<6;j++)src[k+j]/=scale;
+    }
+    const digits=new Set();
+    for(let i=0;i<count;i++)if(groups[i]){
+      check(bones[i]===10&&groups[i]<=5);
+      digits.add(groups[i]);
+    }
+    check(digits.size===5&&groups.findLastIndex(n=>n)-groups.findIndex(n=>n)<1536);
+    return {src,faces,bones,groups,lower};
+  }
+  return {src,faces,groups,bones,layers};
+}
+function loadSurfaceModel(name){
+  if(surfaceModels.has(name))return Promise.resolve(surfaceModels.get(name));
+  if(modelRequests.has(name))return modelRequests.get(name);
+  const url=$('#model-'+name)?.dataset?.model;
+  if(!url||typeof fetch!=='function')return Promise.reject(Error('No model link'));
+  const request=(async()=>{
+    const response=await fetch(url,{credentials:'omit'});
+    if(!response.ok)throw Error('No model data');
+    const buffer=await response.arrayBuffer();
+    let bytes=new Uint8Array(buffer);
+    if(bytes[0]===31&&bytes[1]===139){
+      const stream=new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+      bytes=new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    const model=readSurfaceModel(bytes,name);
+    surfaceModels.set(name,model);
+    return model;
+  })().finally(()=>modelRequests.delete(name));
+  modelRequests.set(name,request);
+  return request;
+}
+;
+/* src/expeditions/light.js */
+'use strict';
+// Distinct surface illumination for low-altitude planetary exploration.
+// Rock texture, dunes, atmosphere and material response are illustrative.
+function fieldAxes(q){
+  const phase=size=>q.n.map(v=>v*q.radius-size*round(v*q.radius/size));
+  return {fine:phase(4096),wide:phase(262144),frame:[...q.e,...q.n,...q.s]};
+}
+const expeditionShader=`
+  uniform vec4 environment;
+  uniform vec2 solar;
+  uniform vec4 groundVehicle;
+  uniform mat3 worldFrame;
+  uniform vec3 nearPhase,widePhase;
+  uniform vec4 orbitFrame,crop0,crop1,crop2;
+  uniform vec3 toneWeights;
+  uniform sampler2D orbit0,orbit1,orbit2;
+  // Reduce cell origins in double precision on the CPU. The periods
+  // contain an integer number of repeats of every texture frequency.
+  vec3 surfaceOffset(float radius){
+    float a=dot(world.xz,world.xz)/(radius*radius);
+    float k=1.-a/6.;
+    return worldFrame*vec3(world.x*k,-.5*radius*a*(1.-a/12.),world.z*k);
+  }
+  vec2 sandAxis(vec3 v){return vec2(v.x-v.z,v.y);}
+  vec2 flowAxis(vec3 v){return vec2(v.x+v.y,v.z-v.y);}
+  float fineStep(float scale){return round(4096.*scale)/4096.;}
+  float wideStep(float scale){return round(262144.*scale)/262144.;}
+  float terrainNoise(vec2 p){
+    return texture(grain,p/256.).w;
+  }
+  vec4 fieldGrain(vec3 p,float scale){
+    vec3 a=worldFrame[1]*worldFrame[1];
+    a*=a;a*=a;
+    // Use the strongest projection alone on most of a hemisphere.
+    // Cross-fade the planes at high latitudes and diagonal meridians.
+    a=max(a-.00005,vec3(0.));a/=a.x+a.y+a.z;
+    vec4 g=vec4(0.);
+    p*=scale;
+    if(a.x>0.)g+=a.x*texture(grain,p.yz);
+    if(a.y>0.)g+=a.y*texture(grain,p.zx);
+    if(a.z>0.)g+=a.z*texture(grain,p.xy);
+    return (g-.5)*inversesqrt(dot(a,a))+.5;
+  }
+  float fieldAngle(vec2 point,vec2 wave){
+    const float unit=6.28318531/4096.;
+    return dot(point,unit*round(wave/unit));
+  }
+  float alienIce(){return 1.-smoothstep(-.21,.08,environment.y);}
+  float alienDay(){return smoothstep(-.075,.375,environment.y);}
+  vec3 alienMist(vec3 rgb,vec3 view){
+    float d=length(eye-world);
+    float thickness=.00029/(1.+.00275*max(0.,environment.z-110.));
+    float valley=exp(-max(0.,world.y+groundVehicle.x+80.)*.011);
+    float depth=1.-exp(-d*thickness*(1.+1.155*valley));
+    float line=pow(max(0.,dot(-view,sun)),6.);
+    vec3 twilight=mix(vec3(.531,.287,.394),vec3(1.,.568,.343),line);
+    vec3 noon=mix(vec3(.823,.506,.298),vec3(1.,.832,.508),line);
+    vec3 vapor=mix(mix(twilight,noon,alienDay()),vec3(.139,.251,.393),alienIce());
+    vapor+=valley*mix(vec3(.071,.013,.011),vec3(-.031,.089,.065),alienIce());
+    vapor=mix(vapor,vec3(.84,.874,1.),environment.w*(.31+.6*line));
+    return mix(rgb,vapor,depth);
+  }
+  float alienDaylight(){
+    float distant=smoothstep(83.,562.,length(eye-world));
+    return mix(groundVehicle.z,groundVehicle.y,distant);
+  }
+  vec3 alienSoil(vec3 n,vec3 view,float lit,out LampSoil sampleSoil){
+    vec3 relative=surfaceOffset(6371000.);
+    vec2 p=sandAxis(nearPhase+relative),a=flowAxis(nearPhase+relative);
+    vec4 silt=fieldGrain(nearPhase+relative,fineStep(2.84));
+    vec4 gravel=fieldGrain(nearPhase+relative,fineStep(.487));
+    vec4 stone=fieldGrain(nearPhase+relative,fineStep(.069));
+    vec4 limb=fieldGrain(nearPhase+relative,fineStep(.008));
+    float flow=terrainNoise(p*.125)+.53*terrainNoise(a*.1875);
+    float ridge=terrainNoise(a*1.75+.48*flow);
+    float crest=(world.y+groundVehicle.x)*.941+fieldAngle(p,vec2(.136,.246))+flow*.92+ridge*.08;
+    float stratum=cos(crest*3.)*.56+sin(crest*11.)*.28+sin(crest*46.)*.16;
+    float edge=1.-smoothstep(.015,.223,abs(sin(crest*3.)));
+    float glass=smoothstep(.34,.845,.39*flow+.24*ridge+.24*stone.z+.13*(n.y-.7));
+    float plain=1.-smoothstep(-80.,-74.,world.y+groundVehicle.x+.73*flow);
+    float fracture=1.-smoothstep(.013,.036,abs(terrainNoise(a*.375+ridge*.032)-.48));
+    vec2 noise=(silt.xy-.5)*.63+(gravel.xy-.5)*.713+(stone.xy-.5)*.482+(limb.xy-.5)*.349;
+    vec3 facet=normalize(n+vec3(noise.x,0.,noise.y)*(.64+.43*glass));
+    float light=max(0.,dot(facet,sun))*lit;
+    float up=clamp(.12+.88*facet.y,0.,1.);
+    float sheen=pow(clamp(1.-dot(view,facet),0.,1.),4.);
+    float glint=pow(max(0.,dot(reflect(-sun,facet),view)),36.)*lit;
+    float sand=dot(vec4(silt.z,gravel.z,stone.z,limb.z)-.5,vec4(.312,.273,.282,.247));
+    float gain=clamp(1.+1.37*sand+.165*stratum+.098*edge,.39,1.57);
+    gain=mix(gain,1.+sand*1.18+.164*fracture+.046*stratum,plain);
+    vec3 dark=mix(vec3(.19,.159,.203),vec3(.594,.413,.352),.62*glass+.38*ridge);
+    vec3 snow=mix(vec3(.167,.284,.419),vec3(.667,.869,.932),.73*glass+.27*up);
+    float ice=alienIce(),day=alienDay(),pulse=environment.w;
+    vec3 pigment=mix(dark,snow,ice);
+    pigment=mix(pigment,mix(vec3(.315,.258,.288),vec3(.34,.572,.714),ice),plain*(1.-.22*glass));
+    vec3 key=mix(vec3(1.52,1.025,.67),vec3(.325,.426,.578),ice);
+    vec3 ambient=mix(vec3(.403,.379,.622),vec3(.169,.337,.501),ice);
+    ambient+=day*vec3(.12,.043,-.078)+(1.-groundVehicle.y)*vec3(.052,.079,.116);
+    vec3 reflection=mix(vec3(1.,.541,.21),vec3(.21,.7,.953),ice);
+    float starward=pow(max(0.,dot(-view,sun)),8.);
+    key=mix(key,vec3(2.76,2.49,2.51),pulse);
+    ambient+=pulse*vec3(.21,.234,.25);
+    ambient+=vec3(.099,.032,.062)*(groundVehicle.y-groundVehicle.z);
+    reflection=mix(reflection,vec3(1.49,1.51,1.72),pulse);
+    sampleSoil=LampSoil(.64*pigment*gain,facet);
+    vec3 rgb=pigment*gain*(ambient*(.49+.53*up)+key*sqrt(light));
+    rgb+=reflection*(.163*sheen*starward*lit+glint*(.135+.47*glass));
+    // A broken reflective crust collects low, grazing light.
+    float sheenAngle=pow(1.-clamp(dot(view,n),0.,1.),3.);
+    vec3 film=normalize(n*.52+vec3(noise.x*.113,.48,noise.y*.137));
+    float reflected=max(0.,dot(reflect(-sun,film),view));
+    float streak=pow(max(0.,dot(view.xz/max(.001,length(view.xz)),-normalize(sun.xz))),32.);
+    vec3 tide=mix(vec3(.292,.115,.136),vec3(.041,.207,.238),ice);
+    float glitter=pow(reflected,94.)+pow(reflected,1446.)*1.7;
+    float arch=sin(17.*view.x-5.5*view.z+.45*glass)*.5+.5;
+    float veil=pow(arch,5.)*clamp(-3.*view.y+.55,0.,1.);
+    vec3 aurora=vec3(.013,.12,.124)*veil*ice;
+    rgb+=plain*sheenAngle*(tide+aurora+reflection*(.257*streak+glitter)*lit)*gain;
+    rgb=mix(rgb,rgb*vec3(.651,.765,.817),ice*(.55+.45*plain));
+    return alienMist(rgb,view);
+  }
+  vec3 alienEquipment(vec3 rgb,vec3 n,vec3 view,vec3 base,float type){
+    float ice=alienIce(),pulse=environment.w;
+    float rim=pow(1.-clamp(dot(n,view),0.,1.),3.);
+    vec3 bounce=mix(vec3(.225,.123,.109),vec3(.024,.155,.271),ice);
+    if(type>6.5&&type<7.5){
+      float snow=smoothstep(.37,.98,n.y);
+      rgb*=mix(vec3(.76,.532,.511),vec3(.435,.609,.813)+snow*.33,ice);
+      rgb+=bounce*(.21+.19*rim);
+    }else{
+      rgb*=mix(vec3(1.,.818,.762),vec3(.43,.712,1.),ice);
+      rgb+=base*bounce+rim*mix(vec3(.27,.087,.027),vec3(.11,.36,.51),ice);
+    }
+    // Diffuse skylight has no preferred azimuth on the night side.
+    float sky=(1.-groundVehicle.y)*(.5+.5*max(0.,n.y));
+    rgb+=sky*base*vec3(.22,.37,.52);
+    rgb+=(groundVehicle.y-groundVehicle.z)*base*vec3(.17,.126,.16)*(.74+.26*n.y);
+    return alienMist(rgb+pulse*vec3(.43,.482,.61)*rgb,view);
+  }
+  float marsContact(vec2 p){
+    if(dot(groundVehicle.zw,groundVehicle.zw)<.1)return 1.;
+    vec2 d=p-groundVehicle.xy;
+    if(dot(d,d)>14.)return 1.;
+    float side=abs(dot(d,groundVehicle.zw));
+    float row=dot(d,vec2(-groundVehicle.w,groundVehicle.z));
+    float under=exp(-1.28*side*side-.67*row*row);
+    float flank=max(0.,abs(side-1.06)-.144);
+    float foot=min(abs(row+1.095),abs(row-1.165));
+    float middle=max(0.,abs(side-1.185)-.144);
+    float contact=min(flank*flank+foot*foot,middle*middle+(row-.09)*(row-.09));
+    return (1.-.44*under)*(1.-.74*exp(-56.*contact));
+  }
+  vec3 marsMist(vec3 rgb,vec3 view){
+    float d=length(eye-world);
+    float thin=mix(1.,.41,smoothstep(1000.,16900.,environment.w));
+    float column=d*.000168*thin/(1.+.00248*max(0.,environment.z-140.));
+    float amount=1.-exp(-column);
+    vec3 dust=vec3(.954,.701,.51);
+    if(environment.y>1.5){
+      float line=max(0.,dot(-view,sun));
+      dust=mix(vec3(.715,.416,.351),vec3(.506,.641,.762),pow(line,13.));
+    }
+    vec3 afterglow=vec3(.325,.215,.253);
+    dust=mix(dust,afterglow,solar.y);
+    return mix(rgb,dust,amount);
+  }
+  // A second-order tangent projection into the co-registered orthoimage.
+  // Original illumination is part of the measured digital number. Treat
+  // it as a gentle texture cue, never as an albedo or height measurement.
+  vec2 orbitalLayer(vec2 data,vec2 grid,vec4 crop,sampler2D survey,float strength){
+    if(crop.z==0.)return data;
+    vec2 uv=(grid-crop.xy)*crop.zw;
+    vec2 edge=min(uv,1.-uv);
+    float weight=strength*smoothstep(.002,.030,min(edge.x,edge.y));
+    float dn=texture(survey,uv).r;
+    return mix(data,vec2(dn,1.),weight);
+  }
+  vec2 marsTone(){
+    if(orbitFrame.z==0.)return vec2(0.);
+    float k=orbitFrame.w;
+    vec2 grid=orbitFrame.xy+vec2(world.x*orbitFrame.z*(1.-world.z*k),world.z+.5*world.x*world.x*k);
+    vec2 data=orbitalLayer(vec2(0.),grid,crop0,orbit0,toneWeights.x);
+    data=orbitalLayer(data,grid,crop1,orbit1,toneWeights.y);
+    data=orbitalLayer(data,grid,crop2,orbit2,toneWeights.z);
+    return vec2(data.x/max(.0001,data.y),data.y*(1.-smoothstep(650.,4400.,environment.z)));
+  }
+  vec3 marsSoil(vec3 n,vec3 view,float lit,out LampSoil sampleSoil){
+    vec3 relative=surfaceOffset(3396190.);
+    vec2 p=sandAxis(nearPhase+relative),a=flowAxis(nearPhase+relative);
+    vec2 plates=sandAxis(widePhase+relative),folds=flowAxis(widePhase+relative);
+    float ridge=terrainNoise(p*.4375);
+    float trough=terrainNoise(a*.0625+ridge*.165);
+    float spots=terrainNoise(p*3.6875+a*.125);
+    float variation=.41*ridge+.32*trough+.27*spots;
+    vec4 fine=fieldGrain(nearPhase+relative,fineStep(2.81));
+    vec4 dust=fieldGrain(nearPhase+relative,fineStep(.61));
+    vec4 grit=fieldGrain(nearPhase+relative,fineStep(.127));
+    vec4 bed=fieldGrain(nearPhase+relative,fineStep(.0141));
+    float sand=smoothstep(.28,.66,.53*variation+.47*bed.z);
+    float line=fieldAngle(a,vec2(.0,18.7))+3.2*ridge+1.3*sin(fieldAngle(a,vec2(2.2,.8)))+.65*sin(fieldAngle(a,vec2(8.2,0.)));
+    float wave=(sin(line)+.42*sin(2.*line))*(1.-smoothstep(1.,3.1,fwidth(line)))*sand;
+    vec2 rough=(fine.xy-.5)*.79+(dust.xy-.5)*.65+(grit.xy-.5)*.47+(bed.xy-.5)*.23;
+    float speck=1.;
+    if(shadowSpan<1.){
+      // Resolve sub-millimeter highlights without moving the DEM.
+      vec4 chips=fieldGrain(nearPhase+relative,fineStep(9.8));
+      vec4 sandGrain=fieldGrain(nearPhase+relative,fineStep(24.4));
+      rough+=(chips.xy-.5)*.61+(sandGrain.xy-.5)*.37;
+      speck=clamp(1.+.69*(chips.z-.50)+.34*(sandGrain.w-.5),.56,1.37);
+      vec3 tube=world-shadowCenter;
+      float along=clamp(dot(tube,sampleAxis),-.086,.086);
+      float dist=length(tube-along*sampleAxis);
+      float radius=mix(.011,.014,smoothstep(.06,.08,abs(along)));
+      speck*=.56+.44*smoothstep(radius,.036,dist);
+    }
+    vec3 micro=normalize(n+vec3(rough.x-.078*wave,0.,rough.y+.112*wave));
+    float upper=smoothstep(75.,3400.,environment.z);
+    vec3 normal=normalize(vec3(n.x*(1.+3.6*upper),n.y,n.z*(1.+3.6*upper)));
+    float dotSun=max(0.,dot(mix(micro,normal,upper),sun));
+    float light=sqrt(dotSun)*lit;
+    float grains=dot(vec4(fine.z,dust.z,grit.z,bed.z)-.5,vec4(.38,.39,.33,.232));
+    float tone=clamp(1.+grains*.73+.034*wave,.52,1.37)*speck;
+    vec3 ochre=mix(vec3(.651,.385,.237),vec3(.887,.605,.409),sand);
+    vec3 stone=mix(vec3(.443,.301,.237),vec3(.708,.476,.329),variation);
+    float bedrock=smoothstep(.54,.92,1.-sand+.155*(grit.z-.44)+.17*(spots-.6));
+    vec3 base=mix(ochre,stone,.404*bedrock);
+    float elevation=world.y+environment.w+dot(world.xz,world.xz)*(.5/3396190.);
+    if(upper>0.){
+      float dust=texture(grain,plates*wideStep(.000004)+.007*texture(grain,folds*wideStep(.000009)).z).w;
+      float beds=texture(grain,folds*wideStep(.000011)+dust*.0009).w;
+      float drift=texture(grain,plates*wideStep(.00005)+.000117*elevation).w;
+      float shadows=.148*sin(elevation*.0035)+.052*sin(elevation*.032)+.031*sin(elevation*.0708);
+      float feature=.52*(dust-.5)+.31*(beds-.5)+.19*(drift-.5);
+      vec3 plateau=mix(vec3(.604,.287,.19),vec3(.833,.52,.342),smoothstep(-.42,.55,feature-shadows));
+      vec3 wash=plateau*clamp(.92+.27*feature+.38*shadows,.64,1.21);
+      base=mix(base,wash,upper);
+    }
+    // Synthetic strata and talus only influence material response,
+    // never the elevation, landing normal or measurement readout.
+    float slope=1.-smoothstep(.914,.998,n.y);
+    float rugged=fieldGrain(widePhase+relative,wideStep(.000098)).w;
+    float joint=fieldGrain(widePhase+relative,wideStep(.00036)).w;
+    float flake=texture(grain,folds*wideStep(.000056)+.00018*elevation).z;
+    float width=fwidth(elevation);
+    float stratum=elevation+.31*ridge+2.23*joint+21.4*rugged;
+    float crust=.078*sin(.187*stratum+.88*joint)*(1.-smoothstep(6.,23.,width));
+    crust+=.074*sin(1.754*stratum+.482*trough)*(1.-smoothstep(.65,2.1,width));
+    crust+=.050*sin(.061*stratum+joint)*(1.-smoothstep(18.,55.,width));
+    float ledge=fieldGrain(widePhase+relative,wideStep(.000023)).w;
+    float plateside=clamp(.49*rugged+.32*joint+.18*flake+.59*ledge+crust-.32,0.,1.);
+    vec3 outcrop=mix(vec3(.217,.106,.079),vec3(.61,.363,.231),plateside);
+    float bare=clamp(slope*(1.23-.61*joint)+.88*max(0.,.97-n.y),0.,1.);
+    base=mix(base,outcrop,bare);
+    tone*=1.+.34*crust*bare;
+    base*=1.+.12*(rugged-.5)+.095*(joint-.5);
+    vec2 orbital=marsTone();
+    float dn=orbital.x;
+    float range=length(eye-world);
+    float distanceMix=smoothstep(3.,90.,range);
+    // The ochre hue and sub-meter material are illustrative. At long
+    // range the measured pattern dominates the procedural variation.
+    float wash=smoothstep(.278,.676,dn);
+    float gain=clamp(1.+(dn-.45)*(.56+.76*distanceMix),.47,1.39);
+    vec3 observed=mix(vec3(.518,.345,.255),vec3(.716,.503,.362),wash);
+    observed=mix(observed,base*.91,.26-.15*distanceMix);
+    base=mix(base*(.926-.059*light),observed*gain,orbital.y);
+    tone=mix(tone,1.,orbital.y*(.19+.57*distanceMix));
+    float haze=.92+.08*n.y;
+    vec3 bounce=vec3(.386,.364,.375)*haze;
+    vec3 direct=vec3(1.015,.947,.833)*light;
+    if(environment.y>1.5){
+      bounce=vec3(.45,.41,.416)*haze;
+      direct=vec3(1.02,.84,.66)*light;
+    }
+    bounce+=solar.y*vec3(-.11,.03,.18);
+    sampleSoil=LampSoil(.64*base*tone,micro);
+    return marsMist(base*(bounce+direct)*tone*marsContact(world.xz),view);
+  }
+  vec3 marsEquipment(vec3 rgb,vec3 n,vec3 view,vec3 base,float type,float shadowing){
+    if(type>6.5&&type<7.5){
+      float tilt=n.y*.5+.5;
+      float layers=terrainNoise(sandAxis(nearPhase+surfaceOffset(3396190.))*12.);
+      vec3 dust=mix(vec3(.39,.278,.235),vec3(1.04,.711,.509),tilt*.68+layers*.32);
+      rgb=rgb*dust+vec3(.056,.034,.027)*tilt;
+    }else{
+      float fill=.14+.092*max(0.,-n.y);
+      rgb=rgb*vec3(.964,.936,.892)+base*fill*vec3(1.,.78,.64);
+      if(environment.y>1.5)rgb=rgb*vec3(.894,.869,.881)+base*vec3(.006,.032,.055);
+      rgb+=base*solar.y*vec3(.093,.21,.36)*(.7+.3*max(0.,n.y));
+    }
+    return marsMist(rgb,view);
+  }
+`;
+function setExpeditionUniforms(gl,u,s){
+  const p=s.planet,o=p&&s.spots[0];
+  if(p){
+    const a=p.axes?.q===p.origin?p.axes:p.axes={q:p.origin,...fieldAxes(p.origin)};
+    gl.uniform3fv(u.nearPhase,a.fine);gl.uniform3fv(u.widePhase,a.wide);
+    gl.uniformMatrix3fv(u.worldFrame,false,a.frame);
+  }
+  if(p?.id==='mars')paintMarsTones(gl,u,s);
+  else gl.uniform4f(u.orbitFrame,0,0,0,0);
+  gl.uniform2f(u.solar,s.solar?.daylight??1,s.solar?.night||0);
+  const study=s.solar?(s.solar.altitude<.174?2:0):s.light;
+  if(p?.beacon)gl.uniform4f(u.environment,2,p.beacon[1],s.flight?.height||0,p.burst);
+  else gl.uniform4f(u.environment,p?1:0,study,s.flight?.height||0,s.ground?.ref||0);
+  if(p?.beacon)gl.uniform4f(u.groundVehicle,s.ground.ref,p.daylight,bRidgeLight(s),0);
+  else if(o)gl.uniform4f(u.groundVehicle,o.x,o.z,cos(p.heading),sin(p.heading));
+  else gl.uniform4f(u.groundVehicle,0,0,0,0);
+}
+;
 /* catalog/jupiter/horizons.js */
 // NASA/JPL Horizons. See catalog/jupiter/README.md for units and interpolation.
-const jovian2015=[
-  [50.68109,0.0699,3.8742,-0.23068,796812174,43746,194,417813,41148,4431,-663851,-158883,-2618,1056117,-1744021,4860,-742621],
-  [86.95132,0.06972,3.86606,-0.23062,796814136,105340,212,406784,-8689,4163,-665172,-120020,-2619,1061224,-1755189,4954,-715615],
-  [123.22154,0.06954,3.85792,-0.23057,796816099,164608,225,386769,-58476,3873,-662789,-80995,-2616,1064904,-1765937,5046,-688439],
-  [159.49176,0.06936,3.84977,-0.23052,796818060,220244,233,358221,-107939,3561,-656719,-41862,-2610,1067153,-1776262,5137,-661097],
-  [195.76197,0.06918,3.84162,-0.23046,796820022,271027,236,321778,-156802,3229,-646998,-2673,-2600,1067967,-1786162,5226,-633598],
-  [232.03219,0.069,3.83347,-0.23041,796821983,315845,234,278254,-204794,2879,-633682,36519,-2587,1067346,-1795635,5315,-605948],
-  [268.3024,0.06882,3.82532,-0.23035,796823943,353723,226,228615,-251649,2513,-616851,75662,-2570,1065290,-1804678,5402,-578152],
-  [304.57261,0.06865,3.81716,-0.2303,796825903,383842,214,173961,-297110,2133,-596600,114703,-2550,1061802,-1813289,5487,-550219],
-  [340.84282,0.06847,3.809,-0.23025,796827863,405557,197,115498,-340927,1741,-573047,153590,-2526,1056887,-1821466,5572,-522153],
-  [377.11302,0.06829,3.80083,-0.23019,796829823,418407,176,54510,-382859,1340,-546325,192270,-2499,1050552,-1829207,5655,-493963],
-  [413.38322,0.06811,3.79267,-0.23014,796831782,422130,150,-7667,-422678,931,-516588,230691,-2469,1042805,-1836510,5737,-465655],
-  [449.65342,0.06793,3.7845,-0.23008,796833742,416661,122,-69677,-460167,517,-484002,268802,-2435,1033657,-1843373,5817,-437234],
-  [485.92362,0.06775,3.77632,-0.23003,796835701,402135,91,-130174,-495125,101,-448754,306552,-2398,1023120,-1849794,5896,-408710],
-  [522.19381,0.06757,3.76815,-0.22997,796837661,378880,58,-187845,-527363,-317,-411040,343889,-2357,1011209,-1855772,5973,-380086],
-  [558.464,0.06739,3.75997,-0.22992,796839620,347416,23,-241446,-556710,-732,-371072,380764,-2314,997939,-1861306,6049,-351372],
-  [594.73419,0.06721,3.75179,-0.22986,796841580,308433,-12,-289822,-583010,-1144,-329073,417127,-2267,983329,-1866394,6124,-322573],
-  [631.00438,0.06703,3.7436,-0.2298,796843540,262782,-46,-331934,-606126,-1549,-285277,452930,-2218,967399,-1871034,6197,-293697],
-  [667.27456,0.06685,3.73541,-0.22975,796845500,211456,-80,-366876,-625937,-1946,-239924,488124,-2165,950170,-1875225,6269,-264750],
-  [703.54474,0.06667,3.72722,-0.22969,796847460,155566,-112,-393899,-642342,-2332,-193266,522662,-2109,931665,-1878966,6339,-235738],
-  [739.81492,0.06649,3.71903,-0.22964,796849420,96319,-141,-412424,-655259,-2706,-145557,556499,-2051,911909,-1882257,6407,-206670],
-  [776.0851,0.06631,3.71083,-0.22958,796851381,34994,-168,-422052,-664625,-3065,-97060,589589,-1990,890930,-1885095,6474,-177552],
-  [812.35527,0.06613,3.70263,-0.22952,796853342,-27086,-190,-422573,-670396,-3407,-48037,621887,-1926,868755,-1887481,6540,-148391],
-  [848.62544,0.06595,3.69443,-0.22946,796855304,-88581,-209,-413973,-672548,-3731,1246,653350,-1860,845414,-1889413,6604,-119194],
-  [884.89561,0.06577,3.68623,-0.22941,796857265,-148163,-223,-396430,-671076,-4034,50522,683937,-1791,820939,-1890892,6666,-89968],
-  [921.16578,0.06559,3.67802,-0.22935,796859227,-204541,-232,-370317,-665995,-4316,99527,713606,-1719,795363,-1891916,6727,-60720],
-  [957.43594,0.06542,3.66981,-0.22929,796861189,-256491,-237,-336188,-657339,-4575,147997,742318,-1645,768720,-1892484,6786,-31458],
-  [993.7061,0.06524,3.66159,-0.22923,796863151,-302882,-236,-294773,-645160,-4809,195675,770035,-1570,741046,-1892598,6843,-2187],
-  [1029.97626,0.06506,3.65338,-0.22918,796865114,-342698,-230,-246959,-629531,-5017,242307,796719,-1492,712379,-1892256,6899,27084],
-  [1066.24641,0.06488,3.64516,-0.22912,796867076,-375062,-219,-193776,-610539,-5199,287644,822336,-1412,682757,-1891459,6953,56349],
-  [1102.51656,0.0647,3.63693,-0.22906,796869039,-399257,-203,-136372,-588292,-5353,331448,846850,-1330,652220,-1890206,7005,85601],
-  [1138.78672,0.06452,3.62871,-0.229,796871001,-414739,-183,-75993,-562913,-5478,373487,870230,-1246,620808,-1888498,7056,114832],
-  [1175.05686,0.06434,3.62048,-0.22894,796872964,-421154,-159,-13952,-534540,-5574,413540,892444,-1160,588565,-1886334,7105,144035],
-  [1211.32701,0.06416,3.61225,-0.22888,796874926,-418345,-131,48394,-503329,-5640,451398,913463,-1074,555533,-1883717,7152,173204],
-  [1247.59715,0.06398,3.60402,-0.22882,796876888,-406357,-100,109677,-469448,-5676,486861,933259,-985,521757,-1880645,7198,202331],
-  [1283.86729,0.0638,3.59578,-0.22876,796878849,-385438,-68,168550,-433080,-5683,519743,951806,-895,487281,-1877120,7242,231409],
-  [1320.13743,0.06362,3.58754,-0.2287,796880810,-356035,-33,223713,-394419,-5659,549874,969078,-805,452154,-1873142,7284,260430],
-  [1356.40756,0.06344,3.5793,-0.22864,796882771,-318784,2,273945,-353672,-5605,577096,985054,-712,416420,-1868712,7324,289389],
-  [1392.67769,0.06326,3.57105,-0.22858,796884732,-274499,37,318131,-311054,-5521,601267,999711,-620,380129,-1863832,7362,318278],
-  [1428.94782,0.06308,3.5628,-0.22852,796886691,-224150,71,355291,-266793,-5408,622259,1013032,-526,343329,-1858501,7399,347089],
-  [1465.21795,0.0629,3.55455,-0.22846,796888651,-168847,103,384597,-221123,-5267,639964,1024998,-431,306070,-1852723,7434,375816],
-  [1501.48807,0.06272,3.5463,-0.2284,796890609,-109810,134,405398,-174285,-5097,654288,1035593,-336,268400,-1846497,7467,404452],
-  [1537.75819,0.06254,3.53804,-0.22834,796892567,-48344,161,417233,-126526,-4901,665156,1044803,-241,230372,-1839825,7498,432990],
-  [1574.02831,0.06237,3.52978,-0.22828,796894525,14191,185,419842,-78099,-4678,672511,1052618,-145,192035,-1832709,7528,461423],
-  [1610.29843,0.06219,3.52152,-0.22822,796896481,76411,204,413170,-29259,-4431,676312,1059025,-49,153440,-1825151,7555,489744],
-  [1646.56854,0.06201,3.51326,-0.22815,796898438,136944,219,397371,19735,-4161,676539,1064018,47,114641,-1817152,7581,517946],
-  [1682.83866,0.06183,3.50499,-0.22809,796900393,194455,230,372803,68626,-3868,673188,1067589,143,75687,-1808715,7605,546023],
-  [1719.10876,0.06165,3.49672,-0.22803,796902348,247679,235,340015,117153,-3555,666274,1069735,239,36633,-1799840,7627,573967],
-  [1755.37887,0.06147,3.48845,-0.22797,796904303,295450,235,299743,165060,-3223,655833,1070452,335,-2471,-1790530,7647,601772],
-  [1791.64897,0.06129,3.48017,-0.22791,796906257,336727,229,252881,212093,-2873,641915,1069741,430,-41572,-1780788,7665,629431],
-  [1827.91907,0.06111,3.47189,-0.22784,796908210,370615,219,200470,258000,-2509,624591,1067601,524,-80618,-1770616,7682,656937],
-  [1864.18917,0.06093,3.46361,-0.22778,796910164,396385,204,143667,302536,-2131,603949,1064037,618,-119557,-1760016,7697,684284],
-  [1900.45927,0.06075,3.45533,-0.22772,796912116,413487,185,83722,345463,-1742,580095,1059054,711,-158336,-1748990,7709,711466],
-  [1936.72936,0.06057,3.44704,-0.22765,796914069,421565,161,21950,386550,-1344,553151,1052658,803,-196904,-1737541,7720,738474],
-  [1972.99945,0.06039,3.43875,-0.22759,796916022,420458,134,-40301,425575,-938,523257,1044859,894,-235210,-1725671,7729,765304],
-  [2009.26954,0.06021,3.43046,-0.22753,796917974,410209,104,-101676,462326,-527,490566,1035667,984,-273203,-1713385,7736,791949],
-  [2045.53963,0.06003,3.42216,-0.22746,796919927,391053,72,-160844,496602,-114,455251,1025094,1072,-310831,-1700683,7741,818402],
-  [2081.80971,0.05985,3.41387,-0.2274,796921879,363420,38,-216525,528216,300,417495,1013155,1159,-348045,-1687570,7745,844656],
-  [2118.07979,0.05967,3.40557,-0.22734,796923832,327920,3,-267520,556992,713,377497,999867,1245,-384796,-1674047,7746,870706],
-  [2154.34987,0.05949,3.39726,-0.22727,796925785,285329,-32,-312730,582771,1121,335468,985248,1329,-421034,-1660120,7746,896545],
-  [2190.61994,0.05932,3.38896,-0.22721,796927738,236575,-66,-351185,605409,1524,291630,969317,1411,-456711,-1645789,7743,922166],
-  [2226.89002,0.05914,3.38065,-0.22714,796929691,182714,-98,-382058,624775,1918,246217,952095,1491,-491780,-1631060,7739,947564],
-  [2263.16009,0.05896,3.37234,-0.22708,796931645,124911,-129,-404689,640760,2302,199472,933607,1569,-526195,-1615935,7733,972733],
-  [2299.43016,0.05878,3.36403,-0.22701,796933599,64414,-156,-418590,653270,2674,151646,913876,1645,-559909,-1600417,7725,997665],
-  [2335.70022,0.0586,3.35571,-0.22695,796935553,2526,-181,-423459,662229,3031,102995,892931,1719,-592879,-1584511,7715,1022356],
-  [2371.97028,0.05842,3.34739,-0.22688,796937508,-59415,-201,-419190,667583,3371,53784,870798,1791,-625060,-1568220,7703,1046798],
-  [2408.24034,0.05824,3.33907,-0.22681,796939463,-120074,-217,-405869,669294,3693,4280,847508,1860,-656410,-1551547,7689,1070986],
-  [2444.5104,0.05806,3.33075,-0.22675,796941418,-178137,-229,-383775,667347,3994,-45248,823091,1926,-686886,-1534497,7674,1094915],
-  [2480.78046,0.05788,3.32242,-0.22668,796943374,-232345,-235,-353378,661745,4274,-94527,797581,1991,-716450,-1517074,7656,1118577],
-  [2517.05051,0.0577,3.31409,-0.22662,796945331,-281519,-236,-315324,652512,4530,-143288,771012,2052,-745062,-1499281,7637,1141968],
-  [2553.32056,0.05752,3.30576,-0.22655,796947287,-324585,-232,-270429,639692,4762,-191261,743418,2111,-772684,-1481123,7615,1165081],
-  [2589.5906,0.05734,3.29742,-0.22648,796949244,-360597,-224,-219657,623350,4967,-238181,714838,2167,-799279,-1462604,7592,1187910],
-  [2625.86065,0.05716,3.28909,-0.22641,796951201,-388758,-210,-164103,603570,5144,-283787,685309,2220,-824813,-1443728,7567,1210451],
-  [2662.13069,0.05698,3.28075,-0.22635,796953159,-408439,-191,-104971,580456,5293,-327825,654871,2270,-849252,-1424500,7540,1232696],
-  [2698.40073,0.0568,3.27241,-0.22628,796955116,-419196,-169,-43544,554131,5413,-370050,623564,2317,-872563,-1404925,7512,1254642],
-  [2734.67076,0.05662,3.26406,-0.22621,796957074,-420776,-143,18835,524737,5503,-410226,591430,2361,-894716,-1385006,7481,1276281],
-  [2770.9408,0.05644,3.25571,-0.22615,796959032,-413127,-113,80801,492433,5562,-448126,558511,2402,-915682,-1364750,7449,1297609],
-  [2807.21083,0.05627,3.24736,-0.22608,796960989,-396403,-81,140991,457395,5590,-483539,524852,2439,-935433,-1344159,7415,1318621],
-  [2843.48086,0.05609,3.23901,-0.22601,796962947,-370957,-48,198079,419815,5587,-516265,490497,2474,-953942,-1323241,7379,1339310],
-  [2879.75088,0.05591,3.23066,-0.22594,796964905,-337337,-13,250802,379900,5553,-546120,455492,2505,-971187,-1301998,7341,1359673],
-  [2916.02091,0.05573,3.2223,-0.22587,796966862,-296274,22,297992,337871,5487,-572935,419883,2533,-987144,-1280438,7301,1379703],
-  [2952.29093,0.05555,3.21394,-0.2258,796968819,-248667,57,338600,293961,5392,-596561,383717,2557,-1001792,-1258564,7260,1399396],
-  [2988.56094,0.05537,3.20558,-0.22573,796970776,-195565,90,371724,248413,5266,-616863,347043,2578,-1015111,-1236382,7216,1418746],
-  [3024.83096,0.05519,3.19721,-0.22567,796972732,-138138,121,396628,201481,5111,-633729,309908,2596,-1027085,-1213898,7171,1437750],
-  [3061.10097,0.05501,3.18884,-0.2256,796974689,-77656,150,412759,153426,4927,-647064,272363,2610,-1037697,-1191116,7125,1456401],
-  [3097.37098,0.05483,3.18047,-0.22553,796976645,-15456,175,419760,104517,4715,-656793,234457,2620,-1046934,-1168043,7076,1474695],
-  [3133.64099,0.05465,3.1721,-0.22546,796978600,47085,196,417480,55025,4478,-662864,196240,2628,-1054783,-1144684,7026,1492629],
-  [3169.91099,0.05447,3.16373,-0.22539,796980555,108587,213,405974,5227,4215,-665244,157763,2631,-1061234,-1121044,6974,1510196],
-  [3206.18099,0.05429,3.15535,-0.22532,796982510,167691,226,385504,-44600,3929,-663922,119077,2631,-1066279,-1097130,6920,1527393],
-  [3242.45099,0.05411,3.14697,-0.22525,796984465,223096,233,356532,-94178,3621,-658908,80232,2628,-1069911,-1072947,6864,1544216],
-  [3278.72099,0.05393,3.13859,-0.22518,796986420,273587,235,319705,-143233,3292,-650232,41281,2621,-1072125,-1048501,6807,1560660],
-  [3314.99099,0.05375,3.1302,-0.2251,796988374,318062,232,275847,-191493,2946,-637946,2275,2611,-1072918,-1023799,6748,1576721],
-  [3351.26098,0.05357,3.12181,-0.22503,796990328,355551,224,225931,-238691,2583,-622122,-36734,2597,-1072289,-998845,6688,1592395],
-  [3387.53097,0.0534,3.11343,-0.22496,796992282,385247,211,171063,-284566,2206,-602852,-75695,2580,-1070239,-973647,6626,1607678],
-  [3423.80095,0.05322,3.10503,-0.22489,796994236,406514,193,112451,-328868,1816,-580248,-114557,2559,-1066770,-948210,6562,1622567],
-  [3460.07094,0.05304,3.09664,-0.22482,796996189,418902,172,51382,-371352,1416,-554438,-153266,2535,-1061887,-922540,6496,1637057],
-  [3496.34092,0.05286,3.08824,-0.22475,796998143,422158,146,-10806,-411789,1009,-525570,-191773,2508,-1055597,-896644,6429,1651145],
-  [3532.6109,0.05268,3.07984,-0.22468,797000097,416227,117,-72760,-449958,596,-493808,-230027,2477,-1047908,-870528,6361,1664827],
-  [3568.88087,0.0525,3.07144,-0.2246,797002051,401255,86,-133134,-485654,180,-459332,-267975,2443,-1038829,-844198,6290,1678101],
-  [3605.15084,0.05232,3.06304,-0.22453,797004006,377579,53,-190620,-518685,-237,-422335,-305569,2406,-1028372,-817661,6219,1690962],
-  [3641.42082,0.05214,3.05463,-0.22446,797005960,345726,18,-243978,-548875,-653,-383025,-342758,2365,-1016552,-790923,6145,1703408],
-  [3677.69078,0.05196,3.04622,-0.22439,797007915,306395,-17,-292059,-576065,-1066,-341621,-379493,2321,-1003384,-763991,6071,1715434],
-  [3713.96075,0.05178,3.03781,-0.22432,797009870,260443,-51,-333829,-600112,-1472,-298353,-415725,2275,-988885,-736871,5994,1727039],
-  [3750.23071,0.0516,3.02939,-0.22424,797011826,208867,-84,-368391,-620891,-1871,-253460,-451406,2225,-973074,-709569,5916,1738219],
-  [3786.50067,0.05142,3.02098,-0.22417,797013782,152784,-116,-395004,-638296,-2259,-207189,-486488,2172,-955973,-682093,5837,1748972],
-  [3822.77063,0.05124,3.01256,-0.2241,797015739,93406,-145,-413096,-652239,-2635,-159795,-520925,2117,-937602,-654448,5756,1759294],
-  [3859.04058,0.05106,3.00414,-0.22402,797017696,32012,-171,-422276,-662652,-2997,-111535,-554671,2058,-917988,-626642,5674,1769183],
-  [3895.31054,0.05088,2.99572,-0.22395,797019653,-30073,-193,-422344,-669485,-3342,-62672,-587680,1997,-897155,-598682,5591,1778636],
-  [3931.58049,0.0507,2.98729,-0.22387,797021611,-91508,-211,-413294,-672709,-3670,-13472,-619910,1933,-875130,-570574,5506,1787651],
-  [3967.85043,0.05053,2.97886,-0.2238,797023569,-150966,-224,-395314,-672313,-3978,35802,-651317,1867,-851944,-542325,5419,1796226],
-  [4004.12038,0.05035,2.97043,-0.22373,797025528,-207159,-233,-368785,-668306,-4264,84883,-681859,1798,-827627,-513941,5332,1804357],
-  [4040.39032,0.05017,2.962,-0.22365,797027487,-258866,-236,-334269,-660715,-4527,133510,-711495,1726,-802211,-485430,5242,1812044],
-  [4076.66026,0.04999,2.95356,-0.22358,797029446,-304959,-235,-292506,-649589,-4766,181422,-740186,1653,-775729,-456799,5152,1819284],
-  [4112.93019,0.04981,2.94513,-0.2235,797031405,-344428,-228,-244389,-634991,-4980,228366,-767894,1577,-748216,-428055,5061,1826075],
-  [4149.20013,0.04963,2.93669,-0.22343,797033365,-376403,-216,-190955,-617006,-5167,274091,-794582,1499,-719709,-399204,4968,1832415],
-  [4185.47006,0.04945,2.92825,-0.22335,797035325,-400174,-200,-133360,-595735,-5326,318356,-820213,1419,-690246,-370255,4874,1838302],
-  [4221.73998,0.04927,2.9198,-0.22328,797037285,-415207,-179,-72854,-571295,-5457,360929,-844753,1337,-659866,-341213,4778,1843735],
-  [4258.00991,0.04909,2.91136,-0.2232,797039245,-421157,-154,-10754,-543820,-5559,401584,-868171,1254,-628608,-312086,4682,1848712],
-  [4294.27983,0.04891,2.90291,-0.22312,797041205,-417877,-126,51582,-513459,-5632,440108,-890434,1169,-596515,-282881,4584,1853232],
-  [4330.54975,0.04873,2.89446,-0.22305,797043165,-405423,-95,112785,-480377,-5674,476299,-911512,1082,-563628,-253606,4485,1857293],
-  [4366.81967,0.04855,2.886,-0.22297,797045124,-384054,-62,171507,-444751,-5686,509969,-931378,993,-529992,-224267,4385,1860894],
-  [4403.08958,0.04837,2.87755,-0.2229,797047083,-354226,-28,226452,-406772,-5669,540939,-950004,904,-495652,-194872,4284,1864035],
-  [4439.3595,0.04819,2.86909,-0.22282,797049042,-316588,7,276404,-366642,-5621,569050,-967365,813,-460652,-165429,4182,1866713],
-  [4475.6294,0.04801,2.86063,-0.22274,797051001,-271960,42,320254,-324574,-5543,594152,-983439,721,-425039,-135944,4079,1868929],
-  [4511.89931,0.04783,2.85217,-0.22267,797052959,-221324,76,357028,-280792,-5436,616116,-998204,628,-388861,-106425,3975,1870682],
-  [4548.16922,0.04766,2.8437,-0.22259,797054916,-165795,108,385909,-235526,-5300,634824,-1011639,535,-352166,-76879,3870,1871970],
-  [4584.43912,0.04748,2.83524,-0.22251,797056873,-106599,138,406256,-189017,-5137,650180,-1023726,440,-315002,-47314,3764,1872794],
-  [4620.70902,0.0473,2.82677,-0.22243,797058829,-45046,164,417618,-141509,-4946,662102,-1034450,345,-277418,-17737,3657,1873153],
-  [4656.97891,0.04712,2.8183,-0.22236,797060785,17503,187,419746,-93253,-4728,670525,-1043795,250,-239466,11845,3549,1873047],
-  [4693.2488,0.04694,2.80983,-0.22228,797062740,79666,206,412598,-44504,-4486,675406,-1051749,154,-201195,41424,3440,1872476],
-  [4729.5187,0.04676,2.80135,-0.2222,797064695,140069,221,396338,4480,-4220,676715,-1058301,58,-162656,70993,3330,1871440],
-  [4765.78858,0.04658,2.79287,-0.22212,797066649,197382,230,371334,53441,-3932,674444,-1063442,-38,-123901,100544,3220,1869938],
-  [4802.05847,0.0464,2.78439,-0.22204,797068602,250346,234,338149,102120,-3622,668603,-1067164,-134,-84981,130070,3108,1867972],
-  [4838.32835,0.04622,2.77591,-0.22197,797070555,297802,234,297523,150257,-3294,659219,-1069463,-230,-45948,159563,2996,1865542],
-  [4874.59823,0.04604,2.76743,-0.22189,797072508,338715,228,250360,197598,-2948,646339,-1070335,-325,-6855,189017,2883,1862648],
-  [4910.86811,0.04586,2.75894,-0.22181,797074460,372201,217,197708,243889,-2586,630027,-1069779,-420,32248,218423,2770,1859290],
-  [4947.13798,0.04568,2.75045,-0.22173,797076411,397538,201,140726,288883,-2211,610365,-1067794,-515,71307,247775,2655,1855471],
-  [4983.40786,0.0455,2.74196,-0.22165,797078363,414189,181,80670,332340,-1823,587454,-1064384,-609,110271,277065,2540,1851190],
-  [5019.67772,0.04532,2.73347,-0.22157,797080314,421806,157,18853,374025,-1426,561410,-1059552,-702,149088,306286,2425,1846449],
-  [5055.94759,0.04514,2.72497,-0.22149,797082264,420241,129,-43374,413712,-1022,532370,-1053305,-794,187705,335430,2309,1841248],
-  [5092.21746,0.04497,2.71648,-0.22141,797084215,409541,99,-104659,451186,-612,500481,-1045651,-885,226071,364491,2192,1835590],
-  [5128.48732,0.04479,2.70798,-0.22133,797086166,389955,67,-163673,486243,-198,465912,-1036599,-975,264135,393460,2075,1829475],
-  [5164.75718,0.04461,2.69948,-0.22125,797088116,361921,33,-219141,518690,216,428842,-1026161,-1063,301846,422331,1957,1822905],
-  [5201.02703,0.04443,2.69097,-0.22117,797090067,326055,-2,-269867,548347,630,389466,-1014351,-1150,339153,451097,1838,1815881],
-  [5237.29689,0.04425,2.68247,-0.22109,797092017,283141,-36,-314761,575050,1039,347993,-1001184,-1236,376007,479750,1720,1808406],
-  [5273.56674,0.04407,2.67396,-0.22101,797093968,234112,-70,-352858,598649,1444,304641,-986678,-1320,412357,508284,1600,1800481],
-  [5309.83659,0.04389,2.66545,-0.22093,797095919,180031,-103,-383338,619009,1840,259641,-970851,-1402,448157,536690,1481,1792108],
-  [5346.10643,0.04371,2.65694,-0.22085,797097870,122065,-133,-405549,636015,2227,213235,-953725,-1482,483356,564963,1361,1783289],
-  [5382.37628,0.04353,2.64843,-0.22076,797099822,61467,-160,-419010,649568,2601,165672,-935322,-1560,517909,593095,1240,1774026],
-  [5418.64612,0.04335,2.63991,-0.22068,797101774,-459,-183,-423430,659586,2961,117207,-915666,-1636,551768,621080,1120,1764321],
-  [5454.91595,0.04317,2.63139,-0.2206,797103725,-62374,-203,-418710,666008,3305,68104,-894784,-1710,584888,648909,999,1754178],
-  [5491.18579,0.04299,2.62288,-0.22052,797105678,-122941,-219,-404945,668792,3631,18629,-872702,-1782,617225,676577,878,1743597],
-  [5527.45562,0.04281,2.61435,-0.22044,797107630,-180850,-229,-382424,667916,3937,-30947,-849451,-1851,648735,704077,756,1732583],
-  [5563.72545,0.04263,2.60583,-0.22036,797109583,-234844,-235,-351624,663378,4221,-80353,-825061,-1918,679376,731401,635,1721137],
-  [5599.99528,0.04245,2.5973,-0.22027,797111536,-283746,-235,-313202,655197,4482,-129318,-799564,-1982,709106,758543,513,1709262],
-  [5636.2651,0.04228,2.58878,-0.22019,797113489,-326488,-231,-267981,643411,4719,-177571,-772995,-2044,737886,785496,391,1696961],
-  [5672.53492,0.0421,2.58024,-0.22011,797115442,-362130,-221,-216932,628078,4929,-224845,-745389,-2102,765676,812254,269,1684238],
-  [5708.80474,0.04192,2.57172,-0.22002,797117395,-389882,-207,-161157,609279,5112,-270877,-716782,-2158,792439,838809,147,1671094],
-  [5745.07456,0.04174,2.56318,-0.21994,797119349,-409125,-188,-101865,587112,5267,-315412,-687213,-2211,818139,865156,25,1657534],
-  [5781.34437,0.04156,2.55465,-0.21986,797121302,-419421,-165,-40346,561694,5393,-358200,-656722,-2261,842741,891287,-97,1643561],
-  [5817.61418,0.04138,2.54611,-0.21978,797123255,-420530,-138,22057,533164,5488,-399003,-625349,-2308,866212,917196,-219,1629178],
-  [5853.88399,0.0412,2.53757,-0.21969,797125208,-412410,-108,83975,501675,5553,-437591,-593136,-2352,888520,942877,-341,1614388],
-  [5890.1538,0.04102,2.52903,-0.21961,797127161,-395225,-76,144047,467400,5587,-473749,-560126,-2393,909635,968323,-463,1599196],
-  [5926.4236,0.04084,2.52048,-0.21952,797129113,-369339,-42,200947,430526,5590,-507273,-526364,-2430,929529,993528,-585,1583604],
-  [5962.6934,0.04066,2.51194,-0.21944,797131066,-335311,-8,253418,391257,5562,-537974,-491895,-2465,948174,1018485,-707,1567617],
-  [5998.9632,0.04048,2.50339,-0.21936,797133017,-293883,27,300296,349809,5503,-565680,-456765,-2496,965545,1043189,-828,1551238],
-  [6035.23299,0.0403,2.49484,-0.21927,797134969,-245963,61,340539,306414,5413,-590236,-421020,-2523,981619,1067632,-949,1534472],
-  [6071.50278,0.04012,2.48629,-0.21919,797136920,-192605,94,373255,261311,5293,-611503,-384710,-2547,996374,1091809,-1070,1517323],
-  [6107.77257,0.03994,2.47773,-0.2191,797138870,-134988,125,397717,214752,5143,-629362,-347883,-2568,1009790,1115714,-1191,1499795],
-  [6144.04236,0.03976,2.46918,-0.21902,797140820,-74386,153,413381,166997,4965,-643714,-310589,-2585,1021848,1139340,-1312,1481891],
-  [6180.31214,0.03959,2.46062,-0.21893,797142769,-12138,178,419904,118311,4759,-654480,-272876,-2599,1032533,1162683,-1432,1463618],
-  [6216.58193,0.03941,2.45206,-0.21885,797144718,50378,199,417145,68966,4526,-661600,-234797,-2609,1041830,1185734,-1552,1444979],
-  [6252.8517,0.03923,2.4435,-0.21876,797146667,111781,215,405171,19236,4268,-665036,-196403,-2616,1049726,1208490,-1671,1425978],
-  [6289.12148,0.03905,2.43494,-0.21867,797148614,170718,227,384255,-30600,3986,-664771,-157744,-2619,1056212,1230944,-1790,1406621],
-  [6325.39125,0.03887,2.42637,-0.21859,797150562,225891,233,354869,-80267,3682,-660810,-118874,-2619,1061277,1253090,-1908,1386913],
-  [6361.66102,0.03869,2.41781,-0.2185,797152508,276091,234,317670,-129487,3358,-653178,-79844,-2615,1064915,1274923,-2027,1366858],
-  [6397.93079,0.03851,2.40924,-0.21842,797154455,320224,231,273489,-177989,3014,-641920,-40707,-2608,1067122,1296438,-2144,1346461],
-  [6434.20056,0.03833,2.40067,-0.21833,797156401,357329,222,223306,-225505,2655,-627103,-1515,-2597,1067894,1317629,-2261,1325728],
-  [6470.47032,0.03815,2.3921,-0.21824,797158346,386608,208,168232,-271772,2280,-608813,37678,-2582,1067231,1338490,-2377,1304663],
-  [6506.74008,0.03797,2.38352,-0.21816,797160291,407434,190,109479,-316536,1893,-587156,76821,-2565,1065133,1359017,-2493,1283273],
-  [6543.00984,0.03779,2.37495,-0.21807,797162237,419368,168,48337,-359553,1495,-562258,115860,-2543,1061603,1379204,-2609,1261562],
-  [6579.27959,0.03761,2.36637,-0.21798,797164181,422167,141,-13859,-400588,1089,-534259,154742,-2518,1056646,1399046,-2723,1239537],
-  [6615.54934,0.03743,2.35779,-0.2179,797166126,415785,112,-75754,-439418,677,-503319,193417,-2490,1050269,1418538,-2837,1217201],
-  [6651.81909,0.03725,2.34921,-0.21781,797168071,400377,81,-136004,-475833,261,-469613,231831,-2459,1042481,1437676,-2950,1194562],
-  [6688.08884,0.03707,2.34062,-0.21772,797170016,376290,47,-193306,-509639,-156,-433331,269933,-2424,1033292,1456455,-3063,1171625],
-  [6724.35858,0.0369,2.33204,-0.21763,797171961,344057,13,-246425,-540655,-572,-394676,307673,-2386,1022714,1474869,-3174,1148396],
-  [6760.62833,0.03672,2.32345,-0.21754,797173906,304386,-22,-294215,-568716,-986,-353864,344999,-2344,1010763,1492915,-3285,1124880],
-  [6796.89807,0.03654,2.31486,-0.21746,797175851,258139,-56,-335650,-593676,-1393,-311122,381860,-2300,997453,1510588,-3395,1101083],
-  [6833.1678,0.03636,2.30627,-0.21737,797177796,206320,-89,-369840,-615405,-1794,-266687,418209,-2252,982804,1527884,-3504,1077012],
-  [6869.43754,0.03618,2.29768,-0.21728,797179741,150049,-120,-396050,-633791,-2184,-220802,453996,-2202,966835,1544798,-3612,1052673],
-  [6905.70727,0.036,2.28909,-0.21719,797181687,90541,-148,-413716,-648740,-2563,-173719,489173,-2148,949568,1561326,-3720,1028071],
-  [6941.97699,0.03582,2.28049,-0.2171,797183633,29080,-174,-422456,-660179,-2927,-125697,523693,-2092,931026,1577465,-3826,1003213],
-  [6978.24672,0.03564,2.27189,-0.21701,797185579,-33009,-195,-422079,-668053,-3276,-76995,557510,-2032,911234,1593210,-3932,978105],
-  [7014.51644,0.03546,2.26329,-0.21692,797187526,-94384,-212,-412586,-672327,-3607,-27878,590578,-1970,890218,1608557,-4036,952753],
-  [7050.78616,0.03528,2.25469,-0.21683,797189473,-153720,-225,-394175,-672984,-3919,21389,622854,-1906,868008,1623503,-4140,927164],
-  [7087.05588,0.0351,2.24609,-0.21675,797191420,-209729,-233,-367234,-670027,-4210,70542,654294,-1838,844633,1638044,-4242,901344],
-  [7123.32559,0.03492,2.23748,-0.21666,797193367,-261193,-236,-332337,-663478,-4478,119317,684856,-1769,820125,1652177,-4343,875300],
-  [7159.59531,0.03474,2.22888,-0.21657,797195314,-306990,-233,-290228,-653380,-4722,167453,714499,-1697,794517,1665898,-4444,849037],
-  [7195.86502,0.03456,2.22027,-0.21648,797197262,-346113,-226,-241812,-639792,-4940,214696,743185,-1622,767843,1679203,-4543,822563],
-  [7232.13472,0.03439,2.21166,-0.21639,797199209,-377701,-213,-188131,-622791,-5133,260793,770873,-1546,740139,1692090,-4641,795884],
-  [7268.40443,0.03421,2.20305,-0.2163,797201157,-401050,-196,-130346,-602474,-5298,305502,797529,-1467,711442,1704555,-4738,769007],
-  [7304.67413,0.03403,2.19443,-0.21621,797203104,-415635,-175,-69714,-578953,-5434,348586,823115,-1386,681792,1716596,-4833,741937],
-  [7340.94382,0.03385,2.18582,-0.21611,797205051,-421121,-150,-7555,-552357,-5542,389819,847599,-1304,651227,1728209,-4928,714683],
-  [7377.21352,0.03367,2.1772,-0.21602,797206998,-417370,-121,54769,-522831,-5620,428983,870947,-1219,619790,1739391,-5021,687251],
-  [7413.48321,0.03349,2.16859,-0.21593,797208945,-404451,-90,115889,-490534,-5669,465875,893128,-1134,587522,1750141,-5113,659647],
-  [7449.7529,0.03331,2.15996,-0.21584,797210892,-382631,-57,174459,-455640,-5687,500299,914114,-1046,554466,1760454,-5204,631879],
-  [7486.02259,0.03313,2.15134,-0.21575,797212838,-352381,-23,229185,-418335,-5676,532076,933875,-957,520668,1770329,-5293,603953],
-  [7522.29228,0.03295,2.14272,-0.21566,797214784,-314356,12,278855,-378819,-5634,561040,952386,-867,486172,1779763,-5381,575876],
-  [7558.56196,0.03277,2.1341,-0.21557,797216729,-269389,47,322367,-337301,-5562,587039,969623,-776,451025,1788754,-5468,547655],
-  [7594.83164,0.03259,2.12547,-0.21548,797218674,-218468,80,358754,-294001,-5461,609936,985562,-684,415274,1797300,-5553,519298],
-  [7631.10131,0.03241,2.11684,-0.21538,797220618,-162717,112,387208,-249149,-5331,629611,1000183,-590,378967,1805398,-5637,490810],
-  [7667.37099,0.03223,2.10821,-0.21529,797222561,-103367,141,407100,-202980,-5173,645961,1013466,-496,342152,1813046,-5719,462200],
-  [7703.64066,0.03205,2.09958,-0.2152,797224504,-41731,167,417988,-155740,-4987,658899,1025394,-402,304879,1820244,-5800,433475],
-  [7739.91033,0.03188,2.09095,-0.21511,797226446,20827,190,419636,-107676,-4775,668356,1035950,-306,267198,1826988,-5880,404641],
-  [7776.17999,0.0317,2.08231,-0.21501,797228388,82925,208,412013,-59044,-4538,674282,1045122,-211,229160,1833277,-5958,375706],
-  [7812.44966,0.03152,2.07367,-0.21492,797230329,143192,222,395295,-10099,-4276,676642,1052897,-115,190814,1839109,-6034,346676],
-  [7848.71932,0.03134,2.06504,-0.21483,797232269,200302,230,369861,38900,-3992,675422,1059266,-19,152214,1844484,-6110,317560],
-  [7884.98898,0.03116,2.0564,-0.21473,797234209,253001,234,336281,87693,-3687,670626,1064219,77,113409,1849400,-6183,288365],
-  [7921.25863,0.03098,2.04776,-0.21464,797236148,300138,232,295308,136021,-3362,662277,1067751,173,74453,1853855,-6255,259097],
-  [7957.52828,0.0308,2.03911,-0.21455,797238087,340685,226,247851,183627,-3019,650414,1069857,269,35398,1857849,-6326,229765],
-  [7993.79793,0.03062,2.03047,-0.21445,797240026,373767,214,194963,230258,-2660,635098,1070535,365,-3706,1861381,-6394,200375],
-  [8030.06758,0.03044,2.02182,-0.21436,797241964,398674,198,137809,275665,-2287,616404,1069785,459,-42804,1864449,-6462,170935],
-  [8066.33723,0.03026,2.01318,-0.21427,797243901,414876,177,77647,319604,-1902,594429,1067607,554,-81846,1867054,-6527,141452],
-  [8102.60687,0.03008,2.00453,-0.21417,797245839,422036,153,15791,361839,-1507,569283,1064005,647,-120778,1869194,-6591,111934],
-  [8138.87651,0.0299,1.99588,-0.21408,797247776,420015,125,-46408,402140,-1104,541097,1058984,740,-159550,1870869,-6654,82388],
-  [8175.14614,0.02972,1.98722,-0.21398,797249714,408872,94,-107599,440290,-694,510016,1052551,832,-198108,1872079,-6714,52822],
-  [8211.41578,0.02954,1.97857,-0.21389,797251651,388863,61,-166458,476081,-281,476203,1044715,922,-236403,1872824,-6773,23242],
-  [8247.68541,0.02937,1.96992,-0.21379,797253588,360435,28,-221713,509315,133,439832,1035487,1012,-274383,1873103,-6831,-6343],
-  [8283.95504,0.02919,1.96126,-0.2137,797255526,324211,-7,-272172,539809,547,401096,1024880,1100,-311996,1872917,-6886,-35926],
-  [8320.22467,0.02901,1.9526,-0.2136,797257463,280982,-41,-316752,567394,958,360199,1012908,1186,-349195,1872266,-6940,-65501],
-  [8356.49429,0.02883,1.94394,-0.21351,797259401,231687,-75,-354493,591915,1364,317357,999587,1271,-385928,1871150,-6992,-95058],
-  [8392.76391,0.02865,1.93528,-0.21341,797261339,177393,-107,-384585,613233,1762,272798,984936,1354,-422147,1869570,-7043,-124592],
-  [8429.03353,0.02847,1.92662,-0.21332,797263278,119273,-136,-406381,631227,2151,226760,968974,1436,-457804,1867525,-7091,-154095],
-  [8465.30314,0.02829,1.91795,-0.21322,797265217,58580,-163,-419410,645792,2528,179491,951724,1515,-492852,1865018,-7138,-183559],
-  [8501.57275,0.02811,1.90929,-0.21313,797267156,-3378,-186,-423389,656841,2891,131245,933208,1593,-527244,1862048,-7183,-212977],
-  [8537.84237,0.02793,1.90062,-0.21303,797269096,-65262,-205,-418227,664308,3238,82283,913451,1668,-560935,1858617,-7227,-242342],
-  [8574.11197,0.02775,1.89195,-0.21293,797271036,-125736,-220,-404027,668146,3568,32872,892480,1741,-593880,1854725,-7268,-271647],
-  [8610.38158,0.02757,1.88328,-0.21284,797272976,-183490,-230,-381088,668325,3878,-16718,870324,1812,-626035,1850375,-7308,-300883],
-  [8646.65118,0.02739,1.87461,-0.21274,797274917,-237270,-234,-349895,664838,4167,-66217,847011,1881,-657358,1845566,-7346,-330045],
-  [8682.92078,0.02721,1.86594,-0.21264,797276858,-285903,-234,-311113,657698,4433,-115352,822574,1947,-687807,1840301,-7382,-359125],
-  [8719.19038,0.02703,1.85726,-0.21255,797278800,-328325,-229,-265573,646937,4674,-163852,797045,2010,-717343,1834580,-7416,-388116],
-  [8755.45997,0.02686,1.84858,-0.21245,797280741,-363602,-219,-214254,632610,4890,-211448,770458,2071,-745926,1828406,-7448,-417010],
-  [8791.72956,0.02668,1.83991,-0.21235,797282684,-390951,-204,-158263,614789,5078,-257877,742848,2128,-773518,1821781,-7479,-445802],
-  [8827.99915,0.0265,1.83123,-0.21225,797284626,-409762,-184,-98817,593569,5239,-302880,714253,2183,-800084,1814705,-7507,-474482],
-  [8864.26873,0.02632,1.82255,-0.21216,797286568,-419606,-160,-37208,569061,5370,-346205,684711,2236,-825588,1807181,-7534,-503045],
-  [8900.53832,0.02614,1.81387,-0.21206,797288511,-420251,-133,25216,541398,5471,-387611,654260,2285,-849996,1799211,-7559,-531484],
-  [8936.8079,0.02596,1.80519,-0.21196,797290454,-411668,-103,87086,510730,5542,-426865,622943,2331,-873277,1790797,-7582,-559792],
-  [8973.07747,0.02578,1.7965,-0.21186,797292396,-394029,-71,147040,477224,5582,-463748,590799,2374,-895399,1781942,-7603,-587961],
-  [9009.34705,0.0256,1.78782,-0.21177,797294339,-367711,-37,203755,441065,5591,-498052,557873,2414,-916334,1772646,-7622,-615985],
-  [9045.61662,0.02542,1.77913,-0.21167,797296281,-333283,-3,255976,402451,5569,-529585,524207,2450,-936054,1762914,-7640,-643857],
-  [9081.88619,0.02524,1.77044,-0.21157,797298224,-291496,32,302544,361596,5516,-558169,489846,2484,-954533,1752748,-7655,-671571],
-  [9118.15576,0.02506,1.76175,-0.21147,797300166,-243267,66,342427,318727,5432,-583644,454837,2514,-971747,1742149,-7669,-699119],
-  [9154.42532,0.02488,1.75306,-0.21137,797302108,-189659,99,374738,274082,5317,-605868,419224,2541,-987673,1731121,-7680,-726496],
-  [9190.69488,0.0247,1.74437,-0.21127,797304049,-131857,129,398761,227910,5173,-624715,383057,2564,-1002291,1719667,-7690,-753693],
-  [9226.96444,0.02452,1.73567,-0.21117,797305990,-71138,157,413963,180469,5000,-640082,346382,2584,-1015580,1707789,-7698,-780705],
-  [9263.23399,0.02435,1.72698,-0.21107,797307932,-8845,181,420012,132022,4799,-651883,309247,2600,-1027524,1695490,-7704,-807525],
-  [9299.50355,0.02417,1.71828,-0.21097,797309872,53642,201,416777,82840,4572,-660055,271704,2614,-1038107,1682775,-7708,-834146],
-  [9335.7731,0.02399,1.70958,-0.21087,797311813,114946,216,404339,33197,4318,-664552,233800,2623,-1047315,1669645,-7710,-860563],
-  [9372.04265,0.02381,1.70088,-0.21077,797313753,173713,227,382980,-16631,4041,-665353,195586,2629,-1055135,1656104,-7710,-886768],
-  [9408.31219,0.02363,1.69218,-0.21068,797315693,228653,233,353183,-66366,3741,-662456,157113,2632,-1061558,1642156,-7708,-912755],
-  [9444.58173,0.02345,1.68348,-0.21058,797317632,278563,234,315615,-115732,3420,-655881,118431,2631,-1066575,1627803,-7705,-938518],
-  [9480.85127,0.02327,1.67478,-0.21047,797319572,322354,229,271114,-164456,3081,-645667,79592,2627,-1070180,1613051,-7699,-964050],
-  [9517.12081,0.02309,1.66607,-0.21037,797321511,359075,220,220667,-212269,2724,-631876,40648,2619,-1072367,1597902,-7692,-989346],
-  [9553.39034,0.02291,1.65737,-0.21027,797323451,387937,205,165389,-258908,2352,-614590,1649,2607,-1073133,1582360,-7682,-1014399],
-  [9589.65987,0.02273,1.64866,-0.21017,797325390,408324,186,106498,-304115,1967,-593907,-37353,2593,-1072479,1566429,-7671,-1039203],
-  [9625.9294,0.02255,1.63995,-0.21007,797327329,419805,163,45284,-347645,1571,-569947,-76305,2574,-1070403,1550113,-7658,-1063751],
-  [9662.19893,0.02237,1.63124,-0.20997,797329269,422147,137,-16917,-389261,1167,-542849,-115156,2553,-1066910,1533417,-7643,-1088039],
-  [9698.46845,0.02219,1.62253,-0.20987,797331208,415316,108,-78750,-428736,756,-512765,-153856,2528,-1062003,1516344,-7626,-1112059],
-  [9734.73797,0.02202,1.61382,-0.20977,797333148,399474,76,-138874,-465858,341,-479867,-192352,2499,-1055689,1498899,-7607,-1135807],
-  [9771.00749,0.02184,1.60511,-0.20967,797335088,374978,42,-195991,-500427,-76,-444340,-230594,2467,-1047976,1481086,-7586,-1159275],
-  [9807.27701,0.02166,1.59639,-0.20957,797337028,342369,8,-248867,-532260,-492,-406382,-268530,2432,-1038874,1462910,-7564,-1182460],
-  [9843.54652,0.02148,1.58768,-0.20946,797338969,302360,-27,-296365,-561188,-906,-366207,-306111,2394,-1028396,1444376,-7539,-1205354],
-  [9879.81603,0.0213,1.57896,-0.20936,797340910,255822,-61,-337463,-587060,-1315,-324036,-343287,2353,-1016554,1425488,-7513,-1227953],
-  [9916.08554,0.02112,1.57024,-0.20926,797342851,203764,-93,-371279,-609740,-1717,-280104,-380007,2308,-1003365,1406250,-7485,-1250250],
-  [9952.35504,0.02094,1.56152,-0.20916,797344793,147309,-124,-397085,-629112,-2109,-234652,-416224,2260,-988846,1386669,-7455,-1272242],
-  [9988.62454,0.02076,1.5528,-0.20906,797346736,87677,-152,-414325,-645078,-2490,-187929,-451890,2210,-973015,1366748,-7423,-1293921],
-  [10024.89404,0.02058,1.54408,-0.20895,797348679,26153,-176,-422626,-657558,-2858,-140190,-486956,2156,-955894,1346493,-7389,-1315284],
-  [10061.16354,0.02041,1.53536,-0.20885,797350622,-35936,-197,-421804,-666492,-3210,-91694,-521377,2099,-937504,1325909,-7354,-1336324],
-  [10097.43303,0.02023,1.52663,-0.20875,797352566,-97248,-214,-411871,-671838,-3544,-42705,-555106,2040,-917872,1305001,-7317,-1357038],
-  [10133.70252,0.02005,1.51791,-0.20865,797354510,-156457,-226,-393032,-673574,-3860,6513,-588099,1978,-897021,1283775,-7278,-1377419],
-  [10169.97201,0.01987,1.50918,-0.20854,797356455,-212279,-233,-365685,-671699,-4155,55698,-620311,1914,-874980,1262235,-7237,-1397464],
-  [10206.24149,0.01969,1.50045,-0.20844,797358400,-263499,-235,-330411,-666227,-4427,104584,-651700,1846,-851777,1240388,-7194,-1417167],
-  [10242.51098,0.01951,1.49173,-0.20834,797360346,-308998,-232,-287964,-657195,-4676,152911,-682223,1777,-827444,1218238,-7150,-1436523],
-  [10278.78046,0.01933,1.483,-0.20823,797362292,-347777,-224,-239255,-644656,-4900,200423,-711841,1705,-802012,1195792,-7104,-1455529],
-  [10315.04993,0.01915,1.47427,-0.20813,797364238,-378980,-211,-185333,-628682,-5098,246868,-740513,1631,-775516,1173054,-7056,-1474180],
-  [10351.31941,0.01897,1.46553,-0.20802,797366184,-401910,-193,-127367,-609364,-5268,291999,-768202,1554,-747989,1150031,-7006,-1492471],
-  [10387.58888,0.01879,1.4568,-0.20792,797368131,-416052,-171,-66616,-586808,-5411,335578,-794870,1476,-719469,1126729,-6955,-1510398],
-  [10423.85835,0.01861,1.44807,-0.20782,797370077,-421079,-145,-4406,-561138,-5524,377377,-820481,1395,-689993,1103152,-6901,-1527957],
-  [10460.12781,0.01843,1.43933,-0.20771,797372024,-416866,-117,57900,-532493,-5609,417176,-845002,1313,-659600,1079308,-6847,-1545144],
-  [10496.39728,0.01825,1.43059,-0.20761,797373970,-403490,-85,118934,-501029,-5663,454765,-868400,1229,-628331,1055201,-6790,-1561955],
-  [10532.66674,0.01808,1.42186,-0.2075,797375916,-381230,-52,177348,-466913,-5688,489947,-890643,1143,-596226,1030838,-6732,-1578386],
-  [10568.93619,0.0179,1.41312,-0.2074,797377862,-350567,-17,231854,-430328,-5682,522538,-911701,1056,-563329,1006225,-6672,-1594433],
-  [10605.20565,0.01772,1.40438,-0.20729,797379808,-312166,17,281242,-391469,-5647,552368,-931546,967,-529683,981367,-6611,-1610092],
-  [10641.4751,0.01754,1.39564,-0.20719,797381753,-266869,52,324417,-350542,-5581,579279,-950152,877,-495333,956272,-6548,-1625360],
-  [10677.74455,0.01736,1.38689,-0.20708,797383698,-215674,85,360422,-307763,-5486,603130,-967493,786,-460324,930944,-6483,-1640234],
-  [10714.014,0.01718,1.37815,-0.20698,797385643,-159709,116,388456,-263359,-5362,623796,-983546,694,-424703,905391,-6417,-1654709],
-  [10750.28344,0.017,1.36941,-0.20687,797387587,-100212,145,407899,-217564,-5209,641167,-998290,601,-388517,879617,-6349,-1668783],
-  [10786.55288,0.01682,1.36066,-0.20677,797389530,-38499,171,418323,-170619,-5029,655151,-1011704,507,-351814,853631,-6280,-1682452],
-  [10822.82232,0.01664,1.35192,-0.20666,797391473,24065,192,419501,-122773,-4822,665674,-1023770,413,-314643,827438,-6209,-1695713],
-  [10859.09176,0.01646,1.34317,-0.20655,797393415,86097,210,411413,-74277,-4590,672677,-1034473,317,-277053,801043,-6137,-1708563],
-  [10895.36119,0.01628,1.33442,-0.20645,797395357,146230,223,394247,-25388,-4333,676123,-1043797,222,-239095,774455,-6063,-1720999],
-  [10931.63062,0.0161,1.32567,-0.20634,797397298,203139,231,368391,23635,-4054,675990,-1051729,126,-200818,747679,-5987,-1733018],
-  [10967.90005,0.01592,1.31692,-0.20624,797399239,255578,233,334427,72533,-3752,672276,-1058260,30,-162273,720721,-5910,-1744618],
-  [11004.16947,0.01575,1.30817,-0.20613,797401180,302400,231,293114,121047,-3431,664997,-1063379,-66,-123513,693589,-5832,-1755795],
-  [11040.43889,0.01557,1.29942,-0.20602,797403119,342588,224,245370,168918,-3092,654188,-1067079,-162,-84588,666288,-5752,-1766547],
-  [11076.70831,0.01539,1.29066,-0.20592,797405059,375273,211,192252,215892,-2736,639902,-1069356,-258,-45551,638825,-5671,-1776872],
-  [11112.97773,0.01521,1.28191,-0.20581,797406998,399755,194,134931,261716,-2366,622210,-1070206,-353,-6453,611208,-5589,-1786766],
-  [11149.24714,0.01503,1.27316,-0.2057,797408937,415515,173,74666,306145,-1983,601203,-1069627,-448,32653,583443,-5505,-1796229],
-  [11185.51656,0.01485,1.2644,-0.20559,797410876,422225,148,12774,348941,-1589,576986,-1067620,-542,71716,555535,-5420,-1805256],
-  [11221.78596,0.01467,1.25564,-0.20549,797412814,419756,120,-49395,389870,-1187,549684,-1064186,-636,110682,527494,-5333,-1813848],
-  [11258.05537,0.01449,1.24688,-0.20538,797414753,408175,89,-110493,428710,-778,519438,-1059331,-729,149501,499324,-5245,-1822000],
-  [11294.32477,0.01431,1.23812,-0.20527,797416691,387748,56,-169197,465251,-365,486405,-1053060,-820,188120,471033,-5156,-1829712],
-  [11330.59418,0.01413,1.22937,-0.20516,797418630,358929,22,-224238,499290,49,450758,-1045382,-911,226487,442628,-5066,-1836982],
-  [11366.86357,0.01395,1.2206,-0.20506,797420568,322350,-12,-274432,530640,464,412684,-1036306,-1000,264552,414116,-4974,-1843808],
-  [11403.13297,0.01377,1.21184,-0.20495,797422507,278809,-46,-318699,559127,876,372383,-1025843,-1089,302263,385503,-4881,-1850188],
-  [11439.40236,0.01359,1.20308,-0.20484,797424446,229249,-79,-356087,584591,1283,330069,-1014008,-1175,339570,356797,-4787,-1856121],
-  [11475.67175,0.01342,1.19432,-0.20473,797426385,174743,-111,-385792,606887,1683,285967,-1000816,-1260,376423,328005,-4692,-1861606],
-  [11511.94114,0.01324,1.18555,-0.20462,797428325,116468,-140,-407174,625889,2074,240314,-986284,-1344,412772,299133,-4596,-1866641],
-  [11548.21052,0.01306,1.17678,-0.20451,797430265,55680,-166,-419772,641487,2454,193353,-970432,-1425,448568,270190,-4499,-1871225],
-  [11584.4799,0.01288,1.16802,-0.20441,797432205,-6310,-188,-423310,653589,2820,145340,-953279,-1505,483764,241181,-4400,-1875358],
-  [11620.74928,0.0127,1.15925,-0.2043,797434145,-68164,-207,-417705,662122,3171,96533,-934850,-1582,518313,212113,-4300,-1879038],
-  [11657.01866,0.01252,1.15048,-0.20419,797436086,-128543,-221,-403071,667032,3505,47198,-915167,-1658,552167,182995,-4200,-1882265],
-  [11693.28803,0.01234,1.14171,-0.20408,797438027,-186141,-230,-379713,668287,3819,-2395,-894258,-1731,585281,153833,-4098,-1885038],
-  [11729.5574,0.01216,1.13294,-0.20397,797439968,-239705,-234,-348128,665872,4112,-51975,-872149,-1802,617611,124634,-3996,-1887356],
-  [11765.82677,0.01198,1.12417,-0.20386,797441909,-288066,-233,-308988,659794,4383,-101268,-848870,-1871,649113,95405,-3892,-1889219],
-  [11802.09614,0.0118,1.1154,-0.20375,797443851,-330165,-227,-263131,650081,4629,-150003,-824453,-1937,679744,66154,-3787,-1890627],
-  [11838.3655,0.01162,1.10663,-0.20364,797445793,-365074,-216,-211544,636780,4850,-197910,-798929,-2000,709464,36887,-3682,-1891580],
-  [11874.63486,0.01144,1.09785,-0.20353,797447735,-392018,-200,-155343,619960,5044,-244723,-772333,-2061,738232,7611,-3576,-1892077],
-  [11910.90421,0.01127,1.08908,-0.20342,797449677,-410395,-180,-95747,599709,5210,-290181,-744699,-2119,766009,-21666,-3468,-1892119],
-  [11947.17357,0.01109,1.08031,-0.20331,797451619,-419785,-156,-34054,576135,5347,-334031,-716066,-2174,792758,-50937,-3360,-1891705],
-  [11983.44292,0.01091,1.07153,-0.2032,797453561,-419967,-129,28385,549364,5454,-376027,-686471,-2226,818442,-80195,-3251,-1890837],
-  [12019.71227,0.01073,1.06275,-0.20309,797455503,-410921,-98,90200,519542,5531,-415935,-655954,-2275,843028,-109434,-3142,-1889513],
-  [12055.98161,0.01055,1.05398,-0.20298,797457445,-392832,-66,150030,486832,5577,-453530,-624555,-2321,866481,-138646,-3031,-1887736],
-  [12092.25096,0.01037,1.0452,-0.20287,797459387,-366085,-32,206554,451414,5592,-488602,-592317,-2364,888770,-167825,-2920,-1885505],
-  [12128.5203,0.01019,1.03642,-0.20276,797461328,-331262,3,258520,413483,5576,-520954,-559283,-2404,909865,-196962,-2808,-1882821],
-  [12164.78963,0.01001,1.02764,-0.20264,797463269,-289122,37,304776,373249,5529,-550405,-525497,-2440,929737,-226052,-2696,-1879685],
-  [12201.05897,0.00983,1.01886,-0.20253,797465209,-240591,71,344296,330935,5451,-576789,-491004,-2473,948359,-255088,-2582,-1876098],
-  [12237.3283,0.00965,1.01008,-0.20242,797467149,-186741,103,376202,286777,5342,-599958,-455851,-2503,965706,-284062,-2469,-1872061],
-  [12273.59763,0.00947,1.00129,-0.20231,797469089,-128760,133,399788,241021,5204,-619784,-420086,-2530,981754,-312967,-2354,-1867575],
-  [12309.86696,0.00929,0.99251,-0.2022,797471028,-67932,160,414533,193922,5036,-636157,-383755,-2553,996483,-341797,-2239,-1862640],
-  [12346.13628,0.00912,0.98373,-0.20209,797472967,-5602,183,420113,145743,4841,-648986,-346909,-2573,1009871,-370545,-2124,-1857260],
-  [12382.4056,0.00894,0.97494,-0.20198,797474905,56852,203,416411,96752,4618,-658201,-309596,-2589,1021902,-399204,-2008,-1851433],
-  [12418.67492,0.00876,0.96616,-0.20186,797476843,118051,218,403518,47222,4369,-663752,-271866,-2601,1032557,-427767,-1891,-1845164],
-  [12454.94424,0.00858,0.95737,-0.20175,797478780,176647,228,381726,-2570,4097,-665613,-233772,-2611,1041824,-456228,-1774,-1838451],
-  [12491.21355,0.0084,0.94858,-0.20164,797480717,231353,233,351529,-52348,3801,-663774,-195363,-2616,1049690,-484579,-1657,-1831299],
-  [12527.48286,0.00822,0.9398,-0.20153,797482653,280973,233,313603,-101836,3484,-658250,-156691,-2618,1056143,-512814,-1539,-1823708],
-  [12563.75217,0.00804,0.93101,-0.20141,797484589,324425,227,268792,-150760,3148,-649077,-117809,-2617,1061177,-540927,-1421,-1815679],
-  [12600.02147,0.00786,0.92222,-0.2013,797486525,360768,217,218091,-198848,2795,-636308,-78769,-2612,1064782,-568910,-1302,-1807216],
-  [12636.29078,0.00768,0.91343,-0.20119,797488460,389220,202,162620,-245837,2426,-620019,-39623,-2604,1066956,-596758,-1183,-1798320],
-  [12672.56007,0.0075,0.90464,-0.20107,797490395,409175,183,103597,-291469,2043,-600305,-424,-2592,1067694,-624462,-1064,-1788993],
-  [12708.82937,0.00732,0.89585,-0.20096,797492330,420212,159,42317,-335493,1649,-577281,38775,-2576,1066997,-652018,-945,-1779238],
-  [12745.09867,0.00714,0.88706,-0.20085,797494265,422109,132,-19884,-377670,1247,-551078,77922,-2557,1064865,-679417,-825,-1769056],
-  [12781.36796,0.00696,0.87827,-0.20073,797496200,414839,103,-81653,-417772,837,-521846,116963,-2535,1061300,-706654,-705,-1758451],
-  [12817.63725,0.00679,0.86947,-0.20062,797498134,398573,71,-141653,-455581,422,-489751,155847,-2509,1056309,-733722,-585,-1747425],
-  [12853.90653,0.00661,0.86068,-0.20051,797500069,373678,37,-198585,-490896,6,-454973,194521,-2480,1049898,-760615,-465,-1735980],
-  [12890.17582,0.00643,0.85188,-0.20039,797502004,340701,3,-251223,-523528,-411,-417708,232933,-2447,1042075,-787326,-345,-1724119],
-  [12926.4451,0.00625,0.84309,-0.20028,797503939,300363,-31,-298434,-553304,-825,-378164,271031,-2411,1032851,-813849,-225,-1711845],
-  [12962.71437,0.00607,0.83429,-0.20016,797505874,253540,-65,-339201,-580067,-1235,-336561,308765,-2372,1022239,-840178,-104,-1699162],
-  [12998.98365,0.00589,0.8255,-0.20005,797507810,201247,-97,-372650,-603679,-1639,-293128,346084,-2330,1010254,-866305,16,-1686071],
-  [13035.25292,0.00571,0.8167,-0.19994,797509745,144612,-128,-398060,-624017,-2033,-248106,382938,-2285,996911,-892225,137,-1672577],
-  [13071.52219,0.00553,0.8079,-0.19982,797511681,84858,-155,-414882,-640977,-2416,-201740,419276,-2236,982228,-917932,257,-1658682],
-  [13107.79146,0.00535,0.7991,-0.19971,797513618,23272,-179,-422751,-654475,-2786,-154284,455052,-2185,966226,-943419,377,-1644389],
-  [13144.06072,0.00517,0.7903,-0.19959,797515554,-38816,-199,-421491,-664444,-3142,-105996,490216,-2130,948927,-968681,497,-1629703],
-  [13180.32998,0.00499,0.78151,-0.19948,797517491,-100065,-215,-411124,-670839,-3480,-57138,524721,-2073,930353,-993711,618,-1614627],
-  [13216.59924,0.00481,0.77271,-0.19936,797519428,-159149,-226,-391863,-673630,-3799,-7972,558522,-2013,910529,-1018502,738,-1599165],
-  [13252.8685,0.00464,0.76391,-0.19925,797521366,-214786,-233,-364114,-672810,-4098,41236,591573,-1950,889484,-1043050,857,-1583319],
-  [13289.13775,0.00446,0.7551,-0.19913,797523303,-265764,-234,-328467,-668390,-4375,90224,623830,-1884,867244,-1067349,977,-1567095],
-  [13325.407,0.00428,0.7463,-0.19902,797525241,-310967,-230,-285685,-660398,-4629,138730,655249,-1816,843840,-1091392,1096,-1550495],
-  [13361.67625,0.0041,0.7375,-0.1989,797527179,-349402,-221,-236685,-648884,-4858,186497,685790,-1746,819304,-1115173,1215,-1533525],
-  [13397.94549,0.00392,0.7287,-0.19879,797529117,-380220,-208,-182525,-633914,-5061,233270,715411,-1673,793669,-1138687,1334,-1516188],
-  [13434.21474,0.00374,0.71989,-0.19867,797531055,-402732,-189,-124378,-615572,-5237,278803,744072,-1598,766969,-1161929,1452,-1498488],
-  [13470.48398,0.00356,0.71109,-0.19855,797532993,-416431,-167,-63510,-593961,-5385,322854,771735,-1521,739240,-1184893,1571,-1480430],
-  [13506.75321,0.00338,0.70229,-0.19844,797534931,-421001,-141,-1250,-569198,-5505,365193,798364,-1441,710519,-1207572,1688,-1462018],
-  [13543.02245,0.0032,0.69348,-0.19832,797536869,-416326,-112,61037,-541418,-5595,405596,823923,-1360,680846,-1229963,1806,-1443257],
-  [13579.29168,0.00302,0.68468,-0.1982,797538806,-402493,-80,121982,-510772,-5656,443852,848378,-1277,650260,-1252059,1923,-1424150],
-  [13615.5609,0.00284,0.67587,-0.19809,797540743,-379794,-47,180239,-477424,-5686,479759,871697,-1192,618803,-1273856,2039,-1404704],
-  [13651.83013,0.00266,0.66706,-0.19797,797542680,-348719,-12,234521,-441551,-5687,513129,893847,-1106,586516,-1295347,2155,-1384922],
-  [13688.09935,0.00249,0.65826,-0.19785,797544617,-309944,22,283625,-403345,-5657,543787,914801,-1018,553443,-1316529,2270,-1364810],
-  [13724.36857,0.00231,0.64945,-0.19774,797546553,-264321,57,326463,-363009,-5598,571572,934530,-929,519629,-1337395,2385,-1344371],
-  [13760.63779,0.00213,0.64064,-0.19762,797548488,-212854,89,362082,-320755,-5508,596339,953008,-838,485118,-1357942,2500,-1323612],
-  [13796.907,0.00195,0.63183,-0.1975,797550423,-156680,120,389694,-276808,-5390,617956,970211,-747,449958,-1378164,2613,-1302537],
-  [13833.17622,0.00177,0.62302,-0.19739,797552357,-97041,149,408689,-231399,-5243,636309,986115,-654,414195,-1398056,2726,-1281151],
-  [13869.44543,0.00159,0.61421,-0.19727,797554291,-35256,174,418648,-184767,-5068,651301,1000700,-561,377878,-1417614,2839,-1259459],
-  [13905.71463,0.00141,0.6054,-0.19715,797556224,27307,195,419356,-137159,-4867,662852,1013947,-467,341054,-1436833,2950,-1237467],
-  [13941.98384,0.00123,0.59659,-0.19703,797558156,89268,211,410805,-88825,-4640,670899,1025839,-372,303775,-1455709,3061,-1215180],
-  [13978.25304,0.00105,0.58778,-0.19692,797560088,149259,223,393194,-40022,-4388,675398,1036358,-276,266088,-1474237,3172,-1192602],
-  [14014.52223,0.00087,0.57897,-0.1968,797562019,205963,231,366921,8994,-4113,676321,1045493,-181,228046,-1492413,3281,-1169740],
-  [14050.79143,0.00069,0.57016,-0.19668,797563950,258137,233,332578,57962,-3815,673661,1053231,-85,189699,-1510233,3390,-1146599],
-  [14087.06062,0.00052,0.56135,-0.19656,797565880,304642,230,290931,106622,-3498,667428,1059562,11,151098,-1527691,3498,-1123184],
-  [14123.32981,0.00034,0.55254,-0.19644,797567809,344469,221,242906,154716,-3162,657653,1064477,108,112295,-1544785,3605,-1099501],
-  [14159.599,0.00016,0.54372,-0.19632,797569739,376758,209,189565,201988,-2810,644381,1067972,203,73342,-1561510,3711,-1075556],
-  [14195.86819,-0.00002,0.53491,-0.19621,797571668,400818,191,132083,248185,-2442,627679,1070041,299,34290,-1577862,3816,-1051353],
-  [14232.13737,-0.0002,0.5261,-0.19609,797573596,416139,169,71721,293058,-2061,607631,1070681,394,-4807,-1593838,3921,-1026900],
-  [14268.40655,-0.00038,0.51728,-0.19597,797575525,422403,144,9797,336367,-1669,584338,1069894,489,-43898,-1609432,4024,-1002201],
-  [14304.67572,-0.00056,0.50847,-0.19585,797577453,419491,115,-52339,377876,-1268,557921,1067679,583,-82930,-1624643,4127,-977262],
-  [14340.9449,-0.00074,0.49965,-0.19573,797579381,407479,84,-113341,417361,-861,528515,1064040,676,-121852,-1639465,4228,-952090],
-  [14377.21407,-0.00092,0.49084,-0.19561,797581310,386642,51,-171888,454605,-449,496272,1058984,769,-160611,-1653896,4329,-926690],
-  [14413.48324,-0.0011,0.48202,-0.19549,797583238,357441,17,-226716,489405,-34,461361,1052516,860,-199157,-1667932,4428,-901068],
-  [14449.7524,-0.00128,0.47321,-0.19537,797585166,320516,-17,-276646,521568,381,423965,1044645,950,-237436,-1681569,4527,-875230],
-  [14486.02157,-0.00146,0.46439,-0.19525,797587095,276670,-51,-320602,550915,793,384280,1035384,1039,-275400,-1694804,4624,-849183],
-  [14522.29073,-0.00163,0.45557,-0.19513,797589024,226854,-84,-357640,577283,1202,342518,1024743,1127,-312996,-1707634,4720,-822932],
-  [14558.55988,-0.00181,0.44676,-0.19501,797590953,172145,-115,-386963,600522,1604,298899,1012739,1213,-350176,-1720056,4815,-796484],
-  [14594.82904,-0.00199,0.43794,-0.19489,797592882,113722,-143,-407939,620499,1997,253657,999387,1297,-386889,-1732067,4909,-769845],
-  [14631.09819,-0.00217,0.42912,-0.19477,797594812,52845,-169,-420113,637101,2379,207035,984706,1380,-423088,-1743663,5001,-743021],
-  [14667.36734,-0.00235,0.4203,-0.19465,797596742,-9172,-191,-423217,650228,2749,159285,968715,1461,-458723,-1754842,5093,-716019],
-  [14703.63649,-0.00253,0.41148,-0.19453,797598673,-70991,-208,-417179,659804,3103,110665,951437,1540,-493748,-1765602,5183,-688845],
-  [14739.90563,-0.00271,0.40266,-0.19441,797600604,-131275,-222,-402119,665769,3440,61440,932893,1617,-528117,-1775938,5272,-661505],
-  [14776.17477,-0.00289,0.39384,-0.19429,797602535,-188716,-230,-378353,668082,3758,11877,913111,1691,-561783,-1785849,5360,-634007],
-  [14812.44391,-0.00307,0.38503,-0.19417,797604467,-242065,-233,-346384,666726,4056,-37750,892115,1764,-594703,-1795333,5446,-606357],
-  [14848.71305,-0.00325,0.37621,-0.19405,797606399,-290157,-232,-306892,661700,4331,-87170,869935,1834,-626832,-1804386,5531,-578560],
-  [14884.98218,-0.00343,0.36739,-0.19393,797608332,-331938,-225,-260726,653027,4583,-136108,846599,1902,-658128,-1813007,5615,-550625],
-  [14921.25131,-0.0036,0.35857,-0.19381,797610264,-366485,-213,-208878,640749,4808,-184296,822140,1967,-688551,-1821193,5697,-522558]
-];
+const jovian2015=(()=>{
+function expandColumns(packed,order){
+  const columns=packed.map(([scale,...data])=>{
+    for(let k=order;k>0;k--)for(let i=k;i<data.length;i++)data[i]+=data[i-1];
+    return data.map(n=>n/scale);
+  });
+  return columns[0].map((_,i)=>columns.map(column=>column[i]));
+}
+return expandColumns([[100000,5068109,3627023,-1,1,-2,3,-4,3,-1,-1,2,-1,0,-1,2,-1,0,-1,2,-1,0,-1,2,-1,0,-1,2,-1,-1,2,0,-4,6,-5,3,-1,-1,2,-1,0,-1,2,-1,0,-1,3,-5,6,-5,3,-1,0,-1,2,-1,0,-1,2,-1,-1,3,-4,3,-2,2,-1,0,0,-1,2,-2,3,-4,3,-2,3,-4,3,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,0,-1,2,-2,3,-4,3,-2,2,0,-4,6,-5,3,-1,-1,3,-4,2,2,-4,3,-2,3,-4,2,2,-4,3,-1,-1,3,-5,6,-4,0,2,-2,2,0,-4,6,-5,3,-1,-1,3,-5,6,-4,0,2,-2,3,-4,3,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2,-1,0,-1,2,-1,-1,2,-1,0,-1,3,-5,6,-5,3,-1,0,-1,2,-1,-1,2,-1,0,-1,3,-4,2,2,-4,2,2,-4,3,-1,-1,3,-4,2,2,-4,2,2,-4,3,-1,0,-1,2,-2,3,-4,3,-2,3,-4,3,-2,2,-1,0,0,-1,2,-2,3,-4,3,-1,-1,2,-1,-1,2,0,-4,6,-5,3,-1,-1,2,-1,-1,3,-4,2,2,-4,3,-1,-1,2,-1,-1,3,-4,3,-2,2,-1,0,-1,2,-1,0,-1,2,-1,0,-1,2,-1,-1,2,-1,0,-1,2,-1,-1,3,-4,2,2,-4,3,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2,-1,-1,2,-1,0,-1,3,-5,6,-5,4,-5,6,-5,3,-1,-1,2,-1,0,-1,2,-1,0,-1,2,-2,3,-4,3,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2,-1,-1,3,-5,6,-4,0,2,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2,-1,-1,3,-4,2,2,-4,2,2,-4,3,-1,-1,3,-4,2,2,-4,2,2,-4,3,-1,0,-1,2,-2,3,-4,3,-2,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2],[100000,6990,-18,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,0,0,0,0,1],[100000,387420,-814,0,-1,2,-1,0,-1,2,-2,3,-4,2,2,-4,3,-2,2,-1,0,-1,2,-1,0,-1,2,-2,3,-4,2,2,-4,3,-1,-1,2,-1,-1,2,-1,0,-1,2,-1,0,-1,2,-1,-1,2,-1,0,-1,2,-1,-1,3,-4,2,2,-4,3,-1,-1,2,-1,0,-1,2,-1,-1,3,-4,3,-2,2,-1,0,0,-1,2,-1,-1,2,-1,0,0,-1,2,-1,-1,2,0,-4,6,-5,3,-1,0,-1,2,-1,-1,3,-4,3,-1,-1,2,-1,0,-1,3,-4,3,-2,3,-4,3,-2,3,-4,3,-1,-1,3,-4,3,-1,-1,2,-1,0,0,-1,2,-1,0,-1,3,-4,3,-2,3,-4,3,-1,0,-1,2,0,-4,6,-5,4,-5,7,-8,7,-5,3,-1,-1,3,-4,3,-1,-1,3,-4,3,-1,0,-1,3,-4,3,-1,-1,3,-4,3,-1,-1,3,-4,3,-1,0,0,-1,2,-1,0,0,-1,3,-4,3,-1,-1,3,-4,4,-5,6,-4,1,-1,2,-1,0,0,-1,2,0,-3,3,-2,3,-4,4,-4,3,-2,3,-3,0,2,-1,0,0,-1,3,-4,3,-1,0,0,-1,2,0,-3,3,-1,0,-1,3,-4,3,-1,0,0,-1,3,-4,3,-1,0,0,0,-1,3,-4,3,-1,0,0,0,-1,3,-4,3,-1,0,0,0,-1,3,-4,3,0,-3,3,-2,3,-3,0,2,0,-3,3,-1,-1,3,-3,0,3,-4,3,-1,0,0,0,-1,3,-3,0,2,-1,0,1,-4,6,-4,1,-1,2,0,-3,3,-1,0,0,0,0,-1,3,-3,0,2,0,-3,3,-1,0,0,-1,3,-3,0,3,-4,3,0,-3,3,-1,0,0,0,0,-1,3,-4,4,-4,4,-4,3,-1,0,1,-3,3,-2,3,-3,1,-1,3,-3,0,3,-4,3,0,-3,3,-1,0,0,0,0,0,0,0,0,0,-1,3,-3,0,3,-4,4,-4,4,-4,3,0,-3,3,-1,0,0,0,1,-3,3,-1],[100000,-23068,6,-1,1,0,-3,4,-4,3,0,-3,4,-4,4,-4,4,-3,0,3,-4,4,-3,1,-1,3,-3,1,-1,3,-3,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,1,-3,3,0,-3,3,0,-3,3,0,-3,4,-4,4,-4,4,-3,0,3,-4,4,-3,1,-1,3,-3,0,3,-3,1,0,0,0,-1,3,-3,1,0,0,0,0,1,-3,3,-1,0,0,0,1,-3,3,-1,0,1,-3,3,0,-3,4,-4,3,0,-3,4,-4,4,-4,4,-3,0,3,-4,4,-3,0,3,-3,1,-1,3,-3,1,0,-1,3,-3,1,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,1,-3,3,0,-3,3,-1,1,-3,4,-4,3,0,-3,4,-4,4,-4,4,-3,0,3,-4,4,-3,0,3,-3,0,3,-3,1,0,-1,3,-3,1,0,0,0,0,-1,3,-3,1,0,0,0,1,-3,3,-1,0,0,0,0,1,-3,3,-1,1,-3,3,0,-3,3,0,-3,3,0,-3,4,-4,4,-4,4,-4,4,-4,4,-4,4,-3,0,3,-3,0,3,-3,1,-1,3,-3,1,-1,3,-3,1,0,0,0,0,0,0,0,-1,3,-2,-2,3,-1,0,0,0,0,0,0,1,-3,3,-1,0,1,-3,3,-1,1,-3,3,0,-3,4,-4,3,0,-3,4,-4,4,-4,4,-4,4,-4,4,-3,0,3,-4,4,-3,0,3,-3,1,-1,3,-3,1,-1,3,-3,1,0,0,-1,3,-3,1,0,0,0,0,0,0,0,0,0,0,0,0,1,-3,3,-1,0,0,0,1,-3,3,-1,1,-3,3,0,-3,3,0,-3,3,0,-3,4,-4,3,0,-3,4,-4,4,-4,4,-4,4,-4,4,-3,0,3,-3,0,3,-3,0,3,-3,0,3,-3,1,-1,3,-3,1,0,0,-1,3,-3,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[1,796812174,1962,1,-3,6,-5,2,1,-1,0,-1,3,-4,4,-4,4,-3,1,0,0,1,-2,2,-3,4,-3,1,1,-3,4,-4,4,-4,3,-2,2,-1,0,-2,5,-6,5,-2,-2,5,-6,5,-2,-1,1,2,-5,6,-4,0,3,-4,4,-3,1,0,1,-2,1,1,-2,1,1,-1,-2,4,-3,2,-3,4,-3,0,3,-3,0,2,-1,-1,3,-4,2,1,-1,0,0,-1,2,-1,0,-1,3,-3,1,1,-3,4,-3,2,-2,2,-2,1,1,-2,2,-2,1,0,1,-2,1,0,0,0,-1,2,-1,0,-1,1,1,-2,2,-2,2,-2,1,1,-1,-1,1,2,-4,2,2,-3,0,3,-4,4,-3,1,1,-2,0,4,-6,5,-3,1,0,0,1,-3,3,-1,0,-1,3,-5,6,-5,2,1,-2,2,-1,-2,5,-6,6,-5,2,1,0,-4,6,-4,1,0,0,0,0,0,1,-2,1,1,-2,1,0,0,1,-3,4,-4,3,-1,0,0,-1,2,-2,2,-2,1,1,-2,2,-2,1,1,-2,2,-1,-1,1,2,-4,4,-4,3,0,-3,4,-3,2,-2,1,1,-2,1,1,-2,2,-3,5,-6,4,0,-2,0,3,-4,4,-4,3,-2,2,0,-4,6,-5,3,-2,3,-4,4,-4,3,0,-3,4,-3,1,1,-2,1,1,-1,-1,1,1,-2,2,-2,2,-2,1,0,1,-3,4,-4,3,-1,0,-1,2,-1,-1,1,1,-2,2,-2,2,-1,-2,5,-5,3,-1,-1,3,-4,4,-4,4,-3,1,1,-2,1,0,1,-2,1,0,1,-2,1,0,0,0,0,0,0,-1,2,-2,2,-1,-1,2,-2,2,-2,2,-2,2,-1,-1,2,-1,0,0,-1,3,-3,1,0,1,-3,4,-2,-2,4,-3,2,-3,4,-3,1,0,0,0,0,-1,2,-1,0,-1,1,1,-2,2,-2,1,1,-2,2,-2,1,2,-4,2,2,-4,3,0,-3,3,0,-2,1,0,1,-2,2,-2,1,1,-2,2,-3],[1,43746,61594,-2326,-1306,85,109,137,156,174,184,199,197,200,193,192,170,161,142,118,96,72,44,17,-12,-37,-67,-93,-115,-139,-160,-173,-190,-197,-202,-203,-199,-189,-178,-156,-140,-110,-85,-55,-24,12,37,70,99,125,146,166,179,194,195,204,192,195,180,166,152,128,109,83,55,35,-3,-21,-55,-80,-105,-128,-149,-168,-185,-191,-201,-206,-199,-195,-183,-168,-150,-121,-100,-67,-40,-3,21,58,86,113,132,163,171,186,197,198,201,191,190,172,158,140,120,95,67,46,16,-14,-39,-67,-93,-118,-140,-160,-176,-189,-198,-203,-203,-197,-193,-171,-162,-133,-111,-84,-51,-21,8,44,71,100,124,151,162,185,189,200,195,202,189,178,168,149,130,104,86,51,35,-2,-27,-53,-80,-109,-128,-150,-171,-181,-198,-198,-206,-200,-195,-183,-166,-146,-125,-95,-65,-39,-3,28,55,89,115,133,163,171,188,196,197,201,192,186,175,154,142,116,95,69,41,17,-17,-37,-70,-96,-115,-146,-157,-179,-190,-197,-207,-198,-204,-184,-178,-155,-136,-107,-82,-51,-18,11,45,72,103,123,153,165,180,193,198,198,197,191,176,168,148,128,106,80,55,31,-3,-26,-56,-81,-109,-130,-151,-173,-181,-197,-203,-201,-205,-192,-182,-166,-146,-122,-92,-66,-37,3,23,64,87,114,138,162,173,185,198,199,196,195,184,172,158,138,114,97,65,42,15,-16,-42,-69,-96,-120,-143,-159,-182,-188,-202,-202,-202,-202,-184,-177,-156,-130,-110,-78,-49,-18,16,42,79,99,130,148,169,181,191,199,196,199,188,178,166,145,130,104,79,55,27,1,-33,-53,-84,-110,-131,-153,-173,-182,-199,-201,-205,-200,-197,-177,-167,-146,-116,-96,-61,-33,-1,31,61,91,114,141,159,176,185,199,195,198,196,180,174,155,139,113,95,64,43,11,-15,-44,-70,-96,-123,-144,-160,-182,-191,-200,-203,-205,-198,-186,-176,-152,-133,-105,-77,-49,-12,12,51,74,104,130,149,169,181,192,199,195,199,186,179,163,148,126,102,81,54,24,-1,-29,-59,-84,-111,-131],[1,194,18,-5,0,0,0,-1,3,-3,2,-2,4,-4,2,-1,2,-1,-2,3,-1,-2,4,-5,4,-2,-1,3,-3,1,0,-1,1,0,-1,-1,4,-5,3,-1,0,2,-4,4,-3,3,-1,-2,3,-2,3,-3,2,-2,3,-2,1,-1,1,0,0,0,-2,4,-5,5,-4,1,2,-3,1,-1,3,-3,-1,3,-1,-2,1,2,-3,2,-2,2,0,-2,2,0,0,-2,3,-1,0,0,0,2,-4,4,-1,-1,0,2,-1,-1,0,2,-2,1,-1,1,-2,3,-4,4,-3,0,2,-2,0,1,-1,0,1,-1,0,0,1,-2,3,-2,1,-2,3,0,-3,3,-1,1,-1,0,2,-2,0,1,1,-3,2,1,-2,1,-2,2,1,-4,4,-4,4,-4,3,-2,1,-1,0,1,-2,3,-3,2,-1,0,1,-1,0,2,-3,3,0,-3,3,0,-1,-1,4,-3,-1,4,-4,3,-2,1,0,-2,4,-4,1,1,-1,1,-3,4,-4,2,0,0,-2,2,-1,1,-1,-1,3,-3,2,0,-2,3,-3,4,-4,4,-4,4,-3,3,-3,2,0,1,-4,5,-4,3,-1,-2,3,-2,0,1,0,-3,3,-1,0,0,-1,0,1,-1,1,-2,3,-3,2,-2,3,-3,2,-1,2,-2,1,-1,3,-4,4,-2,1,-1,0,1,1,-3,3,-1,-2,3,-1,-2,2,0,-1,0,0,0,0,0,-1,1,-2,4,-5,4,-4,5,-5,3,0,-1,-1,4,-4,2,-1,3,-3,0,3,-2,0,1,-1,1,0,0,-1,1,-1,2,-2,1,-2,3,-2,0,0,0,0,0,-1,1,-1,2,-4,4,-2,-1,3,-3,2,-1,0,2,-3,2,0,0,-1,3,-3,2,-2,3,-1,-2,2,1,-2,0,2,-3,4,-4,2,-1,1,-2,3,-3,1,-1,3,-5,4,-2,1,-2,3,-4,5,-6,6,-3,-1,2,-1,2,-1,-2,3,-2,4,-6,5,-1,-2,3,-2,1,0,-1,1,0,0,-2,3,-1,-3,5,-4,0,3,-3],[1,417813,-11029,-8986,453,185,176,152,134,106,78,52,20,-10,-33,-69,-89,-116,-133,-157,-170,-180,-189,-196,-192,-195,-181,-176,-157,-143,-118,-98,-67,-44,-11,21,47,79,106,135,152,177,190,201,205,209,204,191,187,158,147,116,93,65,33,7,-24,-51,-81,-100,-129,-143,-167,-172,-186,-196,-192,-193,-191,-176,-170,-148,-131,-109,-79,-60,-22,2,37,63,95,119,147,166,183,196,206,206,207,200,185,177,149,133,102,79,51,15,-7,-38,-68,-91,-115,-137,-156,-169,-181,-191,-194,-194,-193,-181,-178,-153,-144,-119,-94,-67,-41,-11,21,52,80,107,135,157,176,190,202,207,206,204,195,177,164,144,111,97,57,38,1,-23,-54,-79,-106,-125,-145,-168,-171,-190,-192,-194,-194,-188,-180,-166,-148,-131,-107,-81,-53,-26,8,35,69,93,122,150,165,183,201,202,208,206,199,185,174,149,131,101,78,45,20,-11,-41,-68,-89,-120,-136,-155,-171,-182,-191,-192,-197,-190,-186,-170,-161,-137,-119,-96,-63,-42,-7,23,52,82,110,135,159,179,187,206,205,207,203,191,183,156,144,112,93,56,37,0,-27,-52,-80,-109,-123,-150,-163,-176,-188,-192,-194,-196,-186,-180,-166,-148,-128,-110,-75,-56,-21,7,39,68,96,127,145,171,183,201,201,212,201,201,184,171,149,128,103,72,46,19,-14,-43,-64,-97,-115,-140,-154,-172,-183,-189,-196,-193,-193,-183,-173,-157,-138,-120,-90,-67,-37,-5,20,60,78,115,138,156,181,192,201,207,208,200,194,177,159,139,114,88,58,33,-2,-25,-54,-85,-104,-128,-148,-164,-179,-185,-193,-197,-191,-192,-175,-166,-149,-129,-103,-79,-53,-19,9,40,69,100,126,148,172,185,197,207,208,201,202,182,168,151,125,98,77,41,17,-16,-38,-73,-93,-116,-143,-153,-172,-184,-189,-198,-191,-193,-184,-173,-154,-141,-115,-93,-63,-36,-4,23,59,84,115,135,165,178,191,204,207,207,199,194,174,160,136,113,86,57,32,-4,-25,-57,-85,-103,-132,-147,-165,-177,-187,-196,-192,-196,-187,-177,-169,-143],[1,41148,-49837,50,274,2,-5,-5,-9,-7,-9,-13,-11,-16,-12,-18,-15,-19,-16,-20,-19,-19,-19,-20,-19,-20,-19,-18,-21,-14,-21,-15,-15,-18,-12,-15,-11,-13,-8,-13,-6,-7,-6,-6,-2,-4,2,-4,5,2,2,7,7,7,9,10,11,14,11,17,15,13,22,15,18,22,16,23,18,21,20,21,19,20,19,19,17,17,16,15,14,12,10,11,7,8,2,6,0,1,-4,-2,-5,-6,-11,-5,-16,-8,-16,-13,-16,-17,-16,-18,-19,-18,-20,-18,-21,-18,-20,-18,-22,-14,-22,-16,-16,-17,-15,-16,-12,-14,-11,-11,-11,-6,-11,-3,-7,-4,-3,0,-1,-1,6,0,7,7,5,9,11,11,11,13,16,14,15,20,16,17,21,19,20,20,21,19,20,23,17,19,22,14,20,14,17,12,16,7,13,8,5,7,2,5,-4,3,-7,-3,-5,-9,-10,-9,-12,-13,-16,-13,-16,-19,-16,-18,-18,-21,-18,-20,-18,-20,-19,-21,-16,-18,-20,-15,-17,-16,-14,-15,-12,-14,-9,-11,-10,-5,-11,-1,-9,1,-4,-1,1,2,4,4,5,8,6,13,9,10,15,14,14,16,18,16,18,21,19,17,23,20,19,23,17,23,16,22,17,17,18,13,16,13,11,11,9,5,8,3,2,2,-2,-3,-4,-6,-5,-13,-8,-10,-15,-12,-17,-14,-18,-15,-20,-18,-18,-20,-18,-20,-21,-15,-23,-16,-19,-19,-15,-18,-15,-17,-11,-16,-12,-11,-10,-11,-7,-7,-8,-2,-6,-2,0,0,0,5,1,8,7,4,12,12,7,16,13,14,15,19,16,18,19,19,22,17,22,21,19,22,19,20,18,20,17,17,15,15,13,13,10,9,8,5,5,4,-1,0,-2,-2,-9,-5,-7,-12,-11,-10,-17,-12,-16,-16,-19,-15,-19,-20,-17,-22,-15,-23,-18,-17,-22,-16,-18,-19,-14,-18,-16,-13,-13,-15,-11,-9,-13,-6,-8,-8,-3,-7,1,-5,1,2,2,3,4,9,4,12,7,14,10,14,16,13,17,20,13,24,16,19,24,16,24,19],[1,4431,-268,-22,0,2,0,0,0,0,1,-2,2,0,-3,5,-5,4,-3,2,-2,2,-1,-1,2,-3,2,0,-1,-1,2,-1,-1,1,-1,-1,3,-3,1,-1,0,2,-4,4,-4,2,1,-3,2,0,-3,4,-3,1,1,-2,0,2,-1,-2,4,-4,3,-1,-1,1,1,-2,3,-3,3,-3,2,1,-1,0,0,1,0,0,-1,4,-5,4,-2,1,2,-4,4,-2,0,3,-4,3,-2,2,0,-2,2,-1,0,0,2,-4,4,-3,1,1,-3,3,-1,-1,0,0,1,-1,-1,1,-1,2,-3,0,3,-3,0,1,-2,3,-2,-2,3,-2,2,-4,4,-2,-1,3,-4,2,1,-1,-2,4,-5,6,-6,5,-4,3,-1,0,0,0,1,0,-2,3,-1,0,-1,3,-2,1,0,0,0,1,-1,2,-2,1,1,-1,1,0,-2,5,-6,5,-3,2,-1,0,1,-1,-1,4,-6,6,-5,4,-4,3,-2,1,0,-1,1,-3,4,-2,-2,3,-3,3,-4,4,-3,0,1,-1,1,-2,1,1,-3,2,0,-1,0,0,0,0,0,1,-3,2,1,-2,1,-1,2,-2,1,0,1,-2,2,-1,0,2,-3,4,-4,3,0,-1,1,0,0,0,0,2,-2,1,1,-3,5,-4,2,1,-3,3,-1,0,1,-2,2,-1,1,-2,2,-1,1,-2,1,1,-1,-2,3,-1,-2,2,-1,1,-3,4,-5,5,-5,4,-4,4,-4,2,0,-2,2,-2,2,-3,4,-5,3,0,-2,2,-1,-1,2,-2,0,3,-4,2,0,0,0,-1,2,-1,-1,2,0,-2,3,-2,1,0,0,1,-1,1,0,0,0,0,2,-3,4,-4,3,1,-4,4,-1,0,-1,1,1,0,-3,3,1,-4,4,-3,1,2,-3,1,-1,3,-3,0,1,-1,1,-1,0,0,-1,2,-3,3,-4,4,-4,4,-5,4,-2,-1,2,-1,-1,2,-4,4,-3,3,-3,1,0,-1,2,-1,-1,0,3,-4,2,0,1,-3,3,-1,1,-2,3,-4],[1,-663851,-1321,3704,-17,-19,-20,-24,-15,-23,-15,-21,-12,-21,-9,-16,-11,-11,-6,-12,-2,-9,1,-4,-1,3,0,7,3,5,11,6,11,12,9,14,16,12,16,14,20,14,19,18,16,21,16,19,21,14,21,17,18,16,18,13,20,10,16,12,11,12,9,8,5,9,2,2,4,-4,1,-5,-4,-7,-9,-9,-9,-16,-11,-16,-15,-20,-14,-23,-17,-20,-23,-19,-22,-21,-20,-22,-20,-20,-20,-16,-20,-16,-16,-13,-15,-11,-11,-9,-8,-8,-2,-6,-3,3,-4,6,0,8,2,10,9,6,13,11,14,9,20,9,21,11,22,14,17,22,13,22,18,17,20,17,18,19,15,21,10,22,10,16,14,9,13,11,7,6,9,2,5,0,0,0,-4,-4,-8,-5,-12,-8,-15,-11,-15,-17,-17,-16,-20,-20,-20,-19,-22,-21,-22,-20,-20,-22,-19,-20,-20,-14,-20,-15,-15,-13,-13,-11,-10,-6,-9,-7,0,-6,0,1,0,3,7,1,11,5,11,8,15,7,17,13,14,15,17,17,16,18,19,15,21,18,19,16,22,14,22,13,21,14,18,11,19,11,12,12,10,10,6,7,6,3,0,3,-2,-2,-6,-4,-7,-11,-8,-14,-11,-16,-14,-18,-18,-16,-23,-17,-23,-17,-25,-19,-22,-19,-23,-20,-16,-22,-19,-13,-20,-13,-13,-16,-7,-14,-6,-8,-6,-4,-5,0,2,-4,6,4,4,5,9,10,8,10,13,13,14,12,17,16,15,18,18,15,22,15,20,18,19,18,18,20,14,20,16,16,16,14,13,14,11,12,6,13,2,8,4,1,3,-3,-1,-4,-5,-8,-7,-12,-9,-15,-13,-16,-15,-18,-20,-18,-19,-21,-20,-24,-16,-25,-21,-17,-23,-19,-20,-16,-19,-16,-14,-16,-12,-12,-9,-12,-4,-9,-4,-4,0,-4,4,0,5,2,9,4,12,6,13,9,14,13,14,16,13,18,17,17,17,19,16,21,17,21,14,22,17,17,20,14,17,17,14,13,16,8,14,9,9,6,7,2,7,-3,4,-7],[1,-158883,38863,162,-54,2,-1,1,-1,1,-1,1,1,0,-1,3,-1,2,-1,2,2,-1,1,2,2,-1,3,1,0,4,-2,5,-1,3,1,2,0,5,-2,6,-2,3,2,4,-3,7,-2,5,-1,5,-2,6,0,1,4,0,2,3,2,1,1,2,4,-2,6,-3,5,-1,4,0,0,5,-2,3,0,2,0,3,-1,2,0,1,2,-2,4,-2,1,1,0,-1,3,-2,1,-1,0,3,-5,2,2,-5,3,-2,0,-1,0,-2,0,0,-4,2,-2,-1,-2,-1,-1,0,-3,-3,2,-3,-3,1,-3,-3,0,-1,-3,-3,1,-4,-1,-2,-1,-4,0,-3,0,-5,1,-4,-1,-1,-3,-2,-1,-3,0,-4,0,-2,-3,1,-5,1,-2,-3,0,-1,-3,-1,0,-2,-1,-2,0,-1,0,-4,2,-2,2,-5,2,1,-4,3,-2,1,-2,3,-3,1,3,-4,3,1,-2,1,4,-3,2,1,1,0,3,-1,2,1,3,-3,7,-4,6,-2,3,3,-2,5,1,0,4,0,3,0,5,-1,4,-1,5,0,3,2,0,4,1,2,2,2,2,1,2,3,0,4,-1,3,2,2,-1,5,-1,2,1,3,0,0,5,-4,6,-3,3,2,-3,6,-4,2,4,-5,4,0,-1,2,0,-2,2,1,-2,-1,3,-3,2,-3,1,1,-4,1,1,-4,2,-3,1,-3,1,-4,2,-4,1,-2,-3,0,-1,-2,-2,-2,0,-3,-2,0,-3,-3,1,-3,-4,2,-4,-3,0,-2,-3,0,-5,1,-4,0,-2,-4,0,-2,-3,1,-6,3,-6,2,-4,-2,1,-4,1,-5,2,-3,0,-3,0,-1,-1,-2,-1,2,-5,3,-2,-3,4,-3,-1,1,0,-1,0,1,-2,3,-2,1,0,2,-1,1,-1,5,-4,3,2,-1,2,0,4,-2,2,2,2,0,2,2,-1,6,-2,3,2,0,4,1,2,-1,7,-2,3,1,5,-2,3,5,-3,5,3,-2,4,4,-3,7,-2,4,0,4,-2,7,-4,6,-2,5],[1,-2618,-1,4,-1,2,-2,2,-2,2,-2,1,1,-2,2,-3,4,-4,4,-3,0,2,-1,-1,2,-1,-1,0,3,-3,1,0,0,-2,5,-5,1,4,-7,7,-4,0,1,1,-2,1,0,0,0,-1,1,1,-2,1,0,0,-1,2,-1,-1,1,0,0,0,0,0,-1,1,2,-5,5,-3,1,0,0,0,0,-1,3,-4,3,-2,2,-1,-1,1,2,-5,5,-2,-1,2,-2,2,-2,2,-1,-1,2,-1,-1,2,0,-3,3,0,-3,4,-3,2,-2,1,2,-4,3,-1,0,1,-2,1,0,2,-4,3,-1,1,-3,4,-2,-1,2,-1,0,0,1,-2,1,1,-1,0,0,0,1,-2,1,1,-1,0,0,0,0,0,1,-2,2,-2,3,-4,3,-1,0,0,0,1,-3,4,-2,-1,1,1,-2,2,-2,2,-2,2,-2,2,-1,-2,5,-5,2,0,1,-2,2,-3,4,-4,4,-4,4,-4,2,2,-5,5,-2,-2,4,-3,0,3,-5,6,-5,2,0,0,1,-3,2,2,-5,5,-3,1,0,0,0,-2,5,-6,5,-3,0,3,-4,2,1,-2,2,-3,4,-4,3,-1,0,-1,1,1,-3,4,-2,-2,3,-1,0,-1,3,-4,3,-2,2,-2,3,-5,5,-2,-1,2,-2,1,2,-5,6,-5,2,1,-1,0,0,-1,2,0,-3,3,0,-2,2,-3,5,-5,3,-2,3,-4,4,-3,1,1,-2,2,-1,0,0,0,1,-3,5,-5,3,-1,0,0,1,-2,2,-2,2,0,-3,4,-4,5,-5,2,2,-4,4,-4,4,-3,1,1,-1,-1,2,-1,0,0,0,0,0,1,-2,1,0,1,-2,2,-1,-2,5,-5,2,1,-2,2,-1,-1,1,1,-2,2,-2,1,0,0,1,-3,4,-4,3,-1,0,-1,1,1,-2,1,1,-3,3,-1,-1,2,-2,2,-3,4,-4,3,-1,0,-2,4,-3,2,-4,6,-5,3,-2,1,1,-3,3,-1,0,-1,1,1,-2,1,0,-1,3,-4,3,-2],[1,1056117,5107,-1427,-4,0,4,0,3,2,2,1,3,1,3,0,4,1,1,2,2,3,-1,3,2,1,1,2,2,0,2,0,4,-2,3,-1,5,-5,6,-2,2,-2,5,-4,2,3,-5,6,-5,3,-1,0,1,-2,0,0,1,-3,0,1,-2,-1,-1,1,-4,2,-3,1,-5,2,-2,-1,-3,0,-1,-3,-1,-1,-1,-5,2,-3,-1,-4,1,-4,0,-3,-2,-1,-2,-2,-2,-2,-1,-3,-2,-1,-1,-3,-3,0,-2,-2,-3,2,-7,3,-3,-4,1,-2,-1,-2,-2,-1,-1,0,-4,2,-4,0,1,-3,-1,0,0,-1,-3,3,-2,-1,1,-1,-1,3,-4,3,-1,-1,2,0,0,0,2,-2,5,-5,6,-3,3,1,0,2,0,3,-1,3,1,1,2,1,2,2,0,3,2,1,2,1,4,0,2,4,-2,5,2,0,4,0,3,2,2,2,1,2,4,-2,6,-1,3,1,2,1,4,-1,3,1,1,2,1,3,-2,5,-2,2,3,-2,3,0,1,0,2,0,1,-2,5,-5,5,-2,-2,5,-5,4,-4,4,-5,3,0,-5,5,-4,0,-1,0,-2,0,-1,-2,0,-3,1,-2,-3,1,-2,-3,1,-4,0,-2,-2,-1,-3,1,-5,0,-2,-1,-4,0,-3,0,-3,-4,3,-7,2,-4,-1,-2,-3,1,-5,0,-1,-4,1,-6,4,-6,1,-4,1,-4,2,-5,1,-2,-2,1,-4,1,-2,0,-2,0,-1,-1,0,-2,2,-2,-2,3,-3,2,-2,2,-3,4,-3,1,2,-2,2,0,0,1,2,0,-1,3,1,0,1,3,-1,2,2,0,4,-2,4,1,1,2,2,1,4,-2,6,-3,7,-1,1,6,-4,8,-3,6,-1,2,5,-1,2,3,2,2,0,3,3,1,0,3,4,-3,5,1,1,1,2,1,3,-1,3,-1,3,1,-1,4,-2,3,-2,5,-5,6,-3,1,1,0,-1,3,-3,2,-2,2,-3,4,-6,5,-5,3,-4,3,-4,0,1,-4,2,-3,-2],[1,-1744021,-11168,420,3,-1,0,1,-1,0,0,0,0,0,-1,0,1,0,-1,0,-1,3,-4,3,-3,3,-1,-3,4,-3,2,-2,2,-4,5,-4,2,-1,-1,3,-5,5,-3,0,0,1,-2,3,-3,0,1,0,0,-1,1,-3,5,-5,4,-5,6,-6,4,-1,-2,2,0,-2,1,1,-2,1,0,-1,0,2,-4,5,-6,6,-6,5,-3,0,2,-3,2,0,-2,2,-1,-1,3,-4,3,-1,-1,1,0,-1,1,-1,1,0,-2,3,-3,1,1,-1,1,-2,1,0,1,-3,4,-3,1,-1,2,-2,0,2,-2,1,-1,1,0,-1,1,-1,1,-1,2,-3,3,-2,1,-1,2,-3,3,-1,-1,2,-3,4,-3,2,-3,4,-2,-1,2,-1,1,-2,3,-3,2,0,-1,1,-1,2,-3,3,-1,-1,3,-5,6,-4,1,1,0,-1,0,2,-2,1,0,1,-1,-1,3,-2,1,-1,1,1,-2,1,1,-1,1,-1,0,2,-2,2,-2,1,2,-4,4,-2,1,0,-1,1,2,-4,3,-1,2,-2,0,2,-1,-1,3,-3,2,0,0,-1,2,-1,0,1,-2,4,-4,3,-2,3,-4,4,-3,3,-1,-2,3,-1,0,1,-3,5,-3,-1,3,-1,-1,1,2,-4,3,0,-2,4,-4,2,0,0,1,-2,2,-1,1,0,-1,0,3,-4,3,-1,0,1,-2,3,-3,3,-3,3,-1,-2,4,-4,3,-1,-1,3,-4,4,-4,5,-4,0,4,-4,1,2,-3,2,1,-2,-1,5,-6,4,-1,0,-1,2,-1,-1,3,-4,2,2,-3,1,0,1,-2,1,1,-1,0,-1,2,-2,3,-4,2,1,-1,-1,1,0,0,-1,2,-2,0,2,-3,4,-5,5,-4,2,-1,1,-1,0,2,-3,1,1,-2,2,0,-3,2,1,-1,-1,0,1,1,-4,4,-3,3,-4,4,-4,3,-1,-1,1,-1,1,-1,0,2,-4,3,-1,-1,3,-5,5,-4,2,0,-1,0,0,0,1,-2,0,3,-4,1,2,-3,2],[1,4860,94,-2,1,-2,3,-4,2,2,-4,3,-2,2,-2,2,-1,-1,2,-2,1,1,-1,-1,1,1,-2,1,1,-2,1,1,-2,1,1,-2,1,0,0,1,-2,1,0,1,-3,4,-3,1,0,0,1,-2,0,3,-3,1,0,1,-3,4,-4,4,-3,1,0,0,0,1,-3,4,-4,4,-3,1,1,-3,4,-3,1,0,0,1,-3,4,-2,-2,4,-3,1,0,1,-2,2,-2,1,0,1,-1,-2,5,-6,6,-6,5,-2,-1,2,-1,-1,1,2,-5,6,-4,0,2,-2,3,-4,3,-1,0,0,0,0,0,0,0,0,0,0,1,-3,4,-3,2,-3,4,-2,-1,1,1,-2,1,2,-5,6,-5,2,2,-4,3,-2,3,-4,3,-1,0,0,0,0,0,0,0,0,1,-2,1,0,0,1,-2,2,-2,2,-3,5,-5,3,-2,1,2,-4,3,-2,3,-4,3,-1,0,-1,3,-4,4,-4,4,-3,0,3,-3,1,1,-3,4,-3,1,1,-2,1,1,-2,2,-2,1,1,-1,-2,5,-5,2,2,-5,6,-5,2,2,-4,2,2,-4,3,-2,3,-4,3,-2,3,-4,3,-1,0,0,-1,3,-4,3,-1,0,0,-1,3,-4,4,-4,3,-1,0,0,0,0,-1,3,-4,4,-4,3,-1,0,0,0,-1,3,-4,3,-1,0,0,-1,2,-1,0,0,-1,2,-1,0,-1,3,-5,6,-5,3,-2,2,-1,-1,2,-2,2,-2,2,-1,-1,1,1,-2,1,1,-2,2,-2,1,0,1,-2,1,0,0,0,1,-2,0,3,-4,4,-3,0,2,0,-3,3,-2,3,-4,3,-2,3,-5,6,-5,2,1,-1,-1,1,1,-2,2,-2,1,0,1,-2,1,0,0,0,1,-3,4,-4,3,-1,1,-3,2,2,-4,3,-1,-1,3,-5,6,-5,2,1,-2,2,-1,-2,4,-2,-2,4,-2,-2,4,-3,1,0,0,1,-3,4,-4,4,-4,4,-4,3,-1,0,-1,3,-4,3,-1,-1,2,-1,-1],[1,-742621,27006,170,-4,-5,3,1,-4,5,-5,3,1,-5,7,-7,5,-3,2,0,-3,3,-1,0,0,0,-1,3,-4,3,-1,-1,1,1,-2,1,-1,3,-3,0,2,-1,0,0,0,0,1,-2,2,-1,0,1,0,-3,5,-3,0,0,2,-2,0,2,-1,-2,4,-4,3,0,-3,4,-3,1,2,-4,5,-5,4,-1,-2,4,-4,3,-2,3,-4,3,1,-4,4,-1,-1,1,0,0,1,-2,2,-1,2,-3,3,-3,4,-3,2,-2,2,-1,1,0,-2,4,-3,1,0,0,1,-1,1,-1,1,1,-3,4,-2,-1,3,-2,1,0,0,-1,3,-2,0,0,3,-4,3,-2,3,-3,2,-1,2,-2,1,0,0,0,2,-4,5,-4,2,0,1,-3,4,-2,0,0,2,-3,3,-2,2,-1,0,-1,4,-4,1,2,-1,-1,1,1,-2,3,-3,3,-4,5,-3,1,-1,1,1,-1,-1,2,-1,0,1,-1,1,-2,3,-2,1,-2,4,-3,0,2,-2,1,0,1,-3,4,-2,-1,2,-2,3,-2,-1,3,-3,2,-1,1,-1,1,-2,3,-2,-1,4,-5,3,0,-1,0,0,2,-4,3,-1,1,-3,5,-5,2,0,1,-2,1,-1,2,-3,4,-4,2,0,-2,3,-2,0,1,-2,2,-1,1,-3,4,-4,4,-5,5,-4,3,-4,5,-5,4,-4,4,-4,3,-1,-2,2,0,-1,0,0,0,0,0,0,-1,0,2,-3,2,-1,0,0,0,-1,2,-2,0,2,-4,5,-6,6,-5,2,0,0,-1,0,1,-1,-1,2,-2,1,0,-1,0,0,1,-2,2,-3,4,-5,4,-2,0,0,0,0,1,-4,6,-7,7,-7,5,-1,-3,3,-1,-1,2,-3,2,0,-1,0,-1,3,-4,3,-1,-2,2,-1,2,-4,4,-4,3,-1,-1,1,-1,2,-4,4,-3,3,-4,3,-1,0,-1,1,1,-3,2,0,-1,0,2,-4,4,-2,-1,2,-1,0,-1,2,-2,1,0,-1,1,0,-2,2,1,-4,3]],4);
+})();
 ;
 /* src/jupiter/jupiter.js */
 'use strict';
@@ -5712,11 +5885,1388 @@ function yutuFollowView(s,yaw,tilt){
   return {tilt:pitch,eye:[x+span*a,y-distance*sin(pitch),z+span*b]};
 }
 ;
+/* src/moon/suit-patterns.js */
+'use strict';
+// One indexed garment in local meters. Separate pattern pieces retain
+// their own UVs and smooth normals, including the back of the helmet.
+function suitPatterns(){
+  let count=0,used=0,bone=1,groups=new Uint8Array(39500);
+  let data=new Float32Array(12*39500),links=new Uint8Array(39500),faces=new Uint16Array(172000);
+  const X=[1,0,0],Y=[0,1,0],Z=[0,0,1],axes=[X,Y,Z];
+  function point(p,n,u,v,m){
+    if(count===links.length){
+      if(count>=65535)throw Error('Suit vertex limit');
+      const next=new Float32Array(2*data.length);next.set(data);data=next;
+      const bones=new Uint8Array(2*links.length);bones.set(links);links=bones;
+      const grip=new Uint8Array(links.length);grip.set(groups);groups=grip;
+    }
+    let i=count*12;
+    for(let j=0;j<3;j++)data[i++]=p[j];
+    for(let j=0;j<3;j++)data[i++]=n[j];
+    data[i++]=u;data[i++]=v;
+    for(let j=0;j<3;j++)data[i++]=m[j]/255;
+    data[i]=m[3];groups[count]=m[4]||0;links[count++]=bone;
+  }
+  function quad(a,b,c,d){
+    if(faces.length-used<6){
+      const bigger=new Uint16Array(faces.length*2);bigger.set(faces);faces=bigger;
+    }
+    faces[used++]=a;faces[used++]=b;faces[used++]=c;
+    faces[used++]=a;faces[used++]=c;faces[used++]=d;
+  }
+  // Smooth the tangent across the seam, retaining a duplicate column
+  // for the U coordinates. V runs up a sleeve, U winds around the body.
+  function surface(w,h,fn,m,loop=true,flip=false){
+    const row=w+1,points=[],start=count;
+    for(let j=0;j<=h;j++)for(let i=0;i<=w;i++)points.push(fn(i/w,j/h,i,j));
+    for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
+      const k=j*row+i,p=points[k];
+      const u=add(points[i<w?k+1:loop?k+1-w:k],points[i?k-1:loop?k+w-1:k],-1);
+      const v=add(points[j<h?k+row:k],points[j?k-row:k],-1);
+      const n=norm(flip?cross(u,v):cross(v,u));
+      point(p,n,i/w,j/h,typeof m==='function'?m(i,j):m);
+      if(i&&j){
+        const d=start+k,a=d-1-row,b=d-1,c=d-row;
+        if(flip)quad(a,c,d,b);
+        else quad(a,b,d,c);
+      }
+    }
+  }
+  const local=(p,axes,x,y,z)=>[0,1,2].map(k=>p[k]+axes[0][k]*x+axes[1][k]*y+axes[2][k]*z);
+  function slab(p,size,m,r=.01,frame=axes){
+    // Filleted rectangular case with lips on both faces.
+    const [x,y,z]=size.map(t=>t*.5),corner=min(x*.92,y*.92,r),f=min(corner*.43,z*.72);
+    const steps=corner<.003?1:3;
+    const path=(u,v,i,j)=>{
+      const group=floor(i/(steps+1))%4,t=(i%(steps+1))/steps;
+      const a=(group+t)*PI*.5,side=group===0||group===3?1:-1,up=group<2?1:-1;
+      const k=j===0||j===3?corner-f:corner,h=[-z,-z+f,z-f,z][j];
+      return local(p,frame,side*(x-corner)+k*cos(a),up*(y-corner)+k*sin(a),h);
+    };
+    const w=4*(steps+1);
+    surface(w,3,path,m,true,true);
+    for(const sign of [-1,1]){
+      const start=count;
+      point(local(p,frame,0,0,z*sign),mul(frame[2],sign),.5,.5,m);
+      for(let i=0;i<=w;i++){
+        const a=path(0,0,i,sign>0?3:0),d=add(a,p,-1);
+        point(a,mul(frame[2],sign),.5+dot(d,frame[0])/(2*x),.5+dot(d,frame[1])/(2*y),m);
+        if(i){
+          if(faces.length-used<3){const next=new Uint16Array(faces.length*2);next.set(faces);faces=next}
+          faces[used++]=start;faces[used++]=start+i+(sign<0?1:0);faces[used++]=start+i+(sign<0?0:1);
+        }
+      }
+    }
+  }
+  function ellipsoid(p,r,m,n=14,rows=9,frame=axes){
+    surface(n,rows,(u,v)=>{
+      const a=TAU*u,b=(v-.5)*(PI-.004),c=cos(b);
+      return local(p,frame,r[0]*sin(a)*c,r[1]*sin(b),-r[2]*cos(a)*c);
+    },m);
+  }
+  function profile(rows,m,n=20,exponent=1){
+    const arc=v=>Math.sign(v)*abs(v)**exponent;
+    surface(n,rows.length-1,(u,v,i,j)=>{
+      const [y,x,z=x,cx=0,cz=0]=rows[j],a=TAU*u;
+      return [cx+x*arc(sin(a)),y,cz-z*arc(cos(a))];
+    },m);
+  }
+  // Sweep a tube along a curved route. Parallel transport prevents
+  // abrupt changes of the cross section at a bend in a hose.
+  function hose(path,r,m,n=8,caps=false,rib=0){
+    let axis;
+    const rings=path.map((p,i)=>{
+      const t=norm(add(path[min(path.length-1,i+1)],path[max(0,i-1)],-1));
+      if(!axis)axis=abs(t[0])<.86?X:Z;
+      const v=norm(cross(t,axis));axis=cross(v,t);
+      const rad=(typeof r==='number'?r:r[i])*(1+(i%2?rib:-rib));
+      return [p,mul(axis,rad),mul(v,rad)];
+    });
+    if(caps){
+      for(const i of [rings.length-1,0]){
+        const edge=rings[i],q=[edge[0],mul(edge[1],.004),mul(edge[2],.004)];
+        if(i)rings.push(q);else rings.unshift(q);
+      }
+    }
+    surface(n,rings.length-1,(u,v,i,j)=>{
+      const [p,x,y]=rings[j];return add(add(p,x,cos(TAU*u)),y,sin(TAU*u));
+    },m,true,true);
+  }
+  function tube(a,b,r,m,n=12,q=r,open=false){
+    hose([a,b],[r,q],m,n,!open);
+  }
+  function label(p,w,h,m,frame=axes){
+    surface(1,1,(u,v)=>local(p,frame,(u-.5)*w,(v-.5)*h,0),m,false);
+  }
+  function finish(lower){
+    if(count>65535)throw Error('Suit index limit');
+    return {src:data.slice(0,count*12),bones:links.slice(0,count),groups:groups.slice(0,count),faces:faces.slice(0,used),lower};
+  }
+  return {X,Y,Z,surface,ellipsoid,slab,profile,tube,hose,label,local,finish,
+    bind(id){bone=id},size(){return used}};
+}
+;
+/* src/moon/suit-gear.js */
+'use strict';
+// Original exploration suit. It represents the user, including at the
+// uncrewed landing sites. None of these parts are survey landmarks.
+const suitDyes={
+  cloth:[214,213,208,14],pale:[230,228,218,14],gusset:[153,154,152,14],
+  piping:[179,177,167,14],red:[190,47,31,14],blue:[35,73,107,14],
+  sole:[46,46,50,15],toe:[102,104,108,15],dust:[136,133,126,14],
+  ceramic:[217,223,225,1],trim:[143,152,160,1],ring:[71,78,88,1],
+  port:[27,33,43,0],black:[15,19,26,0],latch:[224,66,27,1],
+  supply:[48,108,175,1],metal:[214,184,125,1],lens:[206,137,44,9],
+  hose:[162,160,149,16],readout:[11,34,43,17],patch:[21,50,74,18],
+  lamp:[217,244,254,19],led:[68,231,195,19]
+};
+function suitPack(k){
+  const {slab,tube,hose,label,X,Y,Z}=k;
+  const {cloth,ceramic,trim,ring,port,black,latch,piping,gusset,metal,blue,red,led}=suitDyes;
+  slab([0,1.158,.236],[.462,.695,.275],gusset,.086);
+  slab([0,1.151,.278],[.448,.669,.238],cloth,.064);
+  slab([0,1.491,.278],[.447,.037,.233],ring,.018);
+  slab([0,1.563,.269],[.44,.134,.238],cloth,.031);
+  slab([0,1.169,.397],[.39,.527,.034],piping,.053);
+  slab([0,1.17,.417],[.354,.486,.015],ceramic,.042);
+  for(const side of [-1,1]){
+    slab([side*.191,1.167,.415],[.029,.601,.016],gusset);
+    for(const h of [.947,1.414])slab([side*.19,h,.429],[.035,.041,.015],h<1?ring:metal,.004);
+    slab([side*.229,1.14,.26],[.027,.398,.157],trim);
+    for(const y of [1.004,1.269]){
+      tube([side*.233,y,.243],[side*.258,y,.243],.032,ring,14,.032,true);
+      tube([side*.258,y,.243],[side*.267,y,.243],.024,metal);
+    }
+    hose([[side*.2,1.462,.34],[side*.221,1.485,.246],[side*.215,1.482,.109],
+      [side*.191,1.456,-.03],[side*.18,1.395,-.143],[side*.16,1.301,-.181]],.019,piping,9);
+  }
+  slab([0,1.27,.43],[.278,.169,.011],ring);
+  for(let i=0;i<8;i++)slab([0,1.205+i*.018,.439],[.252,.009,.013],trim,.003);
+  slab([0,1.045,.43],[.27,.119,.014],port,.018);
+  slab([0,1.055,.439],[.202,.057,.006],blue);
+  for(let i=0;i<3;i++)slab([-.063+i*.032,1.01,.442],[.023,.008,.006],i===2?latch:led,.002);
+  for(const y of [1.554,1.582])slab([0,y,.391],[.383,y>1.58?.009:.028,.008],red,.002);
+  tube([-.156,1.59,.284],[-.156,1.677,.284],.019,ring,10);
+  tube([-.156,1.677,.284],[-.167,1.903,.292],.005,trim,8,.003,true);
+  tube([-.167,1.903,.292],[-.167,1.922,.292],.006,black,8);
+  label([0,1.06,.448],.197,.058,suitDyes.readout,[X,Y,mul(Z,-1)]);
+}
+function suitHelmet(k){
+  const {slab,tube,hose,surface,ellipsoid,profile,X,Y,Z}=k;
+  const {cloth,ceramic,trim,ring,port,black,metal,lens,red,lamp,latch}=suitDyes;
+  profile([[1.349,.191,.177],[1.399,.204,.18],[1.437,.186,.163],[1.478,.148,.136]],cloth,24);
+  for(const [y,h,r,m] of [[1.426,.016,.179,ring],[1.442,.011,.185,trim],
+    [1.453,.022,.18,black],[1.474,.009,.18,metal],[1.483,.017,.177,ceramic]]){
+    tube([0,y,-.01],[0,y+h,-.01],r,m,34,r,true);
+  }
+  ellipsoid([0,1.643,-.008],[.205,.207,.211],cloth,32,21);
+  // The visor wraps around the cheekbones. The nested curved panels
+  // leave a continuous perimeter of elastomer, alloy and visor seal.
+  function face(scale,offset,m,n,h){
+    surface(n,h,(u,v)=>{
+      const x=(u*2-1)*scale,y=(v*2-1)*scale;
+      const a=1.03*x*(1-.105*abs(2*v-1)**5),b=.499*y*(1-.184*abs(2*u-1)**6)+.018-.049*x*x;
+      const w=cos(b);
+      return [(.211+offset)*sin(a)*w,1.643+(.206+offset)*sin(b),-.035-(.212+offset)*cos(a)*w];
+    },m,false);
+  }
+  // Keep the highest sampling density on the reflective pane. Most
+  // of each backing panel lies under the next layer in both builds.
+  face(1.27,.002,ceramic,26,12);
+  face(1.18,.0036,port,26,12);
+  face(1.111,.005,metal,26,12);
+  face(1.075,.006,black,26,12);
+  face(1,.007,lens,48,28);
+  const chin=(u,v)=>{
+    const a=1.03*(2*u-1),b=-.982+.4*v;
+    return [.214*sin(a)*cos(b),1.641+.205*sin(b),-.027-.218*cos(a)*cos(b)];
+  };
+  surface(30,6,chin,ceramic,false);
+  hose(Array.from({length:31},(_,i)=>chin(i/30,1)),.006,port,8);
+  for(const j of [-1,0,1]){
+    const z=-.19+.003*abs(j);
+    slab([.035*j,1.496,z],[.024,.008,.009],ring,.003);
+  }
+  // Padded sunshade, with a separate dark underside and curved brow.
+  const brow=(u,v)=>{
+    const a=(u-.5)*2.96,b=.563+.955*v-.098*abs(2*u-1)**3;
+    return [.221*sin(a)*cos(b),1.641+.222*sin(b),-.026-(.273-.095*v)*cos(a)*cos(b)];
+  };
+  surface(36,9,brow,ceramic,false);
+  hose(Array.from({length:37},(_,i)=>brow(i/36,0)),.007,ring,8);
+  for(const side of [-1,1]){
+    const at=(x,y,z)=>[side*x,y,z];
+    tube(at(.168,1.634,-.02),at(.207,1.634,-.02),.079,port,20,.073);
+    tube(at(.206,1.634,-.02),at(.219,1.634,-.02),.064,ceramic,20,.059);
+    tube(at(.218,1.634,-.02),at(.222,1.634,-.02),.036,trim,18);
+    tube(at(.222,1.634,-.02),at(.225,1.634,-.02),.016,ring,8);
+    const frame=[norm([.868,0,-side*.496]),Y,norm([side*.496,0,.868])];
+    slab(at(.177,1.755,-.085),[.069,.079,.108],trim,.021,frame);
+    // Projecting lamp housings clear the visor seal at both temples.
+    const pod=[norm([.961,0,-side*.274]),Y,norm([side*.274,0,.961])];
+    slab(at(.196,1.749,-.129),[.061,.086,.077],ceramic,.016,pod);
+    slab(at(.185,1.749,-.166),[.053,.079,.012],port,.006,pod);
+    for(let j=0;j<2;j++){
+      const p=at(.183,1.730+.038*j,-.171);
+      tube(p,add(p,pod[2],-.006),.017,trim,12,.017,true);
+      tube(add(p,pod[2],-.005),add(p,pod[2],-.009),.0151,black,12);
+      tube(add(p,pod[2],-.009),add(p,pod[2],-.011),.0119,lamp,12);
+    }
+    slab(at(.179,1.612,-.105),[.019,.045,.029],latch,.008,frame);
+    tube(at(.124,1.453,-.128),at(.124,1.469,-.128),.011,metal,8);
+  }
+  const crown=(u,v)=>{
+    const a=(u-.5)*.29,b=.655+1.763*v;
+    return [.219*sin(a),1.645+.222*sin(b)*cos(a),-.022-.226*cos(a)*cos(b)];
+  };
+  surface(7,19,crown,red,false);
+  slab([0,1.852,-.027],[.082,.035,.099],trim,.012);
+  slab([0,1.87,-.04],[.065,.039,.092],ceramic,.014);
+  tube([0,1.868,-.086],[0,1.868,-.103],.019,black,16);
+  tube([0,1.868,-.104],[0,1.868,-.106],.013,suitDyes.supply,14);
+}
+function suitConsole(k){
+  const {tube,hose,slab,label,profile,X,Y,Z}=k;
+  const {pale,cloth,gusset,ceramic,trim,ring,port,black,metal,red,latch,led,supply,readout}=suitDyes;
+  profile([[.783,.169,.144],[.864,.231,.16],[.941,.235,.171],[1.018,.216,.165],[1.115,.224,.177],
+    [1.252,.24,.189],[1.329,.242,.179],[1.372,.229,.159],[1.413,.181,.131],[1.431,.14,.112]],cloth,24,.81);
+  for(const [y,w,r,m] of [[.916,.043,.242,port],[.962,.036,.236,gusset],[.977,.016,.237,pale]]){
+    profile([[y,.97*r,.739*r],[y+.003,r,.753*r],[y+w,r,.753*r]],m,24,.83);
+  }
+  slab([0,.953,-.181],[.14,.074,.039],ring,.017);
+  slab([0,.953,-.203],[.091,.043,.014],trim,.011);
+  slab([0,.953,-.212],[.054,.017,.006],latch,.003);
+  slab([0,1.268,-.183],[.348,.199,.119],gusset,.039);
+  slab([0,1.274,-.231],[.345,.18,.083],ceramic,.032);
+  slab([0,1.274,-.272],[.302,.145,.023],port,.021);
+  slab([-.037,1.291,-.287],[.19,.078,.009],ring,.013);
+  label([-.037,1.291,-.293],.171,.064,readout);
+  slab([.094,1.29,-.288],[.049,.084,.012],ring,.011);
+  for(let j=0;j<3;j++)slab([.094,1.313-j*.022,-.296],[.03,.011,.01],j===2?latch:led,.003);
+  for(let i=-3;i<=3;i++){
+    slab([i*.036,1.226,-.286],[.026,.019,.009],i===-3?latch:i===3?metal:trim,.004);
+    slab([i*.036,1.227,-.292],[.013,.005,.007],i%3?ceramic:black,.001);
+  }
+  slab([0,1.362,-.202],[.26,.019,.104],pale,.009);
+  slab([0,1.374,-.209],[.232,.011,.076],ring,.005);
+  label([-.04,1.38,-.206],.128,.054,readout,[X,Z,mul(Y,-1)]);
+  for(let i=0;i<2;i++)slab([.061+i*.033,1.381,-.21],[.023,.014,.037],i?latch:led,.005);
+  for(const side of [-1,1]){
+    const at=(x,y,z)=>[side*x,y,z];
+    slab(at(.157,1.267,-.273),[.021,.123,.018],trim,.006);
+    for(const y of [1.226,1.316])tube(at(.158,y,-.28),at(.158,y,-.288),.005,ring,8);
+    const m=side===1?latch:supply;
+    for(const [z,r,h,mat] of [[-.144,.055,.058,gusset],[-.201,.05,.015,ring],
+      [-.216,.043,.016,m],[-.232,.034,.019,trim],[-.25,.029,.01,port]]){
+      tube(at(.106,1.08,z),at(.106,1.08,z-h),r,mat,14);
+    }
+    tube(at(.106,1.08,-.255),at(.106,1.08,-.287),.02,m,12);
+    const path=Array.from({length:25},(_,j)=>{
+      const a=PI*j/24;
+      return at(.106+.167*(1-cos(a))*.5+.048*sin(a),1.08-.196*sin(a)+.026*a,-.282-.14*sin(a)+.512*(1-cos(a))*.5);
+    });
+    hose(path,.019,suitDyes.hose,10,false,.072);
+    for(const j of [3,16]){
+      const p=path[j];
+      tube(p,path[j+1],.022,ring,10,.022,true);
+    }
+    slab(at(.191,1.299,-.157),[.038,.225,.038],pale,.012);
+    slab(at(.19,1.268,-.18),[.039,.076,.012],ring,.008);
+    slab(at(.19,1.269,-.189),[.028,.051,.006],red,.004);
+  }
+}
+;
+/* src/moon/suit-gloves.js */
+'use strict';
+// A pressure glove bends along padded segments. The distance between
+// rings stays constant as the fingers fan out and the thumb rolls away.
+const gloveRings=[0,.096,.207,.276,.318,.418,.526,.568,.608,.705,.768,.844,.903,.952,.987,1];
+function suitFingerFrames(id,side,lift){
+  const j=id-1,thumb=id===5,reach=[.087,.106,.116,.109,.103][j];
+  const delay=thumb?0:(3-j)*.046+.062;
+  lift=smooth((lift-delay)/(.808+.12*delay));
+  const relax=1-lift;
+  let p=thumb?[.033*side,-.034,-.019]:[(j-1.5)*side*.0304,-.089-.009*(j>0),-.009];
+  return gloveRings.map((t,k)=>{
+    const a=smooth((t-.184)/.244),b=smooth((t-.439)/.212),c=smooth((t-.69)/.17);
+    let yaw,pitch;
+    if(thumb){
+      yaw=side*lerp(.985-.87*a-.95*b-.32*c,1.37-.28*a-.21*b-.14*c,lift);
+      pitch=lerp(.59+.44*a-.17*b-.08*c,.46-.24*t,lift);
+    }else{
+      const splay=[-.302,-.092,.097,.263][j];
+      yaw=side*lerp((j-1.5)*.018,splay*lerp(.31,1,a),lift);
+      pitch=.096+.094*t+relax*(.053*(3-j)+.364*a+.78*b+.43*c);
+    }
+    const x=[cos(yaw),sin(yaw),0],y=[sin(yaw)*cos(pitch),-cos(yaw)*cos(pitch),-sin(pitch)];
+    const z=cross(y,x);
+    if(k)p=add(p,y,reach*(t-gloveRings[k-1]));
+    return {p,x,y,z};
+  });
+}
+function suitDigits(k,side){
+  const {cloth,sole,gusset,piping}=suitDyes;
+  const shape=[1.08,1.14,1.088,.954,1.02,1.082,1.039,.913,.927,.984,.926,.925,.85,.679,.422,.017];
+  for(let id=1;id<=5;id++){
+    const rings=suitFingerFrames(id,side,0),r=[.0133,.0143,.0148,.0149,.0198][id-1];
+    const latex=[88,93,97,15],grip=[132,135,130,15];
+    k.surface(12,rings.length-1,(u,v,i,j)=>{
+      const {p,x,z}=rings[j],rad=shape[j]*r,angle=TAU*u;
+      return add(add(p,x,rad*cos(angle)),z,rad*1.096*sin(angle));
+    },(i,j)=>{
+      const palm=i>6&&i<12;
+      const paint=j>=11?latex:j===7||j===3?gusset:j===10?sole:palm?grip:j===5?piping:cloth;
+      return [...paint,side>0?id:0];
+    },true,true);
+  }
+}
+// Rebuild just the tagged right-hand span. A single local patch feeds
+// the suit, shadow pass, reflected geometry and the software rasterizer.
+function glovePatch(model,lift){
+  if(!model.hand){
+    const first=model.groups.findIndex(n=>n>0),last=model.groups.findLastIndex(n=>n>0);
+    if(first<0||last-first>1536)throw Error('Invalid glove rig');
+    const start=first*12,base=model.src.subarray(start,(last+1)*12);
+    const rest=Array.from({length:5},(_,j)=>suitFingerFrames(j+1,1,0));
+    model.hand={start,base,data:base.slice(),lift:0,rest};
+  }
+  const hand=model.hand;
+  if(lift===hand.lift)return hand;
+  const {base,data,start,rest}=hand;
+  hand.lift=lift;
+  if(!lift){data.set(base);return hand}
+  const flex=rest.map((_,j)=>suitFingerFrames(j+1,1,lift));
+  for(let i=0;i<base.length;i+=12){
+    const j=model.groups[(start+i)/12]-1;
+    if(j<0)continue;
+    const k=round(base[i+7]*(gloveRings.length-1));
+    const a=rest[j][k],b=flex[j][k];
+    for(let n=0;n<=3;n+=3){
+      const m=i+n;
+      const u=base[m]-(n?0:a.p[0]),v=base[m+1]-(n?0:a.p[1]),w=base[m+2]-(n?0:a.p[2]);
+      const x=u*a.x[0]+v*a.x[1],y=u*a.y[0]+v*a.y[1]+w*a.y[2],z=u*a.z[0]+v*a.z[1]+w*a.z[2];
+      for(let d=0;d<3;d++)data[m+d]=x*b.x[d]+y*b.y[d]+z*b.z[d]+(n?0:b.p[d]);
+    }
+  }
+  return hand;
+}
+;
+/* src/moon/suit-limbs.js */
+'use strict';
+// Folds run around the pressure garment and collect near elbows and knees.
+// Their positions stay in the garment's coordinates when a limb moves.
+function suitCloth(k,side,offset,length,r0,r1,wrinkles,m,seed,insignia=false){
+  const steps=wrinkles*4;
+  k.surface(18,steps,(u,t)=>{
+    const a=TAU*u,phase=seed+side;
+    const h=t*wrinkles*TAU+1.18*sin(a+phase+t*4.2)+.48*sin(3*a+phase-t*5);
+    const fold=.0065*sin(h)+.0027*cos(h*2+.73)+.003*sin(4*a-1.9*t+phase);
+    const spread=.35+.65*sin(t*PI);
+    const y=offset+length*t;
+    const stitched=insignia?smooth((cos(a-side*1.12)-.578)/.209)*smooth((.103-abs(y+.174))/.03):0;
+    const r=lerp(r0,r1,t)+lerp(spread*(fold+.006),.006,stitched);
+    return [r*sin(a),offset+length*t+.003*sin(2*a)*spread,-r*cos(a)*.97];
+  },m);
+  if(!insignia)return;
+  // Turn the seam into the sleeve. A flat decal would float above the
+  // edges of the sleeve and disappear behind its center.
+  k.surface(14,12,(u,v)=>{
+    const a=side*1.12+1.025*(u-.5)*(1-.073*(2*v-1)**8);
+    const y=-.174+.108*(v-.5)*(1-.069*(2*u-1)**8);
+    const seam=max(abs(u-.5),abs(v-.5));
+    const r=lerp(r0,r1,(y-offset)/length)+.009-.00485*smooth((seam-.399)/.101);
+    return [r*sin(a),y,-r*.97*cos(a)];
+  },suitDyes.patch,false);
+}
+function suitGlove(k,side){
+  const {tube,slab,ellipsoid}=k;
+  const {ring,cloth,trim,gusset,sole,toe,piping,pale}=suitDyes;
+  ellipsoid([0,-.052,-.007],[.061,.082,.044],pale,15,9);
+  // A split palm leaves room for the thumb to sweep across the grip.
+  ellipsoid([0,-.088,-.017],[.061,.038,.03],cloth,13,8);
+  ellipsoid([0,-.077,-.038],[.056,.043,.017],gusset,12,7);
+  for(let j=0;j<3;j++){
+    const h=-.081-j*.012;
+    const d=.046-j*.001;
+    k.hose([[-.047*side,h+.005,-d+.009],[-.022*side,h,-d-.005],
+      [0,h,-d-.007],[.023*side,h-.002,-d-.007],[.048*side,h,-d+.009]],
+      [.004,.006,.006,.006,.004],toe,8);
+  }
+  ellipsoid([side*.028,-.053,-.043],[.027,.027,.016],toe,10,7);
+  ellipsoid([-side*.024,-.054,-.042],[.025,.024,.012],toe,10,7);
+  slab([0,-.061,.026],[.087,.077,.031],piping,.015);
+  for(let i=-1;i<=1;i++)slab([i*.021,-.06,.043],[.01,.054,.008],cloth,.003);
+  for(let j=0;j<4;j++){
+    const x=(j-1.5)*side*.0295;
+    ellipsoid([x,-.095,.009],[.014,.021,.009],piping,9,5);
+  }
+  suitDigits(k,side);
+  tube([0,-.022,0],[0,.025,0],.062,ring,18,.064,true);
+  tube([0,-.021,0],[0,-.014,0],.064,trim,18,.064,true);
+  tube([0,-.013,0],[0,.004,0],.064,sole,18,.064,true);
+}
+function suitShoe(k,side){
+  const {profile,slab,tube,hose,ellipsoid}=k;
+  const {sole,dust,toe,trim,piping,cloth,ring,gusset}=suitDyes;
+  profile([[-.114,.088,.159,0,-.051],[-.107,.099,.173,0,-.052],
+    [-.085,.101,.171,0,-.052],[-.074,.097,.164,0,-.05]],sole,20,.54);
+  profile([[-.076,.098,.167,0,-.052],[-.039,.098,.169,0,-.052],
+    [-.012,.096,.16,0,-.05],[.007,.091,.148,0,-.049],[.033,.087,.115,0,-.02],
+    [.068,.089,.09],[.126,.098,.097],[.144,.087,.086]],dust,20,.64);
+  profile([[-.086,.102,.173,0,-.052],[-.063,.103,.176,0,-.052],
+    [-.054,.099,.17,0,-.052]],toe,20,.54);
+  ellipsoid([0,-.02,-.159],[.088,.036,.06],toe,16,7);
+  for(let j=0;j<8;j++){
+    const z=-.18+j*.038;
+    slab([0,-.11,z],[.168,.01,.023],sole,.003);
+    for(const d of [-1,1])slab([d*.095,-.089,z],[.015,.033,.02],sole,.005);
+  }
+  for(const y of [.05,.094])tube([0,y,0],[0,y+.016,0],.099,y<.07?sole:cloth,18,.099,true);
+  for(const z of [-.124,-.078]){
+    const h=z<-.1?.028:.053;
+    hose([[-.086,-.053,z],[-.078,.004,z],[-.048,h-.003,z],[0,h,z],[.048,h-.003,z],[.078,.004,z],[.086,-.053,z]],.009,ring,8);
+  }
+  slab([side*.082,.012,-.088],[.023,.036,.06],trim,.004);
+  slab([side*.09,.012,-.087],[.011,.018,.043],sole,.003);
+  tube([0,.105,0],[0,.129,0],.102,piping,18,.106,true);
+  tube([0,.132,0],[0,.145,0],.105,gusset,18,.104,true);
+}
+function suitLimb(k,side,bone){
+  const {slab,tube,label,ellipsoid,Y}=k;
+  const {cloth,pale,red,piping,port,gusset,trim,ring,latch,readout,toe,dust}=suitDyes;
+  const span=(y,h,r,m,q=r)=>tube([0,y,0],[0,y+h,0],r,m,18,q,true);
+  k.bind(bone);
+  ellipsoid([0,0,0],[.115,.117,.121],pale,18,10);
+  suitCloth(k,side,-.282,.28,.083,.107,5,cloth,1,true);
+  span(-.067,.032,.112,ring,.116);
+  span(-.068,.009,.115,trim);
+  span(-.099,.029,.112,red,.115);
+  span(-.114,.008,.111,red);
+  const axis=[[-.375,0,-.927*side],Y,[.927*side,0,-.375]].map(v=>norm(v));
+  ellipsoid([0,-.276,0],[.09,.087,.091],gusset,14,8);
+  k.bind(bone+1);
+  suitCloth(k,side,-.235,.237,.07,.09,5,pale,2.3);
+  for(const [y,r,m] of [[-.232,.078,ring],[-.242,.078,trim],[-.252,.077,port],[-.262,.076,red]])span(y,.012,r,m);
+  slab([0,-.13,.071],[.122,.118,.034],side<0?ring:piping,.021);
+  if(side<0){
+    slab([0,-.13,.091],[.108,.099,.013],trim,.013);
+    label([0,-.13,.099],.092,.079,readout);
+    slab([.056,-.116,.093],[.013,.028,.009],latch,.004);
+  }else{
+    for(let i=0;i<3;i++)slab([0,-.156+.03*i,.091],[.1,.013,.01],cloth,.003);
+  }
+  k.bind(bone+2);
+  suitGlove(k,side);
+  k.bind(bone+3);
+  ellipsoid([0,0,0],[.124,.132,.126],cloth,16,10);
+  suitCloth(k,side,-.408,.411,.097,.124,6,cloth,4.23);
+  span(-.144,.047,.125,red,.13);
+  span(-.166,.01,.125,red,.126);
+  span(-.176,.008,.124,pale);
+  slab([.108*side,-.238,-.034],[.168,.195,.071],piping,.033,axis);
+  slab([.14*side,-.235,-.034],[.144,.151,.02],cloth,.021,axis);
+  slab([.154*side,-.179,-.034],[.155,.057,.022],pale,.014,axis);
+  slab([.166*side,-.206,-.034],[.047,.059,.011],gusset,.005,axis);
+  ellipsoid([0,-.403,0],[.103,.101,.109],gusset,16,9);
+  k.bind(bone+4);
+  suitCloth(k,side,-.323,.324,.09,.096,6,cloth,6.3);
+  span(-.127,.031,.107,gusset);
+  span(-.274,.022,.103,piping);
+  ellipsoid([0,-.011,-.068],[.099,.12,.064],toe,16,9);
+  slab([0,-.021,-.114],[.155,.139,.038],dust,.055);
+  for(let j=-1;j<=1;j++)slab([0,-.025+.032*j,-.134],[.113,.013,.008],piping,.005);
+  slab([side*.065,-.184,-.069],[.028,.121,.025],piping,.006);
+  k.bind(bone+5);
+  suitShoe(k,side);
+}
+let visitorPatterns,suitPieces,suitQueued=false;
+function* cutSuit(){
+  const k=suitPatterns();
+  suitConsole(k);yield;
+  suitLimb(k,-1,2);yield;
+  suitLimb(k,1,8);yield;
+  const lower=k.size();
+  k.bind(1);
+  suitPack(k);yield;
+  suitHelmet(k);yield;
+  visitorPatterns=k.finish(lower);
+}
+function nextSuitPiece(){
+  suitPieces??=cutSuit();
+  if(suitPieces.next().done)suitPieces=null;
+}
+function suitModel(){
+  while(!visitorPatterns)nextSuitPiece();
+  return visitorPatterns;
+}
+// A direct link can ask for a complete suit immediately. On a normal
+// landing, keep the first frame free and use one idle slot per part.
+function wearSuit(s,model){
+  if(visitorPatterns===model)return;
+  visitorPatterns=model;suitPieces=null;
+  // A visitor may already be moving when the detail mesh arrives.
+  // Discard transformed vertices, never the current foot or camera pose.
+  s.suitPose=s.suitSkin=s.suitFrame=s.suitScratch=null;
+  if(s.art)s.art.softwareLight=null;
+  dirty=true;
+}
+function warmSuit(s){
+  if(!s.requestedSuit&&!s.reel&&!s.flight&&!s.drop&&(s.exterior||walkRemote(s)||s.tilt<-.46)){
+    s.requestedSuit=true;
+    const detail=surfaceModels.get('explorer');
+    if(detail)wearSuit(s,detail);
+    else loadSurfaceModel('explorer').then(m=>{
+      if(visit.walk===s)wearSuit(s,m);
+    }).catch(()=>{s.simpleSuit=true});
+  }
+  if(visitorPatterns||suitQueued||s.drop||s.flight||s.reel||s.restoring||!window.requestIdleCallback)return;
+  suitQueued=true;
+  window.requestIdleCallback(slot=>{
+    suitQueued=false;
+    if(visitorPatterns||visit.walk!==s||s.flight||s.reel||s.drop)return;
+    if(slot.timeRemaining()>=5)nextSuitPiece();
+    warmSuit(s);
+  });
+}
+;
+/* src/moon/suit-wave.js */
+'use strict';
+// A short greeting ends with the hand raised. The final pose needs no
+// animation loop and remains still until the visitor moves or lowers it.
+function suitCanWave(s){
+  return !s.flight&&!s.drop&&!s.reel&&!s.driving&&!!(s.exterior||s.portrait||s.instrument?.type==='mast');
+}
+function suitGreeting(s,held=false){
+  if(s.info||!suitCanWave(s))return;
+  if(s.greeting){
+    if(still)s.greeting=null;
+    else s.greeting.lowering=true;
+  }else{
+    const freeze=still||held;
+    s.greeting={time:freeze?3:0,lift:freeze?1:0,sway:0,lowering:false};
+  }
+  dirty=true;save();
+}
+function greetingLink(s,h){
+  const pose=h?.get('wave');
+  if(pose==='hold'||pose==='1')suitGreeting(s,pose==='hold');
+}
+function greetingHash(s){
+  return suitCanWave(s)&&s.greeting&&!s.greeting.lowering?'&wave=hold':'';
+}
+function waveStep(s,dt){
+  const g=s.greeting;
+  if(!g||s.info)return;
+  if(!suitCanWave(s)){s.greeting=null;dirty=true;return}
+  if(s.pace>.1||s.air||s.vy)g.lowering=true;
+  if(g.lowering){
+    g.time=min(.8,g.time)-dt;
+    g.lift=still?0:smooth(g.time/.8);
+    g.sway*=exp(-dt*6);
+    if(g.lift<=0)s.greeting=null;
+  }else{
+    if(g.time>=3)return;
+    g.time=still?3:min(3,g.time+dt);
+    g.lift=smooth(g.time/.8);
+    const u=clamp((g.time-.75)/2.15);
+    g.sway=.315*sin(2*TAU*u)*smooth(u*9)*smooth((1-u)*9);
+  }
+  dirty=true;
+}
+function waveButtons(s){
+  const mast=s.instrument?.type==='mast';
+  const visible=suitCanWave(s)&&!s.info;
+  for(const [id,show] of [['walk-wave',!mast],['rig-wave',mast]]){
+    const b=$('#'+id);
+    b.hidden=!(visible&&show);
+    if(b.hidden)continue;
+    const up=!!s.greeting&&!s.greeting.lowering;
+    b.textContent=up?'Lower':'Wave';
+    b.title=(up?'Lower your hand':'Wave at the camera')+' · J';
+    b.setAttribute('aria-pressed',up);
+  }
+}
+// Interpolate directions instead of positions. The upper arm and
+// forearm keep their lengths even while the elbow is rising.
+function wavePose(g,shoulder,elbow,glove){
+  const u=g.lift,side=g.sway;
+  function direction(a,b,v,t){
+    const p=norm(add(b,a,-1));
+    const q=norm(v);
+    const angle=Math.acos(clamp(dot(p,q),-1,1));
+    if(angle<.0001)return p;
+    return norm(add(mul(p,sin((1-t)*angle)),q,sin(t*angle)));
+  }
+  const arm=direction(shoulder,elbow,[.86,.161,-.47],u);
+  const sleeve=direction(elbow,glove,[.078+side,.905,-.265],smooth(u));
+  const joint=add(shoulder,arm,.287);
+  return {elbow:joint,glove:add(joint,sleeve,.264)};
+}
+;
+/* src/moon/suit-pose.js */
+'use strict';
+// Two-link inverse kinematics with a bend direction. The helmet view,
+// external view and shadow all share the same joint positions.
+function suitBend(a,b,along,l1,l2){
+  const d=add(b,a,-1),length=hypot(...d),axis=mul(d,1/length);
+  const h=(l1*l1-l2*l2+length*length)/(2*length);
+  const offset=sqrt(max(.0016,l1*l1-h*h));
+  const lateral=norm(add(along,axis,-dot(axis,along)));
+  return add(add(a,axis,h),lateral,offset);
+}
+function suitYaw(s){
+  return walkRemote(s)?s.bootView.yaw:s.exterior?s.exterior.face-groundTwist(s):moonGroundYaw(s);
+}
+function suitWeight(s){
+  const e=s.exterior;
+  const strength=still?0:e?.strength||0,beat=e?.beat||0;
+  const angle=-.077*strength*sin(beat);
+  const study=e?smooth(s.depot?.study||0)*(1-(s.greeting?.lift||0)):0;
+  const bend=still?0:(s.touchdown?.bend||0)*(1-.72*study);
+  const pitch=.354*study+.179*bend,rise=cos(pitch),tip=sin(pitch);
+  const x=.027*strength*cos(beat),y=-.031*strength*sin(beat)**2-.084*study-.108*bend;
+  // Keep the pivot at the hip. As the knees bend the pelvis moves
+  // back slightly to balance the weight of the upper suit.
+  const seat=.092*study+.071*bend;
+  const lift=y+.904*(1-rise)-.021*tip,back=seat+.904*tip+.021*(1-rise);
+  return {x,y,angle,strength,beat,c:cos(angle),d:sin(angle),study,bend,lift,back,seat,rise,tip,pitch};
+}
+function suitStride(weight,length,side){
+  // In stance the ankle travels backwards by exactly the distance the
+  // body covers. Lift clear of the ground before bringing it forward.
+  const phase=shortAngle(weight.beat+(side<0?PI:0));
+  const limit=.27*PI/length;
+  const t=clamp((abs(phase)-limit)/(PI-limit));
+  const z=t?Math.sign(phase)*(.27+(length-.27)*t-length*t*t):phase*length/PI;
+  return {z:weight.strength*z,lift:weight.strength*(.11+.089*(length-.69))*sin(PI*t/2)**2};
+}
+// Estimate a tangent plane under each boot. The ankle is above the
+// tread along its normal, so simply adding 115 mm vertically sinks the
+// toe on a slope. Sample both edges of the heel and forefoot as well.
+function suitBootFit(floorAt,x,z,side,tuck,lift){
+  const gx=(floorAt(x+.083,z)-floorAt(x-.083,z))/.166;
+  const gz=(floorAt(x,z+.092)-floorAt(x,z-.185))/.277;
+  const lean=(1-tuck)/max(1,hypot(gx,gz)/1.45);
+  const normal=norm([-gx*lean,1,-gz*lean-lift-.23*tuck]);
+  const center=floorAt(x,z);
+  const bend=hypot(gx,gz);
+  // Stay on the original center contact on gentle grades. Let the
+  // edges lift the ankle only once the correction exceeds a few mm.
+  const lock=smooth((bend-.24)/.19)*(1-smooth(tuck/.28));
+  let grade=center+.115;
+  if(lock){
+    const back=norm(cross([1,0,.072*side],normal)),right=cross(normal,back);
+    let rest=-Infinity;
+    for(const u of [-.091,.091])for(const v of [-.209,-.05,.104]){
+      const dx=u*right[0]-.115*normal[0]+v*back[0];
+      const dy=u*right[1]-.115*normal[1]+v*back[1];
+      const dz=u*right[2]-.115*normal[2]+v*back[2];
+      rest=max(rest,floorAt(x+dx,z+dz)-dy);
+    }
+    grade+=lock*clamp(rest-grade-.003,0,.216);
+  }
+  const foot=[x,lerp(grade,.32,tuck)+lift,z];
+  return {foot,normal};
+}
+function walkPose(s,weight=suitWeight(s)){
+  const moving=!(still||walkRemote(s)),pace=moving?min(1,s.pace*.65):0;
+  const gait=s.exterior?weight:{beat:suitBeat(s),strength:pace};
+  const step=sin(gait.beat)*gait.strength;
+  const tuck=min(1,s.air),ground=walkFloor(s.mesh,s.x,s.z);
+  const yaw=suitYaw(s),c=cos(yaw),d=sin(yaw);
+  const floorAt=(x,z)=>walkFloor(s.mesh,s.x+x*c-z*d,s.z+x*d+z*c)-ground;
+  const worn=(x,y,z)=>{
+    const p=weight.back+z*weight.rise-y*weight.tip;
+    return [weight.x+x*weight.c-p*weight.d,weight.lift+y*weight.rise+z*weight.tip,p*weight.c+x*weight.d];
+  };
+  return [-1,1].map(side=>{
+    const phase=side*step*(s.exterior?1:s.forward??1),lateral=side*step*(s.exterior?0:s.strafe??0);
+    const hip=[side*.126+weight.x,.904+weight.y,.021+weight.seat],shoulder=worn(.245*side,1.331,-.008);
+    const reach=weight.study*(side>0?1:.36);
+    let glove=worn((.365+.222*tuck+.018*phase+.075*weight.bend)*side,.946+.143*tuck+.053*phase-.036*reach,-.208-.197*phase-.073*tuck-.094*reach-.036*weight.bend);
+    let elbow=suitBend(shoulder,glove,[side*.56,-.24,1],.287,.264);
+    if(side>0&&s.greeting)({elbow,glove}=wavePose(s.greeting,shoulder,elbow,glove));
+    const stride=suitStride(gait,s.exterior?.length||s.stepLength||.69,side);
+    const x=side*.151-.056*lateral,z=stride.z*(s.exterior?1:s.forward??1)+.155*tuck;
+    const lift=stride.lift;
+    const {foot,normal}=suitBootFit(floorAt,x,z,side,tuck,lift);
+    const knee=suitBend(hip,foot,[side*.127,0,-1],.414,.39);
+    return {side,hip,knee,foot,normal,shoulder,elbow,glove};
+  });
+}
+function suitTransforms(s){
+  const remote=walkRemote(s),yaw=suitYaw(s);
+  const e=s.exterior;
+  const raised=s.greeting?.lift||0,sway=s.greeting?.sway||0;
+  const key=[s.x,s.z,yaw,s.air,raised,sway,e?.strength,e?.beat,s.depot?.study,s.touchdown?.bend,...(remote?[]:[s.foot,s.stride,s.stepLength,s.pace,s.forward,s.strafe,still])].join();
+  const prior=s.suitPose;
+  if(prior&&prior.key===key&&prior.mesh===s.mesh)return prior;
+  const {body,spin,offsets}=prior||{body:new Float32Array(9),spin:new Float32Array(108),offsets:new Float32Array(39)};
+  const c=cos(yaw),d=sin(yaw);
+  const base=walkFloor(s.mesh,s.x,s.z)+s.air;
+  const rotate=p=>[p[0]*c-p[2]*d,p[1],p[2]*c+p[0]*d];
+  const weight=suitWeight(s),a=cos(yaw+weight.angle),b=sin(yaw+weight.angle);
+  const {tip,rise,back,lift}=weight;
+  body.set([a,0,b,b*tip,rise,-a*tip,-b*rise,tip,a*rise]);
+  offsets.set([s.x+c*weight.x-b*back,base+lift,s.z+d*weight.x+a*back]);
+  function bone(i,p,up,span=1,side=[1,0,0]){
+    const z=norm(cross(side,up)),x=cross(up,z),start=9*(i-1);
+    spin.set(rotate(x),start);spin.set(rotate(mul(up,span)),start+3);spin.set(rotate(z),start+6);
+    offsets.set(add([s.x,base,s.z],rotate(p)),i*3);
+  }
+  const link=(i,a,b,len)=>{
+    const v=add(a,b,-1);
+    bone(i,a,norm(v),hypot(...v)/len);
+  };
+  for(const {side,hip,knee,foot,normal,shoulder,elbow,glove} of walkPose(s,weight)){
+    const k=side===1?7:1;
+    link(k,shoulder,elbow,.287);
+    link(k+1,elbow,glove,.264);
+    const open=side>0?raised:0;
+    const axis=norm(add(norm(add(elbow,glove,-1)),[side*.16*(1-open)-.51*sway*open,.43*(1-open),-.13]));
+    const palm=[lerp(.244,-1,open),.55*side*(1-open),-.82*side*(1-open)];
+    bone(k+2,glove,axis,1,palm);
+    link(k+3,hip,knee,.414);
+    link(k+4,knee,foot,.39);
+    bone(k+5,foot,normal,1,[1,0,.072*side]);
+  }
+  const pose={body,spin,offsets,key,mesh:s.mesh,open:raised,ground:base-s.air};
+  pose.visor=suitMount(pose,1.643,-.035);
+  return s.suitPose=pose;
+}
+// Project the sole centers and short axes onto the ground. Keep this
+// small patch of occlusion independent of sun and helmet light shadows.
+function suitFootContact(pose){
+  if(pose.contact)return pose.contact;
+  const {offsets,spin,mesh}=pose;
+  return pose.contact=[6,12].map(i=>{
+    const j=3*i,k=9*(i-1);
+    const x=offsets[j]-.115*spin[k+3]-.043*spin[k+6];
+    const z=offsets[j+2]-.115*spin[k+5]-.043*spin[k+8];
+    const y=offsets[j+1]-.115*spin[k+4]-.043*spin[k+7];
+    const w=1-smooth((y-walkFloor(mesh,x,z)-.012)/.17);
+    const scale=w/hypot(spin[k],spin[k+2]);
+    return [x,z,spin[k]*scale,spin[k+2]*scale];
+  });
+}
+function suitBootShade(boot,x,z){
+  const dx=x-boot[0],dz=z-boot[1],r=dx*dx+dz*dz;
+  if(r>.25)return 1;
+  const a=boot[2],b=boot[3],side=dx*a+dz*b;
+  return 1-(a*a+b*b)*(.51*exp(-r*24-52*side*side)+.13*exp(-r*12));
+}
+// A point attached to the rigid torso or helmet follows the same
+// rotation in the hardware path, the software path and the lamp.
+function suitMount({offsets,body},height,depth=0){
+  return [0,1,2].map(i=>offsets[i]+body[i+3]*height+body[i+6]*depth);
+}
+// Transform each joint's unique vertices once. The software path can
+// reuse this skin as long as the observer moves and the astronaut rests.
+function suitVertices(s){
+  const pose=suitTransforms(s);
+  if(pose.skin)return pose.skin;
+  const model=suitModel(),src=model.src;
+  const out=s.suitSkin??=new Float32Array(src.length);
+  const {body,spin,offsets}=pose;
+  const patch=pose.open&&glovePatch(model,pose.open);
+  const startHand=patch?patch.start:src.length,endHand=patch?patch.start+patch.data.length:0;
+  for(let j=0;j<src.length;j+=12){
+    const b=model.bones[j/12]-1,m=b?spin:body,start=b?(b-1)*9:0;
+    const local=j>=startHand&&j<endHand?patch.data:src,k=local===src?j:j-startHand;
+    const px=local[k],py=local[k+1],pz=local[k+2],nx=local[k+3],ny=local[k+4],nz=local[k+5];
+    for(let l=0;l<3;l++){
+      const a=start+l,x=m[a],y=m[a+3],z=m[a+6];
+      out[j+l]=px*x+py*y+pz*z+offsets[3*b+l];
+      out[j+3+l]=nx*x+ny*y+nz*z;
+    }
+    const r=1/sqrt(out[j+3]**2+out[j+4]**2+out[j+5]**2);
+    for(let l=3;l<6;l++)out[j+l]*=r;
+    for(let l=6;l<12;l++)out[j+l]=src[j+l];
+  }
+  return pose.skin=out;
+}
+// Expand only for near-plane clipping, including first-person boots.
+function suitTriangles(s,lower=false){
+  const pose=suitTransforms(s),id=lower?'legs':'all';
+  if(pose[id])return pose[id];
+  const model=suitModel(),src=suitVertices(s);
+  const count=lower?model.lower:model.faces.length;
+  if(!s.suitScratch||s.suitScratch.length<count*12)s.suitScratch=new Float32Array(count*12);
+  const out=s.suitScratch.subarray(0,count*12);
+  for(let i=0;i<count;i++){
+    const j=model.faces[i]*12;
+    for(let l=0;l<12;l++)out[i*12+l]=src[j+l];
+  }
+  return pose[id]=out;
+}
+function walkBoots(s){return suitTriangles(s,true)}
+function walkExplorer(s){return suitTriangles(s)}
+;
+/* src/moon/suit-camera.js */
+'use strict';
+// The helmet and orbiting camera share one pair of boots. The lens
+// turns independently at rest. When moving, the body follows the feet.
+function suitBeat(s,extra=0){
+  return shortAngle((s.foot<0?0:PI)+PI*(s.stride+extra)/(s.stepLength||.69));
+}
+function suitStart(s,pose){
+  if(s.exterior||walkRemote(s)||s.flight||s.reel||s.echo)return;
+  const group=s.planet?.marker&&!pose&&s.spots[0];
+  const pair=group&&abs(shortAngle(s.yaw-Math.atan2(group.x-s.x,s.z-group.z)))<.19&&
+    abs(hypot(s.x-group.x,s.z-group.z)-5.92)<.1;
+  if(pair)s.yaw=shortAngle(Math.atan2(group.x-s.x,s.z-group.z)-.798);
+  const companion=s.sortie&&!pose&&frameRotor(s);
+  const angle=Math.atan2(s.sun[0],-s.sun[2]);
+  const side=sin(angle-s.yaw)>0?1:-1;
+  const e=s.exterior={face:shortAngle(s.yaw+PI-.53*side),tilt:s.tilt,zoom:s.zoom,
+    beat:suitBeat(s),strength:0,length:s.stepLength||.69};
+  if(pair||companion)e.face=shortAngle(s.yaw+PI+(companion?.144:-.18));
+  const a=pose?.split(',').map(Number);
+  if(a?.length===3&&a.every(Number.isFinite)){
+    e.face=shortAngle(a[0]);e.tilt=clamp(a[1],-1.52,1.52);e.zoom=clamp(a[2],1,7);
+    s.tilt=clamp(s.tilt,-1.32,.24);
+  }else{
+    s.tilt=-.136;s.zoom=1;
+  }
+  s.earthFocus=null;s.look=null;
+}
+function suitEnd(s){
+  if(!s.exterior)return;
+  const {tilt,zoom}=s.exterior;
+  if(s.sortie)helmetRotor(s);
+  s.exterior=null;s.greeting=null;s.tilt=tilt;s.zoom=zoom;
+  walkMode(s);
+}
+function suitToggle(s){
+  if(s.info||s.drop||s.restoring||s.flight||walkRemote(s)||s.reel)return;
+  if(s.exterior)suitEnd(s);
+  else{suitStart(s);walkMode(s)}
+  dirty=true;
+}
+function suitView(s,w,h){
+  const yaw=moonGroundYaw(s);
+  const close=smooth((s.zoom-1)/1.6);
+  const ground=walkFloor(s.mesh,s.x,s.z);
+  const target=ground+lerp(.935,1.619,close)+s.air*lerp(.866,1,close);
+  const distance=3.03;
+  const other=s.planet?.marker&&s.spots[0];
+  const range=other?hypot(s.x-other.x,s.z-other.z):Infinity;
+  const diff=other?shortAngle(Math.atan2(other.x-s.x,s.z-other.z)-yaw):0;
+  const pair=smooth((range-2.1)/2.3)*(1-smooth((range-8)/10))*
+    (1-smooth((abs(diff)-.94)/.57))*(1-close);
+  const depot=s.depot?sampleBoom(s,close):null;
+  const a=-sin(yaw+(depot?.turn||0)),b=cos(yaw+(depot?.turn||0));
+  const pan=pair*clamp(diff*.323,-.286,.286)+(depot?.pan||0);
+  const focal=min(h*.972,w*lerp(depot?.limit||1.968,.741,pair))*s.zoom;
+  // Trace the boom outward. Raise it above slopes, footpads and
+  // adjacent equipment before they can obscure the center of the suit.
+  let pitch=clamp(s.tilt,-1.32,.24);
+  const near=!s.wild&&(s.planet?range<9:hypot(s.x,s.z)<10||s.rover&&hypot(s.x-s.rover.x,s.z-s.rover.z)<5);
+  for(let i=1;i<=18;i++){
+    const d=distance*i/18;
+    const x=s.x+a*d,z=s.z+b*d,floor=walkFloor(s.mesh,x,z);
+    let clear=.164;
+    if(near)for(const o of s.obstacles){
+      const t=smooth((o.r+.06-hypot(x-o.x,z-o.z))/.4);
+      if(!t)continue;
+      const top=o.tube?.04:o===s.spots[0]?[7.2,3.23,4.22,2.18][s.index]:o===s.rover?1.65:o===s.spots[1]?o.h+.16:2.24;
+      clear=max(clear,t*top);
+    }
+    pitch=min(pitch,Math.atan2(target-floor-clear,d));
+  }
+  const span=distance*cos(pitch);
+  const rig={eye:[s.x+a*span,target-distance*sin(pitch),s.z+b*span],tilt:pitch,focal,pan};
+  if(depot&&h<=480&&w>h){
+    rig.focal*=.8+.2*close;
+    rig.eye[1]+=.22*(1-close);
+  }
+  if(s.sortie)rotorPortrait(s,rig,w,h,close);
+  return rig;
+}
+function suitTurn(s,dt){
+  const e=s.exterior;
+  const target=s.yaw+Math.atan2(s.strafe,s.forward);
+  const turn=shortAngle(target-e.face);
+  // Limit rotation in a single step. Lock exactly onto straight paths.
+  e.face=shortAngle(e.face+(still?turn:clamp(turn,-8*dt,8*dt)));
+}
+function suitAdvance(s,d,dt){
+  const e=s.exterior;
+  const wanted=still||s.air||s.vy?0:min(1,s.pace*.68);
+  e.strength+=clamp(wanted-e.strength,-dt*6,dt*8);
+  e.length=s.stepLength;
+  if(!s.air&&!s.vy)e.beat=suitBeat(s,d);
+}
+function walkPitch(s,value){
+  return s.exterior?clamp(value,-1.32,.24):clamp(value,s.planet&&s.flight?-PI/2:-1.52,s.follow?.13:1.52);
+}
+;
+/* src/moon/footfall.js */
+'use strict';
+// Each point stands for a small group of grains. Individual paths
+// depend on the simulation's local gravity and the visible terrain.
+const grainLimit=1024;
+function dustFrame(s){return s.planet?.origin||s.world?.origin||s.site}
+function kickDust(s,x,z,yaw,side,force,jump){
+  if(still||force<=0||s.flight||s.drop||walkRemote(s))return;
+  const d=s.dust??={count:0,points:new Float32Array(grainLimit*12)};
+  const frame=dustFrame(s);
+  if(frame!==d.frame){d.frame=frame;d.count=0}
+  const rand=rng(((s.printVersion||0)+1)*89327+7541*side);
+  const color=s.planet?.id==='mars'?[.865,.535,.357]:s.planet?[.67,.535,.497]:[.69,.668,.655];
+  const scale=clamp(force,.12,1),spokes=round(6+scale*14);
+  const ca=cos(yaw),sa=sin(yaw),v=d.points;
+  for(let i=0;i<spokes;i++){
+    // Neighboring grains leave the rim of the same tread together.
+    const angle=(jump?1.41:.94)+(rand()-.5)*(jump?3.57:2.17);
+    const front=cos(angle),out=side*sin(angle);
+    const px=x+ca*.089*out+sa*.147*front,pz=z+sa*.089*out-ca*.147*front;
+    const climb=(.16+.73*rand()**1.62)*scale;
+    const speed=(.27+.86*rand())*(.43+.57*scale);
+    for(let j=0;j<14&&d.count<grainLimit;j++){
+      const arc=yaw+side*(angle+.48*(rand()-.5));
+      const k=d.count++*12;
+      const u=px+.02*(rand()-.5),w=pz+.02*(rand()-.5);
+      const kick=speed*(.74+rand()*.46);
+      v[k]=u;v[k+1]=walkFloor(s.mesh,u,w)+.006;v[k+2]=w;
+      v[k+3]=sin(arc)*kick;v[k+4]=climb*(.66+.52*rand());v[k+5]=-cos(arc)*kick;
+      // Wider, fainter groups suggest a veil of fines. A few smaller,
+      // more contrasting points are the coarser fragments.
+      const fines=rand()<.77;
+      v[k+6]=fines?.023+.035*rand():.0032+.006*rand();
+      v[k+7]=(fines?.095+.193*rand():.52+.44*rand())*(.55+.45*scale);
+      const tone=fines?.78+.63*rand():.32+1.49*rand();
+      for(let m=0;m<3;m++)v[k+8+m]=color[m]*tone;
+      v[k+11]=-2;
+    }
+  }
+}
+function settleDust(s,dt){
+  const d=s.dust;
+  if(!d?.count)return;
+  if(still||s.flight||s.drop||!s.mesh||d.frame!==dustFrame(s)){
+    d.count=0;dirty=true;return;
+  }
+  if(s.info)return;
+  const v=d.points,dv=(s.planet?.gravity??1.62)*dt;
+  let alive=0;
+  for(let k=0;k<d.count*12;k+=12){
+    const x=v[k]+v[k+3]*dt,y=v[k+1]+(v[k+4]-.5*dv)*dt,z=v[k+2]+v[k+5]*dt;
+    if(y<=walkFloor(s.mesh,x,z)||v[k+4]<-3.2)continue;
+    const j=alive++*12;
+    if(k!==j)v.copyWithin(j,k,k+12);
+    v[j]=x;v[j+1]=y;v[j+2]=z;v[j+4]-=dv;
+  }
+  d.count=alive;dirty=true;
+}
+function dustVisible(s,c){
+  return !!s.dust?.count&&!still&&!s.flight&&!s.drop&&!s.reel&&s.info!=='sample'&&
+    (s.exterior||walkRemote(s)||c.gear)&&s.dust.frame===dustFrame(s);
+}
+// The software path uses the same point positions. Test against the
+// inverse depth image, including the legs, before applying exposure.
+function dustPixels(s,c,pixels,depth,w,h,lens,illumination){
+  const v=s.dust.points,{eye,forward:f,right:r,up:u}=c;
+  for(let k=0;k<s.dust.count*12;k+=12){
+    const x=v[k]-eye[0],y=v[k+1]-eye[1],z=v[k+2]-eye[2];
+    const d=x*f[0]+y*f[1]+z*f[2];
+    if(d<.062)continue;
+    const scale=lens/d,cx=w*.5+scale*(x*r[0]+y*r[1]+z*r[2]);
+    const cy=h*.5-scale*(x*u[0]+y*u[1]+z*u[2]);
+    const size=scale*v[k+6],radius=clamp(size*.5,.625,16);
+    if(cx<-radius||cx>w+radius||cy<-radius||cy>h+radius)continue;
+    const gain=illumination(v[k],v[k+1],v[k+2])*255;
+    const opacity=v[k+7]*min(1,size*size*.64);
+    for(let j=max(0,floor(cy-radius));j<=min(h-1,cy+radius);j++){
+      for(let i=max(0,floor(cx-radius));i<=min(w-1,cx+radius);i++){
+        const index=j*w+i;
+        if(d*depth[index]>=1)continue;
+        const r2=((i+.5-cx)**2+(j+.5-cy)**2)/(radius*radius);
+        if(r2>=1)continue;
+        const a=opacity*(1-smooth((r2-.05)/.95));
+        for(let m=0;m<3;m++){
+          const p=index*4+m;
+          pixels[p]=lerp(pixels[p],gain*v[k+8+m],a);
+        }
+        const alpha=index*4+3;
+        pixels[alpha]=lerp(pixels[alpha],255,a);
+      }
+    }
+  }
+}
+
+// Let the hips follow through after the soles stop, then stand up again.
+// The helmet camera stays steady. This changes only the worn suit.
+function settleSuit(s,dt){
+  const contact=s.touchdown;
+  if(still||s.air||s.vy||s.drop||s.flight||walkRemote(s)){
+    s.touchdown=null;dirty=true;return;
+  }
+  if(s.info)return;
+  contact.t+=dt;
+  const t=contact.t/.135;
+  contact.bend=contact.force*(t<=1?t*(2-t):1-smooth((contact.t-.135)/.34));
+  if(contact.t>=.475)s.touchdown=null;
+  dirty=true;
+}
+;
+/* src/moon/suit-materials.js */
+'use strict';
+// The suit is neutral in sunlight. Filter the fabric and stitching by
+// pixel footprint so thin threads disappear smoothly during a walk.
+const suitSurfaceShader=`
+    float thread(float phase){
+      return cos(phase)*(1.-smoothstep(.72,3.26,fwidth(phase)));
+    }
+    float rectangle(vec2 p,vec2 halfSize){
+      vec2 d=abs(p)-halfSize;
+      return 1.-smoothstep(-.004,.004,max(d.x,d.y));
+    }
+    vec3 lifeSupport(vec2 p){
+      vec3 color=vec3(.032,.089,.111)+p.y*.033;
+      float ticks=step(.18,fract(p.x*18.));
+      color+=vec3(.18,.76,.68)*ticks*rectangle(p-vec2(.385,.82),vec2(.33,.05));
+      color+=vec3(.85,.72,.3)*rectangle(p-vec2(.861,.814),vec2(.068,.052));
+      vec2 q=p*vec2(14.,7.);
+      float grid=max(step(.968,fract(q.x)),step(.916,fract(q.y)));
+      color+=vec3(.03,.103,.12)*grid;
+      float f=fract(p.x*2.46);
+      float wave=.407+.064*sin(6.28*f)+.225*exp(-760.*(f-.48)*(f-.48))-.155*exp(-335.*(f-.56)*(f-.56));
+      color+=vec3(.23,.88,.94)*(1.-smoothstep(.01,.032,abs(wave-p.y)));
+      color+=vec3(.54,.77,.87)*ticks*rectangle(p-vec2(.36,.134),vec2(.303,.02));
+      return color;
+    }
+    vec3 orbitBadge(vec2 p){
+      vec2 q=(p-.5)*2.;
+      float d=length(q);
+      float aa=max(fwidth(d),.013);
+      vec3 paint=mix(vec3(.03,.1,.17),vec3(.05,.16,.21),q.y+.4);
+      float arc=length(q-vec2(.02,-.73));
+      paint=mix(paint,vec3(.45,.63,.68),1.-smoothstep(.74-aa,.74+aa,arc));
+      paint+=vec3(.31,.51,.4)*(1.-smoothstep(0.,aa+.04,abs(arc-.79)));
+      vec2 orb=mat2(.84,.54,-.54,.84)*q;
+      float path=abs(length(orb*vec2(1.,3.2))-.697);
+      paint=mix(paint,vec3(.24,.8,.79),1.-smoothstep(.034,.057+aa,path));
+      vec2 a=abs(q-vec2(.22,.381));
+      float star=sqrt(a.x)+sqrt(a.y);
+      paint=mix(paint,vec3(.99,.87,.62),1.-smoothstep(.39,.49,star));
+      paint=mix(paint,vec3(.73,.78,.79),1.-smoothstep(.021,.04+aa,abs(d-.884)));
+      return mix(paint,vec3(.12,.21,.36),smoothstep(.93,.93+aa,d));
+    }`;
+;
+/* src/moon/suit-visor.js */
+'use strict';
+// WebGL cube coordinates. Each face uses right, up and forward in
+// the same local frame as the lander, the rover and the astronaut.
+const suitCubeFaces=[
+  [[0,0,-1],[0,-1,0],[1,0,0]],[[0,0,1],[0,-1,0],[-1,0,0]],
+  [[1,0,0],[0,0,1],[0,1,0]],[[1,0,0],[0,0,-1],[0,-1,0]],
+  [[1,0,0],[0,-1,0],[0,0,1]],[[-1,0,0],[0,-1,0],[0,0,-1]]
+];
+function suitMirror(gl,program,rig,bones){
+  const cube=gl.TEXTURE_CUBE_MAP,fb=gl.FRAMEBUFFER,side=gl.TEXTURE_CUBE_MAP_POSITIVE_X;
+  const texture=gl.createTexture();
+  gl.bindTexture(cube,texture);
+  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R])gl.texParameteri(cube,p,gl.CLAMP_TO_EDGE);
+  for(const p of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER])gl.texParameteri(cube,p,gl.LINEAR);
+  for(let i=0;i<6;i++)gl.texImage2D(side+i,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  let camera,target,key,broken=false;
+  const n=160;
+  function setup(){
+    camera=program(`#version 300 es
+      precision highp float;
+      `+rig+`
+      layout(location=0) in vec3 position;
+      layout(location=1) in vec3 normal;
+      layout(location=3) in vec4 surface;
+      uniform vec3 right,up,forward,probe;
+      out vec3 face,tint;
+      void main(){
+        vec3 p=posed(position,true,position)-probe;
+        face=posed(normal,false,position);tint=surface.rgb;
+        float z=dot(p,forward);
+        gl_Position=vec4(dot(p,right),dot(p,up),z-.078,z);
+      }`,`#version 300 es
+      precision highp float;
+      in vec3 face,tint;
+      uniform vec3 sun;
+      out vec4 color;
+      void main(){
+        float light=max(0.,dot(normalize(face),sun));
+        color=vec4(tint*(.18+.87*sqrt(light)),1.);
+      }`,['probe','right','up','forward',...bones]);
+    gl.bindTexture(cube,texture);
+    for(let i=0;i<6;i++)gl.texImage2D(side+i,0,gl.RGBA,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    target=gl.createFramebuffer();gl.bindFramebuffer(fb,target);
+    const depth=gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,n,n);
+    gl.framebufferRenderbuffer(fb,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+    gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,side,texture,0);
+    if(gl.checkFramebufferStatus(fb)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete visor probe');
+    gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+  }
+  // Only nearby hardware needs a cube pass. Shade the distant regolith,
+  // the sky and the Sun analytically. A change of view alone is free.
+  function update(s,pose,sun,draw){
+    if(s.wild||broken||!pose)return false;
+    const origin=pose.visor;
+    const next=suitProbeKey(s,origin,sun);
+    if(!next)return false;
+    if(next===key)return true;
+    try{
+      if(!camera)setup();
+      const u=camera;
+      gl.bindFramebuffer(fb,target);gl.viewport(0,0,n,n);
+      gl.useProgram(u.p);gl.uniform3fv(u.sun,sun);gl.uniform3fv(u.probe,origin);
+      for(let i=0;i<6;i++){
+        const [right,up,forward]=suitCubeFaces[i];
+        gl.uniform3fv(u.right,right);gl.uniform3fv(u.up,up);gl.uniform3fv(u.forward,forward);
+        gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,side+i,texture,0);
+        gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        draw(u,i);
+      }
+      key=next;return true;
+    }catch{
+      broken=true;return false;
+    }finally{gl.bindFramebuffer(fb,null)}
+  }
+  return {texture,update};
+}
+// Sample the actual skyline at the head, independently of camera yaw.
+// Encode the sine of the elevation in a small cyclic profile. The six
+// cube faces above add nearby vehicles over this terrain reflection.
+const levelHorizon=new Uint8Array(384).fill(128);
+function suitHorizon(s,pose){
+  if(!pose||!s.mesh)return levelHorizon;
+  const [x,y,z]=pose.visor;
+  const last=s.ridge;
+  if(last?.mesh===s.mesh&&abs(last.x-x)+abs(last.z-z)<.84&&abs(last.y-y)<.65)return last.data;
+  const data=new Uint8Array(levelHorizon.length);
+  const far=min(23000,s.mesh.rings.at(-1).extent*.76);
+  for(let i=0;i<data.length;i++){
+    const az=TAU*(i+.5)/data.length,dx=sin(az),dz=-cos(az);
+    let slope=-3;
+    for(let d=2;d<far;d*=1.124){
+      slope=max(slope,(walkFloor(s.mesh,x+dx*d,z+dz*d)-y)/d);
+    }
+    data[i]=round(128+127*slope/sqrt(1+slope*slope));
+  }
+  s.ridge={mesh:s.mesh,x,y,z,data};return data;
+}
+const suitVisorShader=`
+    uniform samplerCube visorScene;
+    uniform sampler2D skyline;
+    uniform bool reflectedGear;
+    uniform float footLevel;
+    vec3 visor(vec3 view,vec3 n){
+      vec3 ray=reflect(-view,n);
+      float grazing=1.-clamp(dot(view,n),0.,1.);
+      float azimuth=atan(ray.x,-ray.z)/6.2831853;
+      float level=(textureLod(skyline,vec2(azimuth,.5),0.).r*255.-128.)/127.;
+      float horizon=smoothstep(-.011,.013,ray.y-level);
+      float daylight=environment.x>1.5?groundVehicle.z:solar.x;
+      float q=clamp(dot(sun,ray),0.,1.);
+      float rim=pow(1.-abs(ray.y),5.);
+      vec3 sky=vec3(.039,.025,.022)+vec3(.275,.134,.032)*rim;
+      sky+=vec3(.24,.096,.022)*pow(q,5.);
+      float ice=environment.x>1.5?alienIce():0.;
+      if(environment.x>1.5){
+        vec3 dusk=mix(vec3(.092,.032,.084),vec3(.97,.43,.174),rim);
+        vec3 aurora=vec3(.06,.45,.434)*pow(.5+.5*sin(29.*azimuth+ray.y*3.),4.);
+        vec3 night=vec3(.014,.049,.11)+rim*vec3(.037,.138,.22)+aurora*rim;
+        sky=mix(dusk,night,ice)+environment.w*vec3(.62,.74,.89)*rim;
+      }else if(environment.x>.5){
+        float horizonDust=pow(1.-max(0.,ray.y),2.);
+        sky=mix(vec3(.201,.083,.039),vec3(.941,.565,.23),horizonDust);
+        if(environment.y>1.5)sky=mix(sky*vec3(.72,.69,.77),vec3(.709,.658,.551),pow(q,17.)*daylight);
+        sky=mix(sky,vec3(.032,.051,.125)+rim*vec3(.42,.218,.142),solar.y);
+      }
+      // Sample real local shadows at the reflected ground coordinate.
+      float range=min(120.,max(.1,world.y-footLevel)/max(.002,-ray.y));
+      vec3 p=world+ray*range;
+      vec3 uv=shadowPoint(p);
+      float shade=1.;
+      if(max(abs(uv.x),max(abs(uv.y),abs(uv.z)))<.994){
+        shade=mix(1.,.21+.79*texture(shadow,uv*.5+.5-vec3(0.,0.,.00079)),daylight);
+      }
+      float dust=textureLod(grain,p.xz*.073,clamp(log2(1.+range*.53),0.,7.)).b;
+      float light=(.69+.22*q*daylight)*(.62+.78*dust)*sqrt(shade);
+      vec3 ground=vec3(.99,.625,.239)*light;
+      if(environment.x>1.5){
+        ground*=mix(vec3(.702,.512,.769),vec3(.186,.464,1.127),ice);
+        ground+=rim*mix(vec3(.061,.017,.052),vec3(.026,.076,.138),ice);
+      }else if(environment.x>.5)ground*=vec3(.78,.68,.58);
+      float peak=smoothstep(-.025,.04,ray.y)*(1.-horizon);
+      ground=mix(ground,ground*.38+.136*sky,peak);
+      vec3 film=mix(ground,sky,horizon);
+      if(reflectedGear){
+        vec4 gear=textureLod(visorScene,ray,0.);
+        vec3 gold=gear.rgb*vec3(1.27,.82,.41)+vec3(.063,.036,.012);
+        film=mix(film,gold,gear.a);
+      }
+      vec2 edge=abs(2.*st-1.);
+      film=mix(film,vec3(.62,.339,.103),.42*pow(grazing,1.6));
+      film*=1.-.4*smoothstep(.79,1.02,max(edge.x,edge.y));
+      float bevel=smoothstep(.77,.943,max(edge.x,edge.y));
+      float seal=1.-smoothstep(.002,.03,abs(max(edge.x,edge.y)-.953));
+      film+=vec3(.349,.186,.049)*seal*(.3+.7*edge.y);
+      film*=1.-.112*bevel;
+      film+=vec3(.36,.176,.054)*pow(q,74.)*daylight;
+      film+=vec3(1.19,1.07,.81)*pow(q,3100.)*horizon*daylight;
+      return film;
+    }`;
+;
+/* src/moon/suit-software.js */
+'use strict';
+// A small luminance cube gives the software path the same geography as
+// the hardware visor. The tint of the glass is applied at the last step.
+function suitProbeKey(s,p,sun){
+  const r=s.rover,near=r&&hypot(r.x-s.x,r.z-s.z)<38;
+  if(s.wild||s.planet&&!s.spots.length||hypot(s.x,s.z)>45&&!near)return '';
+  const mark=[s.index,s.planet?.sol,s.planet&&surfaceModels.has('perseverance'),...p.map(v=>round(v*13)),...sun.map(v=>round(v*750))];
+  if(near)mark.push(round(r.x*20),round(r.z*20),round(r.heading*36));
+  return mark.join(',');
+}
+function suitMirrorSoftware(s,lander,rover){
+  const n=96,count=n*n*6;
+  const origin=suitTransforms(s).visor,sun=moonGroundVector(s,s.sun);
+  const key=suitProbeKey(s,origin,sun);
+  if(!key)return null;
+  const m=s.probe??={n,field:new Uint8ClampedArray(count),depth:new Float32Array(count)};
+  if(m.key===key)return m;
+  m.key=key;
+  // When the mast moves, only the rover changes in the visor. Retain
+  // depth as well as color so its hull can pass in front of the lander.
+  if(s.driving&&lander?.length){
+    const fixed=m.fixed??={n,field:new Uint8ClampedArray(count),depth:new Float32Array(count)};
+    const stamp=[...origin,...sun].join();
+    if(fixed.stamp!==stamp||fixed.hardware!==lander){
+      fixed.stamp=stamp;fixed.hardware=lander;fixed.field.fill(0);fixed.depth.fill(0);
+      suitProjectHardware(lander,fixed,origin,sun);
+    }
+    m.field.set(fixed.field);m.depth.set(fixed.depth);
+  }else{
+    m.field.fill(0);m.depth.fill(0);
+    if(lander?.length)suitProjectHardware(lander,m,origin,sun);
+  }
+  if(rover?.length)suitProjectHardware(rover,m,origin,sun);
+  return m;
+}
+function suitProjectHardware(data,{n,field,depth},p,sun){
+  const tmp=new Float64Array(9),half=n*.5;
+  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+  for(let i=0;i<data.length;i+=12){
+    x0=min(x0,data[i]);x1=max(x1,data[i]);y0=min(y0,data[i+1]);y1=max(y1,data[i+1]);
+    z0=min(z0,data[i+2]);z1=max(z1,data[i+2]);
+  }
+  // Project an assembly only into cube faces its bounds can touch.
+  const far=[x1-p[0],p[0]-x0,y1-p[1],p[1]-y0,z1-p[2],p[2]-z0];
+  const near=[0,2,4].map(i=>max(0,-far[i],-far[i+1]));
+  for(let f=0;f<6;f++){
+    if(far[f]<max(.04,near[(floor(f/2)+1)%3],near[(floor(f/2)+2)%3]))continue;
+    const [u,v,w]=suitCubeFaces[f],base=f*n*n;
+    for(let b=0;b<data.length;b+=36){
+      let mask=15;
+      for(let j=0;j<3;j++){
+        const k=b+12*j,x=data[k]-p[0],y=data[k+1]-p[1],z=data[k+2]-p[2];
+        const d=x*w[0]+y*w[1]+z*w[2];
+        if(d<.04){mask=16;break}
+        const a=(x*u[0]+y*u[1]+z*u[2])/d,t=(x*v[0]+y*v[1]+z*v[2])/d;
+        mask&=(a< -1?1:a>1?2:0)|(t< -1?4:t>1?8:0);
+        tmp[j*3]=half*(a+1);tmp[j*3+1]=half*(t+1);tmp[j*3+2]=1/d;
+      }
+      if(mask)continue;
+      const x=tmp[0],y=tmp[1],u1=tmp[3]-x,v1=tmp[4]-y,u2=tmp[6]-x,v2=tmp[7]-y;
+      const det=u1*v2-u2*v1;
+      if(abs(det)<.008)continue;
+      const x0=max(0,Math.ceil(min(x,tmp[3],tmp[6])-.5)),x1=min(n-1,floor(max(x,tmp[3],tmp[6])-.5));
+      const y0=max(0,Math.ceil(min(y,tmp[4],tmp[7])-.5)),y1=min(n-1,floor(max(y,tmp[4],tmp[7])-.5));
+      if(x0>x1||y0>y1)continue;
+      const bright=max(0,sun[0]*data[b+3]+sun[1]*data[b+4]+sun[2]*data[b+5]);
+      const tone=9+(.19+.85*sqrt(bright))*(data[b+8]*96+data[b+9]*123+data[b+10]*36);
+      for(let j=y0;j<=y1;j++)for(let i=x0;i<=x1;i++){
+        const a=((i+.5-x)*v2-(j+.5-y)*u2)/det,h=((j+.5-y)*u1-(i+.5-x)*v1)/det;
+        if(a<0||h<0||a+h>1)continue;
+        const k=base+j*n+i,d=(1-a-h)*tmp[2]+a*tmp[5]+h*tmp[8];
+        if(d>depth[k]){depth[k]=d;field[k]=tone}
+      }
+    }
+  }
+}
+function suitMirrorRead(m,x,y,z){
+  if(!m)return 0;
+  const a=abs(x),b=abs(y),c=abs(z),f=a>=b&&a>=c?(x>0?0:1):b>=c?(y>0?2:3):(z>0?4:5);
+  const [u,v]=suitCubeFaces[f],scale=1/max(a,b,c),n=m.n;
+  const col=clamp(floor(n*.5*(1+(u[0]*x+u[1]*y+u[2]*z)*scale)),0,n-1);
+  const row=clamp(floor(n*.5*(1+(v[0]*x+v[1]*y+v[2]*z)*scale)),0,n-1);
+  return m.field[f*n*n+row*n+col];
+}
+function suitReflection(c,probe,x,y,z,pixels,j,sun,{visor:p,ridge},daylight=1){
+  const dx=x-c.eye[0],dy=y-c.eye[1],dz=z-c.eye[2];
+  const a=(x-p[0])*.996,b=(y-p[1])*1.047,d=z-p[2];
+  const k=2*(dx*a+dy*b+dz*d)/(a*a+b*b+d*d);
+  const l=1/sqrt(dx*dx+dy*dy+dz*dz);
+  const rx=(dx-k*a)*l,ry=(dy-k*b)*l,rz=(dz-k*d)*l;
+  const reflect=suitMirrorRead(probe,rx,ry,rz);
+  const q=clamp(sun[0]*rx+sun[1]*ry+sun[2]*rz);
+  const sky=12+63*(1-abs(ry))**5+57*q**5*daylight;
+  const soil=(175+58*q*daylight)*(.78+.34*walkSeed(floor(rx*122),floor(rz*90)));
+  const a0=(Math.atan2(rx,-rz)/TAU+1)%1;
+  const horizon=ridge?(ridge[floor(a0*ridge.length)%ridge.length]-128)/127:0;
+  const level=reflect||lerp(soil*(ry>.021?.51:1),sky,smooth((ry-horizon+.014)/.028));
+  const flare=(101*q**74+255*q**2150)*daylight;
+  pixels[j]=level*1.08+flare;pixels[j+1]=level*.642+flare*.78;
+  pixels[j+2]=level*.226+flare*.49+6;pixels[j+3]=255;
+}
+function suitBadgePixel(m,u,v,b,pixels,k){
+  if(m===17){
+    const s=(u*2.46)%1,line=.407+.064*sin(s*TAU)+.225*exp(-760*(s-.48)**2)-.155*exp(-335*(s-.56)**2);
+    const on=abs(v-line)<.031||abs(v-.82)<.054&&u>.06&&u<.71||abs(v-.13)<.025;
+    pixels[k]=on?42:11;pixels[k+1]=on?210:26;pixels[k+2]=on?202:37;
+  }else{
+    const x=2*u-1,y=2*v-1,d=x*x+y*y;
+    const orbit=abs((.84*x-.54*y)**2+10*(.54*x+.84*y)**2-.49)<.11;
+    const arc=abs(x*x+(y+.73)**2-.55)<.15;
+    const outline=abs(d-.79)<.07;
+    pixels[k]=b*(outline?204:orbit?56:arc?138:14);
+    pixels[k+1]=b*(outline||orbit?211:arc?156:39);
+    pixels[k+2]=b*(outline||orbit?205:arc?172:57);
+  }
+  pixels[k+3]=255;
+}
+
+// A conservative sphere encloses the antenna, backpack, gloves and boots
+// through a jump. A tall close-up can still cut through the near plane.
+function suitFrustum(s,c){
+  const center=add(suitMount(suitTransforms(s),.96),c.eye,-1),r=1.27;
+  const depth=dot(center,c.forward);
+  const inPlane=(v,k)=>abs(dot(center,v))<=depth*k+r*sqrt(1+k*k);
+  const visible=depth+r>.044&&inPlane(c.right,c.w/(2*c.focal))&&inPlane(c.up,c.h/(2*c.focal));
+  return {visible,clear:depth>r+.044};
+}
+function suitProjectIndexed(s,c,sun,w,h,lens){
+  const data=suitVertices(s),{right,up,forward,eye}=c;
+  const frame=s.suitFrame??=new Float32Array(data.length/12*9);
+  for(let i=0,k=0;i<data.length;i+=12,k+=9){
+    const x=data[i]-eye[0],y=data[i+1]-eye[1],z=data[i+2]-eye[2];
+    const inv=1/(x*forward[0]+y*forward[1]+z*forward[2]);
+    frame[k]=w*.5-.5+lens*(x*right[0]+y*right[1]+z*right[2])*inv;
+    frame[k+1]=h*.5-.5-lens*(x*up[0]+y*up[1]+z*up[2])*inv;
+    frame[k+2]=inv;
+    frame[k+3]=data[i]*inv;frame[k+4]=data[i+1]*inv;frame[k+5]=data[i+2]*inv;
+    frame[k+6]=(data[i+3]*sun[0]+data[i+4]*sun[1]+data[i+5]*sun[2])*inv;
+    frame[k+7]=data[i+6]*inv;frame[k+8]=data[i+7]*inv;
+  }
+  return frame;
+}
+;
 /* src/moon/walk-hardware.js */
 'use strict';
 // Interpretive reconstructions in local meters. Only the central lander is
 // placed at survey coordinates. Secondary hardware is positioned for study.
 function walkHardware(s,includeRover=true){
+  if(s.planet)return expeditionHardware(s);
   if(s.index===3)return blueGhostHardware(s);
   const kit=craftKit();
   const {vtx,X,Y,Z,al,ink,rim,shell,white,joint,foil,dark,box,tube,strut,collar,face,dish}=kit;
@@ -5945,6 +7495,7 @@ function miniCamera(s){
   return [p.x+.217*b+.056*a,walkFloor(s.mesh,p.x,p.z)+.335,p.z-.217*a+.056*b];
 }
 function walkVehicle(s){
+  if(s.sortie)return rotorTriangles(s);
   if(s.index===2){
     if(s.cameraModel?.mesh===s.mesh)return s.cameraModel.data;
     const kit=craftKit(),p=s.spots[1],yaw=Math.atan2(-p.x,p.z),a=cos(yaw),b=sin(yaw);
@@ -5977,15 +7528,20 @@ function walkVehicle(s){
 // are generated in world-space tiles with a repeatable seed per site.
 // Write triangles straight into the GPU format. Reuse the same small
 // scratch space for every stone instead of building arrays per facet.
+const stoneBounds=new WeakMap();
 function walkStoneBuffer(sides){
   return {
     data:new Float32Array(sides*9*12),length:0,
-    point:new Float64Array(15*8),
-    finish(){return this.data.subarray(0,this.length)}
+    point:new Float64Array(15*8),bounds:[],
+    finish(){
+      const data=this.data.subarray(0,this.length);
+      stoneBounds.set(data,Float32Array.from(this.bounds));
+      return data;
+    }
   };
 }
-function walkStone(s,kit,rand,x,z,w,local){
-  const y=walkFloor(s.mesh,x,z),a=rand()*TAU,c=cos(a),d=sin(a);
+function walkStone(s,kit,rand,x,z,w,local,rotation=0){
+  const y=walkFloor(s.mesh,x,z),a=rand()*TAU+rotation,c=cos(a),d=sin(a);
   const h=w*(.27+rand()*.63),depth=.44+rand()*.53,shoulder=.45+.38*rand();
   const sides=w>.24?7:5,k=101+rand()*88;
   const lean=(rand()-.5)*.42,cut=(rand()-.5)*.31;
@@ -5994,6 +7550,7 @@ function walkStone(s,kit,rand,x,z,w,local){
     const grown=new Float32Array(max(kit.data.length*2,kit.length+sides*9*12));
     grown.set(kit.data);kit.data=grown;
   }
+  let radius2=0;
   function point(i,u,v,t,top){
     const dx=w*u+t*lean*h,dz=w*v*depth;
     const px=x+dx*c-dz*d,pz=z+dz*c+dx*d;
@@ -6003,6 +7560,8 @@ function walkStone(s,kit,rand,x,z,w,local){
     p[i]=px;p[i+1]=py;p[i+2]=pz;
     p[i+3]=(px-x)*scale;p[i+4]=ny*scale;p[i+5]=(pz-z)*scale;
     p[i+6]=local?max(0,py-floor+.024):0;p[i+7]=+top;
+    // Cover both the raised shape and the lowered distant version.
+    radius2=max(radius2,dx*dx+dz*dz+max((py-y)**2,(py-y-p[i+6])**2));
   }
   // Crown, then alternating base and rim positions.
   point(0,rand()*.32-.16,rand()*.29-.145,1,true);
@@ -6019,7 +7578,7 @@ function walkStone(s,kit,rand,x,z,w,local){
     const scale=1/(hypot(dx,dy,dz)||1),top=p[i+7];
     out[off++]=p[i];out[off++]=p[i+1];out[off++]=p[i+2];
     out[off++]=dx*scale;out[off++]=dy*scale;out[off++]=dz*scale;
-    out[off++]=p[i+6];out[off++]=0;
+    out[off++]=p[i+6];out[off++]=kit.fade||0;
     out[off++]=(top?k:k*.57)/255;out[off++]=k*(top?.975:.551)/255;
     out[off++]=k*(top?.956:.55)/255;out[off++]=7;
   }
@@ -6037,8 +7596,10 @@ function walkStone(s,kit,rand,x,z,w,local){
     tri(i+8,0,next+8);tri(i,i+8,next+8);tri(i,next+8,next);
   }
   kit.length=off;
+  kit.bounds.push(off/12,x,y,z,sqrt(radius2)+.001);
 }
 function walkRocks(s){
+  if(s.planet)return fieldOutcrops(s);
   const kit=walkStoneBuffer(1080*7),rand=rng(492+s.index*71);
   for(let i=0;i<1080;i++){
     const a=rand()*TAU,r=i<330?4.3+121*rand()**1.43:45+453*sqrt(rand());
@@ -6065,6 +7626,7 @@ function walkRockTile(s,i,j){
   return kit.finish();
 }
 function walkRockField(s){
+  if(s.planet)return fieldGravel(s);
   const p=walkCenter(s),cx=floor(p.x/20),cz=floor(p.z/20),old=s.stones;
   const cache=old?.mesh===s.mesh?old:null;
   if(cache?.cx===cx&&cache.cz===cz)return cache.data;
@@ -6074,9 +7636,14 @@ function walkRockField(s){
     const k=i+','+j,tile=cache?.tiles.get(k)??walkRockTile(s,i,j);
     tiles.set(k,tile);size+=tile.length;
   }
-  const data=new Float32Array(size);
+  const data=new Float32Array(size),bounds=[];
   let offset=0;
-  for(const tile of tiles.values()){data.set(tile,offset);offset+=tile.length}
+  for(const tile of tiles.values()){
+    const g=stoneBounds.get(tile);
+    for(let k=0;k<g.length;k+=5)bounds.push(g[k]+offset/12,g[k+1],g[k+2],g[k+3],g[k+4]);
+    data.set(tile,offset);offset+=tile.length;
+  }
+  stoneBounds.set(data,Float32Array.from(bounds));
   s.stones={mesh:s.mesh,tiles,cx,cz,data};
   return data;
 }
@@ -6119,124 +7686,11 @@ function walkTracks(s){
   return built.data=built.buffer.subarray(0,count*72);
 }
 
-// Use one skeleton for the shadow and the close-up first-person suit.
-// Feet on opposite sides of a slope need separate ground samples.
-function walkPose(s){
-  const step=still?0:sin(s.distance*PI/.69)*min(1,s.pace*.65);
-  const tuck=min(1,s.air),ground=walkFloor(s.mesh,s.x,s.z);
-  return [-1,1].map(side=>{
-    const phase=side*step*(s.forward??1),lateral=side*step*(s.strafe??0);
-    const hip=[side*.134,.89,0],shoulder=[.26*side,1.322,.012];
-    const elbow=[(.36+.25*tuck)*side,1.085,-.09-.122*phase];
-    const glove=[(.39+.37*tuck)*side,.91+.15*tuck,-.225*phase-.22];
-    const x=side*.164-.065*lateral,z=.26*phase+.17*tuck;
-    const yaw=moonGroundYaw(s);
-    const grade=walkFloor(s.mesh,s.x+x*cos(yaw)-z*sin(yaw),s.z+x*sin(yaw)+z*cos(yaw))-ground;
-    const lift=still?0:.095*max(0,side*cos(s.distance*PI/.69))*min(1,s.pace*.65);
-    const foot=[x,.115+.205*tuck+lift+grade*(1-tuck),z];
-    const knee=[x*.59+side*.066,.476+.14*tuck+.45*(foot[1]-.115),.12*phase-.076-.26*tuck-lift];
-    return {side,hip,knee,foot,shoulder,elbow,glove};
-  });
-}
-
-// Only build the detailed lower suit when the visitor looks down.
-function walkBoots(s){
-  const yaw=moonGroundYaw(s);
-  const key=[s.x,s.z,yaw,s.air,s.pace,s.distance,s.forward,s.strafe,still].join();
-  if(s.gear?.key===key&&s.gear.mesh===s.mesh)return s.gear.data;
-  const {vtx,box,tube,Y,joint,al,dark}=craftKit(),c=cos(yaw),d=sin(yaw);
-  const x=[c,0,d],z=[-d,0,c],axes=[x,Y,z],base=walkFloor(s.mesh,s.x,s.z)+s.air;
-  const at=p=>[s.x+p[0]*c-p[2]*d,base+p[1],s.z+p[0]*d+p[2]*c];
-  const fabric=[224,219,211,10],seam=[178,176,174,10],dust=[119,113,108,10];
-  const band=[171,48,33,10],sole=[61,57,56,10],pad=[131,132,131,10];
-  const piece=(o,u,v,w,a,b,h,m)=>box(at(add(o,[u,v,w])),[a,b,h],m,axes);
-  const link=(a,b,r,m,q=r,n=14,open=false)=>tube(at(a),at(b),r,m,q,n,open);
-  function fold(a,b,r,q,n){
-    const span=add(b,a,-1);
-    let last=a,w=r;
-    for(let i=1;i<=n;i++){
-      const t=i/n,p=add(a,span,t),v=lerp(r,q,t)+(i%2?.008:-.005);
-      link(last,p,w,i===n-1?seam:fabric,v,14,true);
-      last=p;w=v;
-    }
-  }
-  link([0,.769,.029],[0,.96,.022],.188,fabric,.212,20);
-  link([0,.923,.022],[0,.986,.025],.223,seam,.229,20);
-  piece([0,.945,-.205],0,0,0,.114,.066,.019,joint);
-  // Carry the chest and its front pack beyond the lower edge, even in
-  // the tall field of view of a phone. The lit side faces the astronaut.
-  link([0,.969,.025],[0,1.278,.036],.224,fabric,.24,26);
-  link([0,1.278,.036],[0,1.403,.04],.24,seam,.209,26);
-  const chest=[0,1.287,-.17];
-  piece(chest,0,0,0,.325,.162,.127,seam);
-  piece(chest,0,.008,-.069,.276,.109,.015,fabric);
-  for(const k of [-1,1]){
-    piece(chest,.113*k,.005,-.08,.021,.086,.009,seam);
-    piece(chest,.113*k,-.012,-.085,.024,.026,.007,joint);
-    piece(chest,.113*k,-.012,-.089,.017,.017,.003,al);
-  }
-  piece(chest,0,.076,-.006,.344,.034,.138,fabric);
-  piece(chest,0,.098,-.021,.268,.014,.088,dark);
-  for(const side of [-1,1]){
-    piece(chest,side*.147,.095,-.013,.016,.009,.068,joint);
-    piece(chest,side*.147,.1,-.013,.009,.004,.06,al);
-    const a=[side*.167,1.24,-.19],b=[side*.248,1.128,-.092];
-    for(let j=0;j<13;j++){
-      const point=f=>add(add(a,add(b,a,-1),f),[side*.015,-.021,-.049],sin(PI*f));
-      link(point(j/13),point((j+1)/13),j%2?.021:.023,j%2?seam:fabric,j%2?.023:.021,9,true);
-    }
-  }
-  for(let j=-2;j<=2;j++){
-    const x=j*.047;
-    piece(chest,x,.107,-.02,.039,.004,.063,joint);
-    piece(chest,x,.112,-.017,.032,.006,.043,j===-2?band:seam);
-    piece(chest,x,.116,-.025,.022,.003,.007,j===-2?fabric:dark);
-  }
-  for(const {side,hip,knee,foot,shoulder,elbow,glove} of walkPose(s)){
-    fold(hip,knee,.137,.102,10);fold(knee,foot,.105,.086,9);
-    const mid=add(knee,add(hip,knee,-1),.48),thigh=norm(add(hip,knee,-1));
-    link(mid,add(mid,thigh,.047),.132,band,.134,18);
-    link(add(knee,[0,-.07,-.023]),add(knee,[0,.019,-.03]),.099,pad,.113,18);
-    link(add(knee,[0,.019,-.03]),add(knee,[0,.076,-.013]),.113,seam,.101,18);
-    link(add(knee,[0,.006,-.03]),add(knee,[0,.013,-.03]),.114,dust,.115,18);
-    link(add(mid,thigh,.061),add(mid,thigh,.068),.134,band,.133,18);
-    // Rounded overshoe with a stepped rubber sole and two woven straps.
-    const boot=(y,a,b,r,m,q=r)=>link(add(foot,[0,y,a]),add(foot,[0,y,b]),r,m,q,14);
-    piece(foot,0,-.084,-.052,.188,.055,.306,sole);
-    piece(foot,0,-.059,-.059,.193,.031,.297,dust);
-    boot(-.018,.083,-.171,.091,dust,.099);
-    boot(-.018,-.171,-.21,.099,pad,.079);
-    boot(-.018,-.21,-.222,.079,dust,.018);
-    boot(-.018,-.106,-.126,.102,sole);
-    piece(foot,.06*side,.063,-.116,.029,.011,.035,al);
-    link(add(foot,[0,-.034,0]),add(foot,[0,.113,0]),.099,dust,.107,14);
-    link(add(foot,[0,.079,0]),add(foot,[0,.097,0]),.109,sole,.11,14);
-    fold(shoulder,elbow,.113,.092,7);fold(elbow,glove,.09,.062,7);
-    const axis=norm(add(glove,elbow,-1));
-    link(add(glove,axis,-.046),glove,.077,joint,.075,14);
-    link(add(glove,axis,-.028),add(glove,axis,-.012),.078,band,.078,14);
-    const palm=add(glove,[side*.006,-.061,-.062]);
-    link(glove,palm,.069,fabric,.062,16);
-    const thumb=add(palm,[-side*.066,.04,-.026]);
-    link(add(glove,[-side*.031,0,-.026]),thumb,.029,fabric,.022,10);
-    link(thumb,add(thumb,[-side*.009,-.011,-.042]),.022,pad,.013,10);
-    for(let j=0;j<4;j++){
-      const a=add(palm,[side*(j-1.5)*.023,(j-1.5)*.013,-.002]);
-      const b=add(a,[side*.005,-.024,-.046+.007*abs(j-2)]);
-      const tip=add(b,[-side*.017,-.03,-.025]);
-      link(a,b,.019,fabric,.017,10);link(b,tip,.017,pad,.014,10);
-      link(tip,add(tip,[-side*.012,-.009,-.004]),.014,pad,.007,8);
-    }
-  }
-  const data=new Float32Array(vtx);
-  s.gear={key,mesh:s.mesh,data};return data;
-}
-
 // Shadow caster for the first-person observer. The torso stays vertical
 // while the legs articulate about the hips and knees. Never draw it over
 // the visor. Its separation from the terrain follows the jump trajectory.
 function walkSuit(s){
-  if(walkRemote(s))return walkExplorer(s);
+  if(walkRemote(s)||s.exterior)return walkExplorer(s);
   const yaw=moonGroundYaw(s);
   const {vtx,box,tube,Y,white}=craftKit(),c=cos(yaw),d=sin(yaw);
   const axis=[c,0,d],aft=[-d,0,c],base=walkFloor(s.mesh,s.x,s.z)+s.air;
@@ -6258,105 +7712,6 @@ function walkSuit(s){
     pack(foot[0],foot[1]-.022,foot[2]-.06,.191,.162,.322);
   }
   return new Float32Array(vtx);
-}
-
-// Visible only from the mobile camera. This is the virtual visitor,
-// not a crew member of the uncrewed Chang’e missions.
-function walkExplorer(s){
-  const yaw=s.bootView.yaw,key=[s.x,s.z,yaw].join();
-  if(s.explorer?.mesh===s.mesh&&s.explorer.key===key)return s.explorer.data;
-  const {vtx,vertex,box,tube,ink,al,rim,white,joint,dark,shell}=craftKit();
-  const fabric=[221,218,210,10],seam=[159,156,148,10],dust=[119,117,115,10];
-  const stripe=[190,54,36,10],valve=[39,82,126,1],visor=[186,123,38,9];
-  const c=cos(yaw),d=sin(yaw),base=walkFloor(s.mesh,s.x,s.z);
-  const X=[c,0,d],Y=[0,1,0],Z=[-d,0,c],axes=[X,Y,Z];
-  const at=(x,y,z)=>[s.x+x*c-z*d,base+y,s.z+x*d+z*c];
-  const panel=(x,y,z,w,h,b,m)=>box(at(x,y,z),[w,h,b],m,axes);
-  const limb=(a,b,r,m=fabric,q=r,n=12)=>tube(at(...a),at(...b),r,m,q,n);
-  const line=(pts,r,m)=>{for(let j=1;j<pts.length;j++)limb(pts[j-1],pts[j],r,m,r,7)};
-  function shellPart(x,y,z,w,h,b,m,left=-PI,right=PI,low=-PI/2,high=PI/2,segments=14,rows=9){
-    const ring=[];
-    for(let j=0;j<=rows;j++){
-      const t=lerp(low,high,j/rows),prior=ring.slice();
-      for(let i=0;i<=segments;i++){
-        const a=lerp(left,right,i/segments),u=sin(a)*cos(t),v=sin(t),q=-cos(a)*cos(t);
-        const n=norm(add(add(mul(X,u/w),Y,v/h),Z,q/b));
-        ring[i]=[at(x+w*u,y+h*v,z+b*q),n,i/segments,j/rows,m];
-        if(i&&j)for(const p of [prior[i-1],ring[i-1],ring[i],ring[i],prior[i],prior[i-1]])vertex(...p);
-      }
-    }
-  }
-  function sleeve(a,b,r,q,folds){
-    let last=a,h=r;
-    for(let j=1;j<=folds;j++){
-      const t=j/folds,p=a.map((value,i)=>lerp(value,b[i],t));
-      const size=lerp(r,q,t)+(j%2?.009:-.004);
-      limb(last,p,h,j===folds?seam:fabric,size);
-      last=p;h=size;
-    }
-  }
-  panel(0,1.15,.237,.49,.66,.268,fabric);
-  panel(0,1.478,.239,.49,.028,.274,joint);
-  panel(0,1.565,.239,.46,.15,.258,fabric);
-  panel(0,1.16,.372,.404,.543,.014,seam);
-  panel(0,1.19,.383,.361,.429,.014,fabric);
-  limb([-.153,1.59,.269],[-.167,1.94,.28],.005,al);
-  shellPart(0,1.075,0,.264,.376,.207,fabric);
-  limb([0,.87,0],[0,1.34,0],.225,fabric,.265);
-  limb([0,.926,0],[0,.969,0],.247,seam);
-  // Pressure collar, helmet, gasket and gold visor.
-  limb([0,1.364,0],[0,1.456,0],.247,fabric,.202,20);
-  limb([0,1.432,0],[0,1.494,0],.195,joint,.197,24);
-  limb([0,1.462,0],[0,1.478,0],.204,rim,.204,24);
-  shellPart(0,1.635,-.019,.218,.211,.227,fabric,-PI,PI,-PI/2,PI/2,24,14);
-  shellPart(0,1.633,-.028,.225,.217,.23,dark,-1.26,1.26,-.77,.76,26,14);
-  shellPart(0,1.633,-.031,.227,.22,.233,visor,-1.17,1.17,-.682,.67,26,14);
-  shellPart(0,1.633,-.027,.231,.224,.258,shell,-1.26,1.26,.635,.76,26,2);
-  panel(0,1.272,-.254,.342,.187,.124,fabric);
-  panel(0,1.285,-.322,.303,.124,.017,dark);
-  panel(0,1.301,-.333,.144,.05,.009,joint);
-  for(let j=-3;j<=3;j++)panel(.035*j,1.251,-.335,.018,.013,.009,j<0?rim:shell);
-  for(const k of [-1,1]){
-    limb([k*.191,1.64,-.071],[k*.237,1.64,-.071],.065,seam);
-    limb([k*.229,1.64,-.071],[k*.24,1.64,-.071],.041,shell);
-    panel(.179*k,1.15,.379,.035,.64,.025,seam);
-    panel(.18*k,1.405,.013,.061,.043,.476,fabric);
-    panel(.176*k,1.344,-.226,.051,.151,.026,joint);
-    const port=[.1*k,1.076,-.241];
-    limb([.1*k,1.076,-.14],port,.05,joint);
-    limb(port,[.1*k,1.076,-.27],.039,k===1?stripe:valve);
-    line([[k*.1,1.074,-.27],[k*.129,1.01,-.298],[k*.21,.944,-.262],
-      [k*.259,.928,-.121],[k*.244,.975,.176]],.018,seam);
-    const shoulder=[k*.273,1.319,0],elbow=[k*.373,1.086,-.07],wrist=[k*.305,.952,-.29];
-    shellPart(...shoulder,.121,.124,.127,fabric);
-    sleeve(shoulder,elbow,.114,.091,8);
-    const lerpArm=t=>shoulder.map((v,j)=>lerp(v,elbow[j],t));
-    limb(lerpArm(.27),lerpArm(.41),.121,stripe,.117);
-    sleeve(elbow,wrist,.094,.079,8);
-    limb(wrist,[k*.295,.939,-.32],.075,joint);
-    shellPart(k*.285,.926,-.349,.065,.069,.085,fabric);
-    for(let j=0;j<4;j++){
-      const u=k*(.248+.023*j);
-      limb([u,.909,-.381],[u,.87,-.421+j*.006],.016,seam,.014,7);
-    }
-    limb([k*.248,.967,-.346],[k*.218,.94,-.403],.022,seam,.017,7);
-    const foot=[k*.181,.123,.042*k],contact=at(...foot);
-    const ground=walkFloor(s.mesh,contact[0],contact[2])-base;
-    foot[1]+=ground;
-    const knee=[k*.181,.493,-.064+.016*k],hip=[k*.134,.909,0];
-    sleeve(hip,knee,.13,.106,10);
-    sleeve(knee,foot,.104,.089,10);
-    shellPart(knee[0],knee[1],knee[2]-.062,.097,.107,.062,seam);
-    panel(k*.239,.716,-.021,.088,.191,.175,fabric);
-    panel(k*.254,.791,-.021,.075,.046,.189,seam);
-    panel(foot[0],ground+.059,foot[2]-.054,.199,.079,.322,dust);
-    panel(foot[0],ground+.028,foot[2]-.054,.205,.033,.339,dark);
-    shellPart(foot[0],ground+.098,foot[2]-.076,.103,.087,.151,seam);
-    limb(foot,[foot[0],ground+.211,foot[2]],.106,seam,.101);
-  }
-  const data=new Float32Array(vtx);
-  s.explorer={key,mesh:s.mesh,data};
-  return data;
 }
 
 // Stylized joints, protective jackets, power lines and a scoop.

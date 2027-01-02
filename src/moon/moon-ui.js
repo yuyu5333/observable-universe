@@ -55,6 +55,7 @@ function moonReadCourse(s,value){
   }
 }
 function moonLift(s){
+  if(s.planet){expeditionLift(s);return}
   if(s.restoring||s.drop||s.info)return;
   if(s.retryPosition){moonRestoreLink(s,s.retryPosition);return}
   if(s.pending){s.pending=null;dirty=true;return}
@@ -163,25 +164,31 @@ function moonAdjustAltitude(s,dir){
   const f=s.flight;
   if(!f||f.mode!=='free')return;
   f.lift=null;
-  f.riseTo=clamp((f.riseTo+8)*(dir===1?3:1/3)-8,2,moonCeiling);
+  f.riseTo=clamp((f.riseTo+8)*(dir===1?3:1/3)-8,2,s.planet?expeditionCeiling:moonCeiling);
 }
 function moonVelocity(speed){return moonRange(speed)+'/s'}
 function moonFlightReadout(s){
   const f=s.flight,auto=f.mode==='route'||f.mode==='survey',free=f.mode==='free';
-  $('#moon-height').textContent=moonRange(f.height)+' up';
-  $('#moon-speed').textContent=moonVelocity(f.paused?0:f.speed);
+  const height=f.approach&&f.height>0&&f.height<5?(f.height<.05?'<0.1':f.height.toFixed(1))+' m':moonRange(f.height);
+  $('#moon-height').textContent=height+' up';
+  $('#moon-speed').title=f.approach?'Vertical speed':'Ground speed';
+  const speed=f.paused?0:f.speed;
+  $('#moon-speed').textContent=f.approach&&speed>0&&speed<5?(speed<.05?'<0.1':speed.toFixed(1))+' m/s':moonVelocity(speed);
   $('#moon-manual').hidden=!free;
   $('#moon-auto').hidden=free;
   $('#moon-progress').hidden=free;
+  if(s.planet)passageHUD(f);
+  else $('#pass-timeline').hidden=true;
   $('#moon-rate').hidden=$('#moon-pause').hidden=!auto;
   $('#moon-keys').hidden=!free;
   const label=$('#moon-stage');
   if(free){
     $('#moon-slower').disabled=f.step===0;
-    $('#moon-faster').disabled=f.step===moonSpeeds.length-1;
+    $('#moon-faster').disabled=f.step===(s.planet?flightGear(f.height):moonSpeeds.length-1);
     $('#moon-pace').textContent=moonVelocity(moonSpeeds[f.step]);
     $('#moon-cruise').textContent=f.cruise?'Hover':'Cruise';
     $('#moon-cruise').setAttribute('aria-pressed',f.cruise);
+    if(s.planet){label.textContent=expeditionCoords(s);return}
     const waiting=!moonField.grid&&(s.edge||f.height>=160&&f.riseTo>160);
     label.textContent=waiting?(moonField.failed?'Retry in Moon map':moonLoadingLabel()):moonCoords(s.world.point);
   }else{
@@ -189,6 +196,7 @@ function moonFlightReadout(s){
     if(!auto){label.textContent='Landing';return}
     $('#moon-pause').textContent=f.paused?'Resume':'Pause';
     $('#moon-rate').textContent=f.rate+'×';
+    if(s.planet){label.textContent=tripReadout(f);return}
     const target=moonPinTitle(s.world.selected);
     if(f.mode==='survey'){label.textContent=target+' · Flyover';return}
     const d=moonLeg(s.world.point,f.leg.q).length;
@@ -199,6 +207,7 @@ function moonFlightReadout(s){
 function moonHud(s,c,p){
   const f=s.flight,open=!s.info&&!s.drop;
   $('#moon-go').hidden=!open||walkRemote(s)||s.restoring;
+  $('#walk-suit').hidden=!!f;
   if(open)moonInsetButton(s,$('#moon-hd'),moonInsetForView(s));
   const way=$('#moon-course');
   way.hidden=!open||walkRemote(s)||s.restoring||!s.world?.nav||f&&f.mode!=='free';
