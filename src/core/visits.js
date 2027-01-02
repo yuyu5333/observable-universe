@@ -23,6 +23,7 @@ function visitDestination(){
   const host=visitHost();
   if(!host&&nucleusOf(focus)&&detailPower()>1.45)return nucleusOf(focus);
   if(!host||visit.observation)return null;
+  if(host===saturn&&flags.model&&!pilot.free)return voyageRoutes[0];
   if((host===mars||host===proxima&&visit.body==='proxima-b')&&flags.model&&!pilot.free)return pointDescent;
   if(host===earth&&canAimMoon())return pointDescent;
   if(host===earth&&visit.body===orbitGroup.id)return orbiters[0];

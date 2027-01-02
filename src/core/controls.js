@@ -27,6 +27,13 @@ function displayFlight(direction){
       continue;
     }
     const subject=next&&d<0&&!on;
+    if(subject&&voyageRoutes.includes(next)){
+      button.querySelector('span').textContent='Dive in';
+      button.querySelector('i').innerHTML=icon('inward');
+      button.setAttribute('aria-label','Fly into '+next.name);
+      button.title='Fly into '+next.name;
+      continue;
+    }
     if(subject&&next===pointDescent){
       button.querySelector('span').textContent='Descend';
       button.querySelector('i').innerHTML=icon('inward');
@@ -74,6 +81,9 @@ function beginFlight(direction=-1,free=false){
   if(selected)dismiss();
 }
 function flyDistance(delta,free=pilot.free){
+  if(!free&&delta<0&&flags.model&&visitHost()===saturn&&visit.mag>=visitLimit()){
+    launchRings();return true;
+  }
   const crossing=visitHost()===wormhole&&(delta<0||visit.time>0);
   const moved=crossing?traverseThroat(delta):m31.active?m31Step(delta,free):
     free?advanceStraight(delta):magnifyVisit(delta)??advanceFlight(delta);
@@ -94,6 +104,7 @@ for(const [button,d] of flightControls)button.onclick=()=>{
   const parent=d>0&&!pause&&visitParent();
   if(parent&&!nucleusOf(parent)){openVisit(parent.id);return}
   const next=d<0&&!pause&&!aim&&visitDestination();
+  if(voyageRoutes.includes(next)){requestVoyage(next);return}
   if(next&&!blackHoles.includes(next)){openVisit(next.id);return}
   if(d<0&&!pause&&!aim&&visitHost()&&visit.mag>=visitLimit()&&!visit.observation){
     statusMsg('Maximum magnification · Fly out to return');return;
@@ -181,6 +192,7 @@ function readOrbit(h){
   return Number.isFinite(n)?shortAngle(n):0;
 }
 function save(){
+  if(voyage){voyage.save?.();return}
   if(!atlasStarted)return;
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
@@ -356,6 +368,7 @@ function approach(o,near){
   if(near)dismiss();else showDetail(o);
 }
 function selectObject(o,fromSearch=false){
+  if(voyageRoutes.includes(o))return requestVoyage(o);
   resetPilot();
   haltFlight({keepOrbit:fromSearch&&isEarthOrbit(o.id)});
   stopMove();stopTour();setSpin(false);closeSearch();closeOptions();showHover(null);
@@ -519,6 +532,7 @@ function suggestedObjects(){
   return [...new Set([...local,...standard])];
 }
 function searchSymbol(o){
+  if(voyageRoutes.includes(o))return icon('play');
   if(isSkyReplay(o.id))return icon('dawn');
   if(o===walkEntry||o===roverEntry||expeditionNames.includes(o.id))return icon('walk');
   if(o===phobosVisit)return icon('orbit');
@@ -537,7 +551,7 @@ function listMatches(){
   const rating=o=>simplify(o.name)===q?-1:Math.min(...[o.name,o.en,o.id,...(o.aliases||[]),o.kind].map(v=>{
     const str=simplify(v);return str===q?0:str.startsWith(q)?1:str.includes(q)?2:3;
   }));
-  results=q?catalog.filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):suggestedObjects();
+  results=q?catalog.concat(flags.model?voyageRoutes:[]).filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):suggestedObjects();
   if(q){
     const survey=m31Search(q);
     results.push(...searchSources(search.value));
@@ -765,6 +779,7 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
   }
 };
 window.addEventListener('keydown',e=>{
+  if(voyage){voyage.key?.(e);return}
   if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
   if(journey.study){studyKeys(e,k);return}
@@ -830,11 +845,13 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>{
+  if(voyage){voyage.release?.(e);return}
   if(visit.walk){if(visit.walk.keys.delete(e.key.toLowerCase())){dirty=true;save()}return}
   if(held.delete(e.key.toLowerCase())){dirty=true;save()}
   straight=e.shiftKey;
 });
 function suspendFlight(){
+  if(voyage){voyage.pause?.();return}
   if(visit.walk){if(journey.active)pauseJourney(true);releaseWalk(visit.walk);save();return}
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
@@ -858,6 +875,13 @@ function flyKeys(dt){
 let last=0,lastSave=0,lastOrbit=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
+  if(voyage){
+    if(!document.hidden&&voyage.frame){
+      try{voyage.frame(dt)}catch(error){console.error(error);voyageFailure(voyage)}
+    }
+    requestAnimationFrame(tick);
+    return;
+  }
   if(visit.walk){
     if(journey.active)advanceJourney(dt);
     else if(!document.hidden)advanceWalk(visit.walk,dt);
@@ -974,6 +998,7 @@ window.addEventListener('resize',resize);
 motionQuery.addEventListener?.('change',e=>{
   still=e.matches;
   if(!still)return;
+  if(voyage){voyage.pause?.();return}
   if(visit.walk?.reel){visit.walk.reel.playing=false;dirty=true}
   else if(visit.walk)skipWalkFlight();
   if(visit.walk?.epoch)visit.walk.epoch.playing=false;
@@ -986,6 +1011,8 @@ motionQuery.addEventListener?.('change',e=>{
 let atlasStarted=false,deferDisks=false;
 function followFlightLink(){
   const p=visitParams(),route=p.get('flight');
+  const local=voyageLink(p);
+  if(local){requestVoyage(local,p,true);return}
   if(p.has('visit')||p.has('m31')||p.has('v'))return;
   if(p.has('course')){loadCourse(p.get('course'));return}
   if(landingRoute(route)){if(earlyLandingFlight(p))requestLandingFlight(route,p);return}
@@ -994,13 +1021,16 @@ function followFlightLink(){
 function launchAtlas(){
   initVisitControls();
   restore();resize();
-  deferDisks=!!(visit.loadingWalk?.arrival||visit.walk);
+  const direct=flags.model&&voyageLink(visitParams());
+  deferDisks=!!(direct||visit.loadingWalk?.arrival||visit.walk);
   if(!deferDisks)prepareDisks();
   $('main').inert=false;$('main').setAttribute('aria-busy',false);
-  render();requestAnimationFrame(tick);atlasStarted=true;
+  if(!direct)render();
+  requestAnimationFrame(tick);atlasStarted=true;
   followFlightLink();
 }
 function applyLink(){
+  if(voyage)leaveVoyage(false);
   if($('#walk-picker').open)$('#walk-picker').close();
   haltFlight();stopMove();stopTour();setSpin(false);dismiss();clearTimeout(saveTimer);
   restore();resize();followFlightLink();
@@ -1052,6 +1082,7 @@ function scheduleSurveyLoads(files,load){
   return jobs;
 }
 function resumeAtlasSurveys(force=false){
+  if(voyage&&!force)return;
   if(!force&&journey.active&&landingRoute(journey.route))return;
   const resume=surveys.deferred;
   if(!resume)return;
@@ -1060,6 +1091,7 @@ function resumeAtlasSurveys(force=false){
 }
 window.addEventListener('hashchange',()=>{
   if(!atlasStarted){launchLocalVisit();return}
+  if(voyage)leaveVoyage(false);
   const h=visitParams();
   const destination=h.get('visit')||h.get('body');
   const lunar=moonView(destination)||isSkyReplay(destination)||[lunarAtlas.id,'moonwalk','yutu-2'].includes(destination);
@@ -1118,7 +1150,7 @@ function launchLocalVisit(){
   const local=id?expeditionNames.includes(id)||isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
-  if(local||nucleus||catalogs.stars||catalogs.galaxies||earlyLandingFlight(h)||h.get('flight')==='sunrise'&&!host){
+  if(local||nucleus||catalogs.stars||catalogs.galaxies||voyageLink(h)||earlyLandingFlight(h)||h.get('flight')==='sunrise'&&!host){
     $('#survey-state').hidden=false;launchAtlas();
   }
 }
@@ -1158,7 +1190,10 @@ window.addEventListener('DOMContentLoaded',()=>{
     Promise.all(loads.filter((_,i)=>files[i].dataset.survey.startsWith('catalog/m31-'))).then(finishAndromeda);
     Promise.all(loads).then(finishSurveys);
   };
-  if(local){
+  if(voyage){
+    $('#survey-state').hidden=true;
+    surveys.deferred=rest;
+  }else if(local){
     $('#survey-state').hidden=true;
     surveys.deferred=rest;
     const brief=$('script[data-terrain*="/stars/moon-stars.js"]')?.dataset?.terrain;

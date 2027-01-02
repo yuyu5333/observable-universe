@@ -51,6 +51,7 @@ function journeyLength(r){
   if($('#jupiter-length').textContent!==giant)$('#jupiter-length').textContent=giant;
   $('#sunrise-card').hidden=!flags.model;
   $('#walk-pick').hidden=!flags.model;
+  $('#voyage-pick').hidden=!flags.model;
   const orbit=r>scales[0]*2.2?solarApproachDelay(r)+65+1860:1520+abs(level)*240;
   const dawn=round(35+(orbit+1920)/1000)+'s';
   if($('#sunrise-length').textContent!==dawn)$('#sunrise-length').textContent=dawn;

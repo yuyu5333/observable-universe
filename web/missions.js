@@ -405,16 +405,28 @@ function loadRingProfile(){
     const url=$('script[data-terrain*="/saturn/"]')?.dataset?.terrain;
     if(!url)return false;
     ringMaps.requested=true;
+    let finish;
+    ringMaps.pending=new Promise(resolve=>{finish=resolve});
     const script=document.createElement('script');
     script.src=url;
+    script.fetchPriority='high';
     script.onload=script.onerror=()=>{
       ringMaps.failed=window.PPS_SATURN?.length!==42303;
       if(ringMaps.failed)window.PPS_SATURN=null;
+      finish(!ringMaps.failed);
+      script.remove();
       lastHud=-1;dirty=true;
     };
     document.head.append(script);
   }
   return false;
+}
+async function ringProfileRequest(){
+  if(ringMaps.failed){
+    ringMaps.failed=ringMaps.requested=false;
+    ringMaps.pending=null;
+  }
+  if(!loadRingProfile()&&!await ringMaps.pending)throw Error('Voyager profile unavailable');
 }
 // The projected footprint of a circular ring along either screen axis is
 // its radius times sqrt(1 − n²), where n is the axis component of the
@@ -484,6 +496,8 @@ function viewRings(id){
   travel(target,level,1230);
 }
 function initRingControls(){
+  $('#ring-dive').onclick=launchRings;
+  $('#voyage-pick').onclick=launchRings;
   for(const id of ['oblique','edge','pole'])$('#ring-'+id).onclick=()=>viewRings(id);
   $('#ring-toggle').onclick=()=>readRing(visit.ring?0:119000);
   $('#ring-zoom').onclick=()=>{

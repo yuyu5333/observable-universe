@@ -1,0 +1,38 @@
+#ring-instrument{
+  position:absolute;left:var(--vp);top:calc(var(--top) + 57px);width:265px;
+  background:linear-gradient(115deg,#091322dc,#0a1625be);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border:var(--edge);border-radius:15px;padding:12px 14px 9px;
+}
+#ring-instrument>div{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;color:#b5c7dd}
+#ring-instrument b{font-weight:550;color:#f7faff}
+#ring-instrument #ring-scan-zone{color:#ffe1b1}
+#ring-profile-holder{position:relative;height:36px;margin:4px 0}
+#ring-flight-pin{position:absolute;height:100%;width:2px;background:var(--a);box-shadow:0 0 5px #55afa9}
+#ring-flight-range{height:44px;margin:0;width:100%;opacity:0;cursor:ew-resize;touch-action:none}
+#ring-profile-holder:focus-within{outline:2px solid var(--a);outline-offset:3px}
+#ring-choices{margin-top:7px}
+#voyage #ring-choices button{flex:1;min-width:27px;min-height:31px;padding:0 5px;font-size:12px;background:#95bfea0f;color:#cedeea;border-color:transparent;border-radius:8px}
+#voyage #ring-choices button:hover{color:var(--a);border-color:#9effeb44}
+#ring-pilot{position:absolute;top:calc(var(--top) + 57px);right:var(--vp);display:grid;grid-template-columns:repeat(3,54px);gap:5px}
+#voyage #ring-pilot button{padding:0;min-height:45px;touch-action:none}
+#voyage #ring-pilot button:active{color:#141f2b;background:#9affee}
+@media(max-width:700px){
+  #ring-instrument{width:min(265px,100% - 2 * var(--vp));top:calc(var(--top) + 54px);padding:7px 10px}
+  #ring-instrument>div{font-size:11px}
+  #ring-profile-holder{height:25px}
+  #voyage:has(#ring-pilot:not([hidden])) #ring-instrument{display:none}
+  #ring-pilot{top:calc(var(--top) + 57px)}
+}
+@media(max-height:610px){
+  #ring-instrument{width:224px;top:calc(var(--top) + 48px);padding:6px 9px}
+  #ring-instrument>div{font-size:10px}
+  #ring-instrument #ring-choices{display:none}
+  #ring-profile-holder{height:20px}
+  #ring-pilot{top:calc(var(--top) + 43px)}
+}
+@media(max-height:395px){
+  #ring-instrument{padding:6px 9px}
+  #ring-instrument #ring-profile-holder{display:none}
+  #voyage #ring-pilot button{min-height:35px}
+}

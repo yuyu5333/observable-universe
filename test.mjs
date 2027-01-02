@@ -7,6 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 import { strict as assert } from 'node:assert';
 import {sites} from './catalog/mars/windows.mjs';
 import {makeSuitKit} from './catalog/models/suit-kit.mjs';
+import './test/voyages.mjs';
 
 {
   const kit=makeSuitKit();
@@ -68,7 +69,7 @@ assert.equal(new Set(elementIds).size,elementIds.length,'HTML identifiers must b
 }
 const {bundles,renderBundle}=await import(new URL('web/entries.mjs',import.meta.url));
 const startup=Array.from(html.matchAll(/<(?:link rel="stylesheet" href|script defer src)="(web\/[\w.-]+)\?/g),m=>m[1]);
-assert.deepEqual(startup,Object.keys(bundles).filter(f=>!['web/landings.js','web/ingenuity.js','web/depot.js','web/phobos.js','web/navcam.js','web/interstellar.js','web/mars-flight.js','web/lunar-flight.js'].includes(f)),'load the five startup files once and in order');
+assert.deepEqual(startup,['web/atlas.css','web/sky.js','web/moon.js','web/missions.js','web/explore.js'],'load the five startup files once and in order');
 assert.match(html,/<script data-terrain="web\/mars-flight\.js\?v=[a-f0-9]+"><\/script>/);
 assert.match(html,/<script data-terrain="web\/interstellar\.js\?v=[a-f0-9]+"><\/script>/);
 assert.match(html,/<script data-terrain="web\/landings\.js\?v=[a-f0-9]+"><\/script>/);
@@ -3241,6 +3242,11 @@ function checkAtlas() {
     assert.deepEqual(visit.jove.layout,[0,0,0,1,0,0,0]);
   }
   location.hash='#visit=saturn&ring=119000';restore();updateHud(0);
+  assert.equal(visitDestination()?.id,'rings','Saturn leads directly to the selected part of the rings');
+  assert.equal(typeof $('#ring-dive').onclick,'function');
+  search.value='ring flight';listMatches();
+  assert.equal(results[0]?.id,'rings');
+  closeSearch();
   assert.equal(visit.ring,119000);
   assert(visitHash().includes('&ring=119000'));
   assert($('#ring-feature').textContent.includes('Cassini'));
@@ -3269,6 +3275,7 @@ function checkAtlas() {
   assert.equal($('#ring-blocked').textContent,'6.5% blocked');
   flags.model=false;updateHud(0);
   assert(!$('#ring-values').hidden&&$('#ring-angles').hidden,'read the profile independently of the lighting model');
+  assert(!visitDestination(),'no modeled flight when only measurements are enabled');
   const priorProfile=window.PPS_SATURN;
   window.PPS_SATURN=null;ringMaps.failed=ringMaps.requested=true;updateHud(0);
   assert($('#ring-values').hidden&&!$('#ring-status').hidden&&$('#ring-status').textContent.includes('unavailable'),

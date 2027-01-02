@@ -6,6 +6,8 @@ The atlas opens in a slow orbit around the **Milky Way**. Drag to take control, 
 
 ## A few places to start
 
+[Fly through Saturn’s rings](https://yuyu5333.github.io/observable-universe/#flight=rings) or [start inside the A ring](https://yuyu5333.github.io/observable-universe/#flight=rings&ring=128000&t=52&play=0). Drag to look around, scrub to change time, and select **Fly free** to steer among the ice. The **Data & model** panel compares the Cassini and Voyager 2 measurements with the simulated view.
+
 Choose **Explore** beside the search box to browse black holes, the hypothetical wormhole and multiple star systems. The information button beside each name opens the measurements, assumptions and sources.
 
 | Destination | Try this |

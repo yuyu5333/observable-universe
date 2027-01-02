@@ -7,11 +7,11 @@
 <meta name="theme-color" content="#050811">
 <meta name="description" content="Orbit the Milky Way, fly into Andromeda through real stellar surveys, and zoom out to the observable horizon in a continuous 3D atlas.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 46'%3E%3Crect width='46' height='46' rx='11' fill='%23040914'/%3E%3Cg fill='none' stroke-width='2'%3E%3Ccircle cx='23' cy='23' r='15.5' stroke='white'/%3E%3Cellipse cx='23' cy='23' rx='23' ry='6.5' transform='rotate(-38 23 23)' stroke='%2372e7e1'/%3E%3C/g%3E%3Cpath fill='white' d='M23 12L26 20L34 23L26 26L23 34L20 26L12 23L20 20Z'/%3E%3Ccircle cx='36' cy='12.5' r='3' fill='white'/%3E%3C/svg%3E">
-<link rel="preload" as="script" href="web/sky.js?v=d8cf1eddf279">
+<link rel="preload" as="script" href="web/sky.js?v=0ccc359f100d">
 <link rel="preload" as="script" href="web/moon.js?v=8571233032c4">
-<link rel="preload" as="script" href="web/missions.js?v=ebe8269af783">
-<link rel="preload" as="script" href="web/explore.js?v=fff02a58d98c">
-<link rel="stylesheet" href="web/atlas.css?v=76d239024b06">
+<link rel="preload" as="script" href="web/missions.js?v=ca4e65eca6f2">
+<link rel="preload" as="script" href="web/explore.js?v=537242d5d483">
+<link rel="stylesheet" href="web/atlas.css?v=6f93b6974f80">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -92,9 +92,14 @@
         <i data-icon="play"></i><span>Play flight</span><small id="sunrise-length"></small>
       </button>
     </div>
+    <div class="local-flights">
     <button id="walk-pick" aria-haspopup="dialog" aria-controls="walk-picker" aria-label="Landings · Moon, Mars and Proxima b">
       <i data-icon="walk"></i><span>Landings</span><small>Moon · Mars · Proxima b</small><i data-icon="step"></i>
     </button>
+    <button id="voyage-pick" aria-haspopup="dialog" aria-controls="voyage" aria-label="Fly through Saturn’s rings">
+      <i data-icon="orbit"></i><span>Ring dive</span>
+    </button>
+    </div>
   </div>
   <figure id="eht-figure" hidden>
     <img hidden id="eht-sgr-a" alt="Event Horizon Telescope reconstruction of Sagittarius A*" data-map="catalog/eht/sgr-a-9588fabe12de.jpg">
@@ -179,6 +184,7 @@
         <button id="ring-oblique" title="View the rings at an angle">Oblique</button>
         <button id="ring-edge" title="Look along the ring plane">Edge-on</button>
         <button id="ring-pole" title="Look down from the north pole">Pole</button>
+        <button id="ring-dive" title="Fly into the selected ring" aria-haspopup="dialog" aria-controls="voyage">Dive in</button>
       </div>
       <div id="ring-heading"><span>VOYAGER 2 · PPS</span><button id="ring-toggle" aria-controls="ring-values" aria-expanded="false">Inspect rings</button></div>
       <p id="ring-status" role="status" hidden></p>
@@ -952,6 +958,44 @@
     </div>
   </section>
 </main>
+<dialog id="voyage" aria-labelledby="voyage-title">
+  <canvas id="voyage-view" tabindex="0" aria-label="Drag to look around. Space pauses the flight. Use the timeline to fly in either direction." hidden></canvas>
+  <div class="voyage-top">
+    <button id="voyage-close"><i data-icon="close"></i><span id="voyage-home">Atlas</span></button>
+    <strong id="voyage-title">Flight</strong>
+    <button id="voyage-info" aria-label="Data and model" aria-expanded="false" aria-controls="voyage-notes"><i data-icon="info"></i><span>Data &amp; model</span></button>
+    <button id="voyage-hide" aria-label="Hide interface" title="Hide interface · I"><i data-icon="eye"></i></button>
+  </div>
+  <div id="voyage-loading" role="status" hidden><span></span><button id="voyage-retry">Retry</button></div>
+  <div id="voyage-hud" hidden>
+    <div id="voyage-tools"></div>
+    <div id="voyage-bottom">
+      <div id="voyage-now">
+        <div><small id="voyage-kind"></small><h2 id="voyage-scene" aria-live="polite"></h2>
+          <p id="voyage-facts"></p></div>
+        <div id="voyage-actions">
+          <button id="voyage-extra" hidden></button>
+          <button id="voyage-center" title="Reset view · R" aria-label="Reset view"><i data-icon="locate"></i></button>
+        </div>
+      </div>
+      <div id="voyage-controls">
+        <button id="voyage-play"></button>
+        <div id="voyage-line">
+          <input type="range" min="0" step="0.01" id="voyage-time" aria-label="Flight time">
+          <div id="voyage-marks" aria-hidden="true"></div>
+        </div>
+        <output id="voyage-clock" aria-live="off" for="voyage-time"></output>
+        <button id="voyage-speed" title="Change playback speed">1×</button>
+      </div>
+      <div id="voyage-stops" role="group" aria-label="Flight chapters"></div>
+    </div>
+    <section id="voyage-notes" hidden aria-label="Data and controls" class="panel">
+      <button id="voyage-dismiss" aria-label="Close data and controls"><i data-icon="close"></i></button>
+      <div id="voyage-source"></div>
+    </section>
+  </div>
+  <button id="voyage-reveal" hidden aria-label="Show interface"><i data-icon="eye"></i></button>
+</dialog>
 <dialog id="walk-picker" class="panel" aria-labelledby="walk-title">
   <div class="modal-head">
     <h2 id="walk-title">Landings<span> and replays</span></h2>
@@ -1044,7 +1088,7 @@
     <p>Choose <b>Moons</b> to follow Jupiter’s four Galilean moons. Pick a moon and choose <b>Locate</b> to center a named feature. On Europa, Ganymede and Callisto, select <b>Close-up</b> to inspect the original map grid. The scale bar shows surface distance near the center.</p>
     <p>Over Pwyll crater on Europa, toggle <b>E6</b> to compare Galileo’s sixth orbit with the regional mosaic at the same location. Choose <b>Step back</b> to see the rays around the impact.</p>
     <p>Choose <b>Transit</b> to replay three shadows crossing Jupiter. The time buttons restore the view from Earth. Upper labels identify moons and lower labels identify their shadows. Tap a label to follow that moon.</p>
-    <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile.</p>
+    <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile. With simulations enabled, choose <b>Dive in</b> to follow the selected radius through the ring plane. Choose <b>Fly free</b> near the ice to take control.</p>
     <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit four landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
     <p>Choose <b>Landings</b> from the Milky Way to visit the Moon, Mars or a simulated Proxima b. Press the play button with a duration on a landing card to fly from the Milky Way. The Earth flight also offers <b>Land at Apollo 11</b> near the Moon. Choose <b>Olympus descent</b> or <b>Proxima dawn</b> for a shorter arrival. Drag the timeline to pause at a particular moment or steer to take control. On Mars or Proxima b, press <b>N</b> and choose <b>Fly here</b> to travel to another point. On the Moon or Mars choose <b>Land here</b> from orbit to descend at your target. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
     <p>Press <b>P</b> for the helmet light or <b>B</b> for a suit view on foot. Choose <b>Wave</b> or press <b>J</b> to pose for the camera. Near Perseverance, <b>V</b> switches to the mast. Try <b>Space</b> for stereo or <b>1–4</b> to inspect the hardware. Open the Mars map with <b>N</b> or the rover log with <b>M</b> at Jezero.</p>
@@ -1126,6 +1170,7 @@
     </div>
     <h3>Saturn</h3>
     <div id="saturn-evidence">
+      <p><b class="ev-obs">Observed</b> · During the dive, the instrument reads a second scan. Cassini VIMS recorded Gamma Crucis through Saturn’s rings in 2008. The <a href="https://pds-rings.seti.org/holdings/volumes/COVIMS_8xxx/COVIMS_8001/data/VIMS_2008_290_GAMCRU_I_TAU_01KM.LBL">1 km product</a> includes limits and interpolation flags. The individual ice particles and the passage between them are simulated.</p>
       <p><b class="ev-obs">Observed</b> · Voyager 2 measured the changing light of Delta Scorpii through Saturn’s rings in 1981. The <a href="https://pds-rings.seti.org/voyager/pps/profiles.html">PDS Ring-Moon Systems Node</a> provides the stellar occultation profile.</p>
       <p><b class="ev-inf">Derived</b> · The plot shows the fraction of light blocked along the ring normal. The readout gives normal optical depth τ and the published 68% limits every 5 km. Negative estimates reflect noise. Opaque samples have no finite depth estimate. <a href="https://pds-rings.seti.org/saturn/saturn_rings_table.html">Ring boundaries</a> are approximate.</p>
       <p><b class="ev-sim">Simulated</b> · The main rings repeat this single profile around an oblate planet. The <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/saturnfact.html">polar and equatorial radii</a> set the proportions. Colors, bands, season, light and shadow are illustrative.</p>
@@ -1400,10 +1445,12 @@
 <script data-terrain="catalog/walk/apollo-11.js?v=3b03f5e61b7d"></script>
 <script data-terrain="catalog/walk/change-4.js?v=4db3fd89c19b"></script>
 <script data-terrain="catalog/walk/change-6.js?v=cce2446221ef"></script>
-<script defer src="web/sky.js?v=d8cf1eddf279"></script>
+<script defer src="web/sky.js?v=0ccc359f100d"></script>
 <script defer src="web/moon.js?v=8571233032c4"></script>
-<script defer src="web/missions.js?v=ebe8269af783"></script>
-<script defer src="web/explore.js?v=fff02a58d98c"></script>
+<script defer src="web/missions.js?v=ca4e65eca6f2"></script>
+<script defer src="web/explore.js?v=537242d5d483"></script>
+<script data-terrain="web/voyage.js?v=a3cd438aa20f"></script>
+<script data-terrain="web/rings.js?v=003472cbc102"></script>
 <script data-terrain="web/landings.js?v=17e18670f05a"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>
