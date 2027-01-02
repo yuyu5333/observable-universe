@@ -64,7 +64,12 @@ function lensTable(){
 
 let lensTexture;
 function lensField(){
-  if(lensTexture)return lensTexture;
+  const build=lensFieldJob();
+  if(build)while(!build()){}
+  return lensTexture;
+}
+function lensFieldJob(){
+  if(lensTexture)return null;
   const random=rng(481133);
   const lut=Float32Array.from({length:65536},random);
   function grain(x,y,n=256){
@@ -75,35 +80,47 @@ function lensField(){
   // Four periodic fields keep the polar seams closed. The channels encode
   // gas streaks, diffuse emission, dust and synthetic background stars.
   const w=1024,h=512,pixels=new Uint8Array(4*w*h);
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-    const k=4*(j*w+i),x=i/w,y=j/h;
-    // Broad eddies shear the small bright filaments. A fixed radial cut
-    // through the texture should never read as concentric circular rings.
-    const drift=grain(x*8+3*y,y*17,8)-.5;
-    const curl=grain(x*16+drift+y*3,42*y+drift*2,16)-.5;
-    const a=x+y*.38+curl*.019,b=y+drift*.061+curl*.012;
-    const band=grain(a*8,b*32,8),wake=grain(a*16,b*83+band,16);
-    const jet=grain(a*32,182*b+wake*.85,32);
-    const fine=grain(a*64,398*b+jet,64);
-    pixels[k]=round(255*clamp(.34*band+.25*wake+.26*jet+.15*fine+.22*drift));
-    const gas=grain(x*8,y*4,8)-.5;
-    const u=x*16+gas*2.7,v=y*8+gas*1.9;
-    const body=grain(u,v,16),cloud=grain(4*u+body,v*4+body,64);
-    const haze=grain(8*u,8*v+cloud,128);
-    pixels[k+1]=round(255*(.34*(gas+.5)+body*.35+cloud*.19+haze*.12));
-    pixels[k+2]=round(255*(.42*cloud+.34*haze+.24*grain(u*16+cloud,v*16)));
-  }
-  for(let i=0;i<7200;i++){
-    const x=floor(random()*w),y=floor(random()*h),f=random()**5;
-    const value=.12+f*.88;
-    const extent=f>.63?4:0;
-    for(let dy=-extent;dy<=extent;dy++)for(let dx=-extent;dx<=extent;dx++){
-      const k=4*((y+dy)*w+((x+dx)&(w-1)))+3;
-      if(k<0||k>=pixels.length)continue;
-      pixels[k]=max(pixels[k],round(255*value/(1+3*(dx*dx+dy*dy))));
+  function fill(first,limit){
+    for(let j=first;j<limit;j++)for(let i=0;i<w;i++){
+      const k=4*(j*w+i),x=i/w,y=j/h;
+      // Broad eddies shear the small bright filaments. A fixed radial cut
+      // through the texture should never read as concentric circular rings.
+      const drift=grain(x*8+3*y,y*17,8)-.5;
+      const curl=grain(x*16+drift+y*3,42*y+drift*2,16)-.5;
+      const a=x+y*.38+curl*.019,b=y+drift*.061+curl*.012;
+      const band=grain(a*8,b*32,8),wake=grain(a*16,b*83+band,16);
+      const jet=grain(a*32,182*b+wake*.85,32);
+      const fine=grain(a*64,398*b+jet,64);
+      pixels[k]=round(255*clamp(.34*band+.25*wake+.26*jet+.15*fine+.22*drift));
+      const gas=grain(x*8,y*4,8)-.5;
+      const u=x*16+gas*2.7,v=y*8+gas*1.9;
+      const body=grain(u,v,16),cloud=grain(4*u+body,v*4+body,64);
+      const haze=grain(8*u,8*v+cloud,128);
+      pixels[k+1]=round(255*(.34*(gas+.5)+body*.35+cloud*.19+haze*.12));
+      pixels[k+2]=round(255*(.42*cloud+.34*haze+.24*grain(u*16+cloud,v*16)));
     }
   }
-  return lensTexture={w,h,pixels};
+  function stars(){
+    for(let i=0;i<7200;i++){
+      const x=floor(random()*w),y=floor(random()*h),f=random()**5;
+      const value=.12+f*.88;
+      const extent=f>.63?4:0;
+      for(let dy=-extent;dy<=extent;dy++)for(let dx=-extent;dx<=extent;dx++){
+        const k=4*((y+dy)*w+((x+dx)&(w-1)))+3;
+        if(k<0||k>=pixels.length)continue;
+        pixels[k]=max(pixels[k],round(255*value/(1+3*(dx*dx+dy*dy))));
+      }
+    }
+  }
+  let first=0;
+  return ()=>{
+    if(lensTexture)return true;
+    const limit=min(h,first+8);
+    fill(first,limit);first=limit;
+    if(limit<h)return false;
+    stars();lensTexture={w,h,pixels};
+    return true;
+  };
 }
 
 // Canvas counterpart of the lens shader. Screen x points right, y up.

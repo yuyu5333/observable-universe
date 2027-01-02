@@ -4,7 +4,7 @@
 const voyageRoutes=[
   {id:'rings',name:'Saturn’s rings',kind:'Flight',en:'Dive into the ice · Cassini and Voyager 2',
     aliases:['Saturn rings','Ring flight','Cassini Division','Encke Gap','Fly through the rings'],
-    back:'Saturn',destination:'visit=saturn',
+    back:'Saturn',destination:'visit=saturn',prepare:()=>window.saturnBandsJob(),
     ready:()=>typeof createRingFlight==='function',create:s=>createRingFlight(s)},
   {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
     aliases:['67P','Comet','Ride a comet','Rosetta','Philae','Churyumov-Gerasimenko'],
@@ -16,7 +16,7 @@ const voyageRoutes=[
     ready:()=>typeof createStarFlight==='function',create:s=>createStarFlight(s)},
   {id:'infall',name:'Black hole plunge',kind:'Flight',en:'Fall through the horizon · Sgr A* or M87*',
     aliases:['Fall into a black hole','Plunge','Event horizon','Black hole flight','Photon sphere','Schwarzschild'],
-    back:'Sgr A*',destination:'visit=sgr-a',
+    back:'Sgr A*',destination:'visit=sgr-a',prepare:()=>lensFieldJob(),
     ready:()=>typeof createInfallFlight==='function',create:s=>createInfallFlight(s)}
 ];
 let voyage=null;
@@ -89,7 +89,10 @@ function requestVoyage(route,h=new URLSearchParams(),deep=false){
   const modules=[needSurfaceScript('voyage',()=>typeof beginVoyage==='function'),
     needSurfaceScript(route.id,route.ready)];
   if(ring)modules.push(ringProfileRequest());
-  return Promise.all(modules).then(()=>{
+  return Promise.all(modules).then(async()=>{
+    if(voyage!==s)return;
+    const step=route.prepare?.();
+    if(step)await prepareVoyageTexture(()=>voyage===s,step);
     if(voyage===s)beginVoyage(s);
   }).catch(error=>{
     if(voyage===s){

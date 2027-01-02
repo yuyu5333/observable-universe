@@ -1190,3 +1190,41 @@ load('catalog/saturn/profile.js');
     assert(infallLensShader.includes('textureGrad(atlas'),'Filter periodic longitude at the disk seam');
   }`);
 }
+
+{
+  const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const atlas={},document={createElement:()=>({
+    getContext:()=>({createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)})})
+  })};
+  new Function('window','document',read('src/solar/planets.js'))(atlas,document);
+  assert.equal(typeof atlas.saturnBandsJob,'function','Allow large flight textures to yield to input');
+  function finish(step){
+    let count=0;
+    while(!step())assert(++count<=150);
+    assert(count>10);
+  }
+  const partial=atlas.saturnBandsJob();
+  assert.equal(partial(),false);
+  finish(atlas.saturnBandsJob());
+  const saturn=atlas.bodyAtlas('saturn').data;
+  assert.equal(hash(saturn),'3ae9d6bf560d5aeb3578b6451d693fff40f9c979f7285567b8dfc81d6a8ff245');
+  assert.equal(atlas.saturnBandsJob(),null,'Never repeat completed texture work');
+  const gravity=new Function(read('src/core/engine.js')+read('src/gravity/lensing.js')+
+    '\nreturn {lensField,lensFieldJob};')();
+  finish(gravity.lensFieldJob());
+  assert.equal(hash(gravity.lensField().pixels),'27cd4d04561673206fe20039862a68087ee1a711c45a01d1ad5ec3f1c7fb6cd5');
+  assert.equal(gravity.lensFieldJob(),null);
+  let clock=0,called=0,throttled=0;
+  const player=run('prepareVoyageTexture');
+  const active=()=>true;
+  env.performance={now:()=>clock};
+  env.scheduler={yield:async()=>{throttled++}};
+  await player(active,()=>{clock+=1;return ++called===28});
+  assert.equal(called,28);
+  assert(throttled>=2&&throttled<8);
+  called=throttled=0;
+  await player(()=>!throttled,()=>{clock+=1;return ++called>28});
+  assert(called<12&&called>0&&throttled===1,'Dropping a flight cancels remaining preparation');
+  assert(read('src/voyages/launch.js').includes('prepareVoyageTexture'));
+  console.log('Cancelable cold-start rendering preserves Saturn and lens textures byte for byte.');
+}

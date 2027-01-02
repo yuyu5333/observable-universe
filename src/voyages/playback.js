@@ -25,3 +25,16 @@ function voyageChapter(chapters,time){
   while(i+1<chapters.length&&chapters[i+1][0]<=time)i++;
   return i;
 }
+
+// A cold start can include two million texture bytes. Keep the close
+// button responsive, and drop unfinished rows when the user leaves.
+async function prepareVoyageTexture(active,step){
+  while(active()){
+    const deadline=performance.now()+7;
+    do{
+      if(step())return;
+    }while(performance.now()<deadline);
+    if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+    else await new Promise(resolve=>setTimeout(resolve,0));
+  }
+}

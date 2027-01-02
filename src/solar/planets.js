@@ -68,11 +68,9 @@
     return c.getImageData(0,0,720,360).data;
   }
 
-  function texture(id, size, panorama=false) {
-    const c = surface(size), image = c.createImageData(size,size), data = image.data;
-    const mask = id === 'earth' ? continents() : null;
+  function textureRows(id,size,panorama,mask,data,first,limit) {
     const half = size/2;
-    for (let j=0; j<size; j++) for(let i=0; i<size; i++) {
+    for (let j=first; j<limit; j++) for(let i=0; i<size; i++) {
       const x = (i+.5)/half-1, y = (j+.5)/half-1;
       const rr = panorama?0:x*x+y*y;
       if (rr>1) continue;
@@ -173,6 +171,29 @@
       }
       data[k]=r; data[k+1]=g; data[k+2]=b; data[k+3]=255*clamp((1-rr)*half*.5);
     }
+  }
+  // Flight entry can prepare rows between input tasks. Publish only a
+  // complete atlas, using the same pixels as a synchronous planet visit.
+  window.saturnBandsJob = () => {
+    const size=768,key='saturn-map';
+    if(cache.has(key))return null;
+    const data=new Uint8ClampedArray(size*size*4);
+    let first=0;
+    return ()=>{
+      if(cache.has(key))return true;
+      const limit=Math.min(first+12,size);
+      textureRows('saturn',size,true,null,data,first,limit);
+      first=limit;
+      if(limit<size)return false;
+      cache.set(key,new Uint32Array(data.buffer));
+      return true;
+    };
+  };
+  function texture(id, size, panorama=false) {
+    const c = surface(size), image = c.createImageData(size,size);
+    const mask = id === 'earth' ? continents() : null;
+    const half = size/2;
+    textureRows(id,size,panorama,mask,image.data,0,size);
     if(panorama)return new Uint32Array(image.data.buffer);
     c.putImageData(image,0,0);
     if (id==='mercury') {
