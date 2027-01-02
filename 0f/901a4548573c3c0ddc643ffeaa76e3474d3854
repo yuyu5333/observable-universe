@@ -1,0 +1,43 @@
+src/gravity/lensing.js
+  s_47f679b77beba2::t_e863afe61ce99a 85-101,104-112
+  s_47f679b77beba2::t_f43fd2b87c47d1 67-72,83-84,103,115-123
+src/voyages/playback.js
+  s_47f679b77beba2::t_477007e9978c69 28-40
+index.html
+  s_47f679b77beba2::t_27a258c0d7955e 10,13,1479,1482-1483
+src/solar/planets.js
+  s_47f679b77beba2::t_f43fd2b87c47d1 71,73,174-196
+test/voyages.mjs
+  s_47f679b77beba2::t_9597728959870c 1193-1230
+src/voyages/launch.js
+  s_47f679b77beba2::t_f43fd2b87c47d1 7,19,92-95
+web/explore.js
+  s_47f679b77beba2::t_6b8a5d07b30a5a 9,21,94-97,607-612,623-641,643-652,655-663
+web/sky.js
+  s_47f679b77beba2::t_019754bdbb1764 1422,1424,1525-1547
+web/voyage.js
+  s_47f679b77beba2::t_a5748928598651 251-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "0f901a4548573c3c0ddc643ffeaa76e3474d3854",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_27a258c0d7955e": 68,
+    "t_477007e9978c69": 68,
+    "t_9597728959870c": 68,
+    "t_e863afe61ce99a": 68,
+    "t_f43fd2b87c47d1": 68
+  }
+}
