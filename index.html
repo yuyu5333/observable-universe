@@ -10,8 +10,8 @@
 <link rel="preload" as="script" href="web/sky.js?v=6919520b15da">
 <link rel="preload" as="script" href="web/moon.js?v=8571233032c4">
 <link rel="preload" as="script" href="web/missions.js?v=93c060b5ae32">
-<link rel="preload" as="script" href="web/explore.js?v=5a2cac43bd22">
-<link rel="stylesheet" href="web/atlas.css?v=1d1d648c8840">
+<link rel="preload" as="script" href="web/explore.js?v=515109d0576a">
+<link rel="stylesheet" href="web/atlas.css?v=c8b7aa6a412c">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -966,7 +966,7 @@
   <div id="voyage-cards">
     <button data-voyage="rings" aria-label="Fly through Saturn’s rings">
       <img alt="" data-map="catalog/voyages/rings-fcccd1cc812b.jpg" width="524" height="262" decoding="async">
-      <span><b>Saturn’s rings</b><small>Steer between chunks of ice.</small></span>
+      <span><b>Saturn’s rings</b><small>Fly past ice and ring moons.</small></span>
       <em><i data-icon="play"></i>1:26</em>
     </button>
     <button data-voyage="comet" aria-label="Ride comet 67P">
@@ -986,6 +986,20 @@
     </button>
   </div>
 </dialog>
+<img id="iss-N1863267232_1" hidden alt="" data-map="catalog/saturn/iss/N1863267232_1-9f4550594565.jpg" decoding="async">
+<img id="iss-N1863267280_1" hidden alt="" data-map="catalog/saturn/iss/N1863267280_1-6713f8c4f9aa.jpg" decoding="async">
+<img id="iss-N1863267342_1" hidden alt="" data-map="catalog/saturn/iss/N1863267342_1-c3ff5242d9a4.jpg" decoding="async">
+<img id="iss-N1867604117_1" hidden alt="" data-map="catalog/saturn/iss/N1867604117_1-404cfac74dd1.jpg" decoding="async">
+<img id="iss-N1867604259_1" hidden alt="" data-map="catalog/saturn/iss/N1867604259_1-53a98fe382da.jpg" decoding="async">
+<img id="iss-N1867604433_1" hidden alt="" data-map="catalog/saturn/iss/N1867604433_1-cf4620f84c58.jpg" decoding="async">
+<img id="iss-N1867604488_1" hidden alt="" data-map="catalog/saturn/iss/N1867604488_1-2d39bd09f6cb.jpg" decoding="async">
+<img id="iss-N1867604558_1" hidden alt="" data-map="catalog/saturn/iss/N1867604558_1-6b1f6f1772e6.jpg" decoding="async">
+<img id="iss-N1867604614_1" hidden alt="" data-map="catalog/saturn/iss/N1867604614_1-d6d5bab9ce20.jpg" decoding="async">
+<img id="iss-N1867604669_1" hidden alt="" data-map="catalog/saturn/iss/N1867604669_1-8beb7d35f362.jpg" decoding="async">
+<img id="iss-N1867606181_1" hidden alt="" data-map="catalog/saturn/iss/N1867606181_1-77c69eec9295.jpg" decoding="async">
+<img id="iss-N1867606229_1" hidden alt="" data-map="catalog/saturn/iss/N1867606229_1-756c8d427721.jpg" decoding="async">
+<img id="ring-image-pan" hidden alt="" data-map="catalog/saturn/pia21436-262cc4a65601.jpg" decoding="async">
+<img id="ring-image-daphnis" hidden alt="" data-map="catalog/saturn/pia21056-d92523c6a61e.jpg" decoding="async">
 <img id="cassini-plate" hidden alt="" data-map="catalog/saturn/pia06175-c24b81b30b61.jpg" decoding="async">
 <dialog id="voyage" aria-labelledby="voyage-title">
   <canvas id="voyage-view" tabindex="0" aria-label="Drag to look around. Space pauses the flight. Use the timeline to fly in either direction." hidden></canvas>
@@ -1121,6 +1135,7 @@
     <p>Choose <b>Journeys</b> on the Milky Way screen or the stars button in a journey. On <b>Comet 67P</b>, tap the nucleus to board and drag to look around. Switch to <b>Orbit</b> and tap the path to travel in time. <b>Data &amp; model</b> explains the OSIRIS reconstruction, JPL orbit and simulated jets.</p>
     <p>Choose <b>A star’s life</b> in Journeys or <b>Life cycle</b> at the Sun. Switch the initial mass, choose <b>Core</b> to see central composition, or open <b>H–R</b> to compare one MIST track with stars from Gaia DR3. Tap a star to see its estimates. Tap the line to visit that stage. At 15 M☉, <b>Finale</b> leads into a possible explosion after the model ends.</p>
     <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile. With simulations enabled, choose <b>Dive in</b> to follow the selected radius through the ring plane. Choose <b>Fly free</b> near the ice to take control.</p>
+    <p>In the rings, open <b>Photo</b> to trace a band in Cassini’s panorama. Select <b>Moons</b> to visit <b>Pan</b> and <b>Daphnis</b>. Switch between the simulated <b>Flyby</b> and <b>Cassini</b> for the spacecraft trajectory. Open <b>Photo</b> there and choose <b>Compare frames</b> to drag a divider over a camera exposure and its simulated view.</p>
     <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit four landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
     <p>Choose <b>Landings</b> from the Milky Way to visit the Moon, Mars or a simulated Proxima b. Press the play button with a duration on a landing card to fly from the Milky Way. The Earth flight also offers <b>Land at Apollo 11</b> near the Moon. Choose <b>Olympus descent</b> or <b>Proxima dawn</b> for a shorter arrival. Drag the timeline to pause at a particular moment or steer to take control. On Mars or Proxima b, press <b>N</b> and choose <b>Fly here</b> to travel to another point. On the Moon or Mars choose <b>Land here</b> from orbit to descend at your target. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
     <p>Press <b>P</b> for the helmet light or <b>B</b> for a suit view on foot. Choose <b>Wave</b> or press <b>J</b> to pose for the camera. Near Perseverance, <b>V</b> switches to the mast. Try <b>Space</b> for stereo or <b>1–4</b> to inspect the hardware. Open the Mars map with <b>N</b> or the rover log with <b>M</b> at Jezero.</p>
@@ -1480,12 +1495,15 @@
 <script defer src="web/sky.js?v=6919520b15da"></script>
 <script defer src="web/moon.js?v=8571233032c4"></script>
 <script defer src="web/missions.js?v=93c060b5ae32"></script>
-<script defer src="web/explore.js?v=5a2cac43bd22"></script>
-<script data-terrain="web/voyage.js?v=35fe69b1a523"></script>
-<script data-terrain="web/rings.js?v=cdb81f03947d"></script>
+<script defer src="web/explore.js?v=515109d0576a"></script>
+<script data-terrain="web/voyage.js?v=61f088f5a48e"></script>
+<script data-terrain="web/rings.js?v=8adba2d26fa4"></script>
+<script data-terrain="web/gaps.js?v=b3a7c61def43"></script>
+<script data-terrain="web/ring-pan.js?v=5d32dbc7a993"></script>
+<script data-terrain="web/ring-daphnis.js?v=02d247558637"></script>
 <script data-terrain="web/infall.js?v=7c120aa089b0"></script>
 <script data-terrain="web/star.js?v=16bec8a84b05"></script>
-<script data-terrain="web/comet.js?v=8811aab82d0d"></script>
+<script data-terrain="web/comet.js?v=68db4c0e5cac"></script>
 <script data-terrain="web/landings.js?v=17e18670f05a"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>
 <script data-survey="catalog/m31-hst/phat.js?v=39706b4b913f"></script>

@@ -2778,7 +2778,7 @@ body:has(#voyage[open]) #m31-entry{display:none}
 #ring-flight-range{height:44px;margin:0;width:100%;opacity:0;cursor:ew-resize;touch-action:none}
 #ring-profile-holder:focus-within{outline:2px solid var(--a);outline-offset:3px}
 #ring-choices{margin-top:7px}
-#voyage #ring-choices button{flex:1;min-width:27px;min-height:31px;padding:0 5px;font-size:12px;background:#95bfea0f;color:#cedeea;border-color:transparent;border-radius:8px}
+#voyage #ring-choices button{flex:1 0 auto;min-width:23px;min-height:32px;padding:0 3px;font-size:11px;background:#95bfea0f;color:#cedeea;border-color:transparent;border-radius:8px}
 #voyage #ring-choices button:hover{color:var(--a);border-color:#9effeb44}
 #ring-pilot{position:absolute;top:calc(var(--top) + 57px);right:var(--vp);display:grid;grid-template-columns:repeat(3,54px);gap:5px}
 #voyage #ring-pilot button{padding:0;min-height:45px;touch-action:none}
@@ -2805,12 +2805,8 @@ body:has(#voyage[open]) #m31-entry{display:none}
 
 /* Optional Cassini photograph. Keep its touch targets separate from the
    flight controls and let the full-width radius track pan a narrow crop. */
-#ring-instrument .ring-measure{gap:6px}
+#ring-instrument .ring-measure{gap:4px}
 #ring-scan-tau{margin-right:auto}
-#voyage #ring-open-photo{
-  color:var(--a);font-size:12px;min-height:32px;padding:0 8px;gap:5px;
-  border-radius:8px;background:#73eadb0d;border-color:#9effeb35;
-}
 #ring-open-photo svg{width:15px;height:15px}
 #voyage #ring-open-photo:hover{background:#73eadb24}
 #ring-photo{
@@ -2895,7 +2891,7 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #ring-photo .plate-rail div{gap:4px}
   #ring-photo .plate-rail button{min-width:0;padding:0 6px;font-size:12px}
   #ring-photo .plate-rail button:nth-child(3){flex-grow:1.8}
-  #ring-photo .plate-rail button:last-child{flex-grow:1.4}
+  #ring-photo .plate-rail button:nth-last-child(-n+2){flex-grow:1.36}
   #ring-photo .plate-footer{font-size:11px;padding-top:10px}
   #ring-photo #plate-help{font-size:12px}
 }
@@ -2935,6 +2931,236 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #ring-photo .plate-readout{padding:1px 0 6px}
   #ring-photo .plate-footer{font-size:10px;padding-top:5px;line-height:1.3}
   #ring-photo .plate-frame{height:clamp(100px,100dvh - 212px,215px)}
+}
+
+#ring-photo #plate-meet{color:var(--a);border-color:#95ffe248;white-space:nowrap}
+@media(max-width:980px){
+  #ring-photo .plate-readout:has(#plate-meet:not([hidden])){gap:10px}
+  #ring-photo .plate-go:has(#plate-meet:not([hidden])) button{font-size:13px;padding:0 8px}
+  #ring-photo .plate-go:has(#plate-meet:not([hidden])) svg{display:none}
+}
+@media(max-width:740px){
+  #ring-photo .plate-go:has(#plate-meet:not([hidden])){gap:4px}
+  #ring-photo .plate-go:has(#plate-meet:not([hidden])) button{min-width:max-content;padding:0 5px;font-size:clamp(11px,3.25vw,13px)}
+  #ring-photo .plate-rail button:nth-child(n+3){padding:0 3px}
+}
+@media(max-width:530px){
+  #ring-photo .plate-rail button{flex-basis:auto;padding:0 4px}
+}
+@media(min-width:470px) and (max-width:710px) and (max-height:460px){
+  #plate-km span+span{display:block}
+  #plate-km span+span:before{display:none}
+  #ring-photo .plate-go:has(#plate-meet:not([hidden])) button{font-size:11px}
+  #ring-photo .plate-readout:has(#plate-meet:not([hidden])) h3{font-size:12px}
+}
+/* src/voyages/gap.css */
+/* Ring moon controls stay in the ring instrument until a model is ready. */
+#ring-scan-tau{font-size:11px;line-height:1.15}
+#voyage #ring-open-moons,#voyage #ring-open-photo{
+  min-width:49px;padding:0 6px;gap:4px;font-size:12px;min-height:33px;
+  border-radius:8px;border-color:#9effeb35;color:var(--a);background:#73eadb0d
+}
+#voyage #ring-open-moons:is(:hover,[aria-expanded=true]){background:#73eadb24}
+#ring-moon-list{
+  display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px
+}
+#voyage #ring-moon-list button{
+  flex-direction:column;align-items:flex-start;gap:2px;
+  padding:6px 9px;min-height:45px;border-radius:9px;text-align:left;
+  font-size:13px;background:linear-gradient(135deg,#25384fbd,#122133bd)
+}
+#voyage #ring-moon-list button:hover{border-color:#9effeb62}
+#ring-moon-list strong{font-weight:550}
+#ring-moon-list span{color:#acbfd4;font-size:11px}
+#gap-wait{
+  display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  width:max-content;max-width:calc(100% - 28px);font-size:14px;
+  z-index:1;pointer-events:auto;background:#081426f2
+}
+#gap-wait span{padding-left:5px}
+#gap-deck{
+  position:absolute;top:calc(var(--top) + 57px);left:var(--vp);
+  width:min(283px,100% - 2 * var(--vp));padding:6px;
+  background:linear-gradient(125deg,#081527dc,#0b1424ba);border-radius:15px
+}
+#gap-deck>div{
+  display:grid;grid-template-columns:1fr 1.12fr 1fr;align-items:center;gap:4px
+}
+#gap-deck>div+div{border-top:var(--edge);margin-top:5px;padding-top:5px}
+#voyage #gap-deck>div button{
+  padding:0 5px;min-height:35px;border-radius:9px;font-size:13px;gap:5px
+}
+#voyage #gap-deck>div button:not([aria-pressed=true],:hover){
+  color:#c7d7ea;background:#1320333b;border-color:transparent
+}
+#gap-image svg{width:16px;height:16px}
+#gap-capture{
+  pointer-events:auto;overscroll-behavior:contain;width:min(890px,100vw - 32px);margin:auto;
+  max-width:none;max-height:calc(100dvh - 24px);padding:14px 20px 18px;
+  color:#eff5ff;background:linear-gradient(145deg,#142137,#0a1121 70%);border-radius:18px
+}
+#gap-capture::backdrop{background:#010711c2;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+#gap-capture>div,#gap-capture figure div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#gap-capture h2{margin:0;font-weight:550;letter-spacing:-.03em;font-size:clamp(18px,2.5vw,26px)}
+#voyage #gap-close-image{padding:0}
+#gap-capture figure{margin:12px 0;display:grid;place-items:center;background:#02050a;border-radius:10px;overflow:hidden}
+#gap-capture img{display:block;max-width:100%;max-height:min(68dvh,100dvh - 205px);object-fit:contain}
+#gap-capture figure div{min-height:150px;font-size:14px}
+#gap-caption{font-size:14px;line-height:1.5;margin:8px 0;color:#d1dfed}
+#gap-capture a{display:inline-block;color:var(--a);font-size:13px;text-underline-offset:3px}
+@media(max-width:700px){
+  #gap-deck{top:calc(var(--top) + 54px)}
+  #gap-capture{width:calc(100vw - 16px);padding:10px 12px 14px}
+  #gap-caption,#gap-capture a{font-size:13px}
+  #gap-capture img{max-height:min(66dvh,100dvh - 250px)}
+  #gap-wait{font-size:12px;gap:6px;padding:7px}
+}
+@media(max-height:610px){
+  #voyage #ring-open-moons,#voyage #ring-open-photo{font-size:11px;padding:0 5px;min-width:43px;min-height:30px}
+  #ring-scan-tau{font-size:10px}
+  #gap-deck{width:233px;top:calc(var(--top) + 47px);padding:4px;border-radius:12px}
+  #voyage #gap-deck>div button{font-size:12px;min-height:31px;padding:0 3px;gap:2px}
+  #gap-image svg{display:none}
+  #gap-deck>div+div{margin-top:2px;padding-top:2px}
+  #gap-capture{width:calc(100vw - 16px);padding:7px 11px;max-height:calc(100dvh - 10px)}
+  #gap-capture figure{margin:5px 0}
+  #gap-capture img{max-height:max(125px,100dvh - 154px)}
+  #gap-caption,#gap-capture a{font-size:12px;line-height:1.35;margin:4px 0}
+}
+@media(max-height:530px) and (max-width:580px){
+  #voyage:has(#gap-deck:not([hidden])) #voyage-facts{font-size:11px}
+  #voyage:has(#gap-deck:not([hidden])) #voyage-scene{font-size:18px}
+}
+@media(pointer:coarse) and (min-height:611px){
+  #voyage #gap-deck>div button{min-height:41px}
+  #voyage #ring-open-moons,#voyage #ring-open-photo{min-height:38px}
+}
+
+@media(max-height:390px) and (min-width:475px) and (max-width:700px){
+  #gap-deck{width:min(424px,100% - 2 * var(--vp));display:flex}
+  #gap-deck>div{flex:1;gap:2px}
+  #gap-deck>div+div{border:0;margin:0 0 0 4px;padding:0}
+  #voyage #gap-deck>div button{font-size:11px;min-height:32px}
+}
+/* src/voyages/gap-compare.css */
+#gap-capture .iss-tabs,.iss-step,.iss-actions,.iss-split{
+  display:flex;align-items:center;justify-content:space-between;gap:6px
+}
+#gap-capture .iss-tabs{justify-content:center;margin-top:10px}
+#voyage #gap-capture .iss-tabs button{min-height:36px;font-size:13px}
+#iss-case{
+  --iss-side:min(515px,100dvh - 173px,100vw - 395px);
+  margin-top:14px;display:grid;grid-template-columns:var(--iss-side) minmax(0,1fr);
+  align-items:center;gap:20px
+}
+#gap-capture:has(#iss-case:not([hidden])){width:min(880px,100vw - 26px,100dvh + 204px)}
+#iss-stage{
+  position:relative;overflow:hidden;isolation:isolate;width:100%;aspect-ratio:1;
+  background:#020509;border-radius:12px;border:1px solid #a0bec337;
+  touch-action:none;user-select:none;-webkit-user-select:none
+}
+#iss-virtual,#iss-missing{position:absolute;inset:0}
+#iss-virtual{clip-path:inset(0 0 0 var(--iss-cut))}
+#gap-capture #iss-image,#iss-stage #iss-model{
+  display:block;position:absolute;top:var(--iss-top);left:var(--iss-left);
+  width:var(--iss-size);height:var(--iss-size);max-width:none;max-height:none;
+  pointer-events:none;object-fit:fill
+}
+#iss-divider{
+  position:absolute;top:0;bottom:0;left:var(--iss-cut);width:1px;
+  background:#e5ffff;box-shadow:0 0 3px #081321;pointer-events:none
+}
+#iss-divider i{
+  position:absolute;bottom:5%;transform:translateX(-50%);font-style:normal;
+  font-size:18px;font-weight:550;white-space:nowrap;background:#041120de;
+  border:1px solid #c5f9fbba;border-radius:12px;line-height:24px;padding:0 10px
+}
+#iss-stage:before,#iss-stage:after{
+  position:absolute;top:9px;padding:4px 8px;border-radius:7px;
+  z-index:1;background:#030b16c7;pointer-events:none;font-size:12px;font-weight:550
+}
+#iss-stage:before{content:"Observed";left:9px;color:#9ffff1}
+#iss-stage:after{content:"Model";right:9px;color:#ffdfab}
+#iss-stage:has(~#iss-panel button[value="100"][aria-pressed=true]):after,
+#iss-stage:has(~#iss-panel button[value="0"][aria-pressed=true]):before{display:none}
+#iss-swipe{
+  display:block;position:absolute;inset:0;cursor:ew-resize;width:100%;height:100%;
+  margin:0;opacity:0;appearance:none;touch-action:none
+}
+#iss-swipe::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+#iss-swipe::-moz-range-thumb{width:1px;height:100%;border:0}
+#iss-stage:focus-within{outline:2px solid var(--a);outline-offset:2px}
+#iss-missing{background:#080f1d;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px}
+#iss-panel{font-size:14px;min-width:0}
+.iss-step{font-size:15px;font-weight:550;font-variant-numeric:tabular-nums}
+#iss-panel .iss-step button{min-width:42px;font-size:23px;line-height:1;padding:0;min-height:35px}
+#iss-ident{margin:9px 0 13px;font-size:13px;color:#b6c9e0;text-align:center}
+#iss-details{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:13px 2px;border-block:var(--edge);margin:10px 0 14px}
+#iss-details div:first-child{grid-column:1/-1}
+#iss-details dt{color:#a0b6d1;font-size:12px}
+#iss-details dd{text-align:left;font-weight:550;margin:2px 0 0;font-variant-numeric:tabular-nums}
+#iss-panel p{color:#b7c8de;font-size:13px;line-height:1.42;margin:12px 0}
+#iss-panel :is(.iss-actions,.iss-split) button{font-size:13px;padding:0 6px;min-height:37px;flex:1 0 auto;white-space:nowrap}
+#iss-panel #iss-fly{color:#081a25;background:#95f9e9;font-weight:600;flex-grow:2}
+#iss-panel #iss-fly:hover{background:#c3fff6}
+#iss-panel #iss-full{margin:13px 0 0;display:inline-block}
+@media(min-width:716px) and (max-height:600px){
+  #iss-case{--iss-side:clamp(230px,100dvh - 84px,100vw - 376px);gap:13px;margin-top:9px}
+  #gap-capture:has(#iss-case:not([hidden])){width:min(100vw - 14px,100dvh + 285px)}
+}
+@media(max-width:715px) and (min-height:501px){
+  #gap-capture:has(#iss-case:not([hidden])){width:min(510px,100vw - 14px);padding:10px 12px}
+  #iss-case{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  #iss-stage{width:min(100%,max(224px,100dvh - 417px));flex:none}
+  #iss-panel{width:100%;font-size:13px}
+  #iss-ident{margin:4px 0;font-size:12px}
+  #iss-details{padding:7px 0;margin:6px 0 8px;gap:6px 2px;grid-template-columns:repeat(3,1fr)}
+  #iss-details div:first-child{grid-column:1/3}
+  #iss-details dt{font-size:10px}
+  #iss-panel p{font-size:12px;line-height:1.34;margin:8px 0}
+  #iss-panel #iss-full{margin-top:8px}
+  #gap-capture .iss-tabs{margin-top:5px}
+  #voyage #gap-capture .iss-tabs button{flex:1;font-size:12px;padding:0 4px}
+}
+@media(max-height:500px) and (min-width:470px){
+  #gap-capture:has(#iss-case:not([hidden])){width:min(100vw - 14px,100dvh + 310px);padding:6px 9px}
+  #gap-capture:has(#iss-case:not([hidden])) h2{display:none}
+  #gap-capture:has(#iss-case:not([hidden]))>div{position:absolute;right:8px;top:5px}
+  #iss-case{--iss-side:min(100vw - 299px,100dvh - 72px);gap:13px;margin-top:6px}
+  #gap-capture .iss-tabs{margin:0}
+  #iss-panel{font-size:12px}
+  #iss-ident{font-size:11px;margin:3px 0}
+  #iss-panel .iss-step button{min-height:30px;min-width:32px}
+  #iss-details{margin:4px 0 6px;padding:5px 0;grid-template-columns:repeat(3,1fr);gap:6px}
+  #iss-details div:first-child{grid-column:1/3}
+  #iss-details dt{font-size:10px}
+  #iss-panel :is(.iss-actions,.iss-split) button{font-size:12px;min-height:30px}
+  #iss-panel p{font-size:11px;margin:5px 0;line-height:1.2}
+  #iss-panel #iss-full{margin-top:5px}
+}
+
+@media(max-width:715px) and (min-height:501px){
+  #iss-stage{width:min(100%,max(175px,100dvh - 456px))}
+  #iss-panel p span{display:none}
+}
+@media(max-width:715px) and (min-height:501px) and (max-height:665px){
+  #gap-capture:has(#iss-case:not([hidden])) h2{display:none}
+  #gap-capture:has(#iss-case:not([hidden]))>div{position:absolute;top:9px;right:10px}
+  #gap-capture .iss-tabs{margin:0 44px 0 0}
+  #iss-stage{width:min(100%,max(152px,100dvh - 390px))}
+  #iss-panel p{font-size:11px;margin:4px 0}
+  #iss-panel #iss-full{margin-top:4px}
+  #iss-panel :is(.iss-actions,.iss-split) button{min-height:34px}
+}
+@media(max-height:500px) and (min-width:470px){
+  #iss-case{--iss-side:min(100vw - 299px,100dvh - 92px)}
+  #iss-panel p span{display:none}
+  #iss-panel p{font-size:10px;margin:4px 0}
+  #iss-panel #iss-full{margin-top:2px;font-size:11px}
+  #iss-panel #iss-details{padding:3px 0;gap:3px}
+  #iss-panel .iss-step button{min-height:27px}
+  #voyage #gap-capture .iss-tabs button{min-height:32px}
 }
 /* src/voyages/comet.css */
 #comet-deck{

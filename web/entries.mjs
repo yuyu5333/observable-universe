@@ -22,6 +22,8 @@ export const bundles={
     'src/expeditions/navcam.css',
     'src/voyages/voyage.css',
     'src/voyages/rings.css',
+    'src/voyages/gap.css',
+    'src/voyages/gap-compare.css',
     'src/voyages/comet.css',
     'src/voyages/star.css',
     'src/voyages/infall.css'
@@ -183,6 +185,9 @@ export const bundles={
   ],
   'web/voyage.js':[
     'src/voyages/flight-math.js',
+    'src/voyages/body-shape.js',
+    'src/voyages/body-mesh.js',
+    'src/voyages/body-software.js',
     'src/voyages/starlight.js',
     'src/voyages/surfaces.js',
     'src/voyages/rendering.js',
@@ -233,8 +238,21 @@ export const bundles={
     'src/voyages/ice-gpu.js',
     'src/voyages/ring-ice.js',
     'src/voyages/ring-scene.js',
+    'src/voyages/gap-picker.js',
     'src/voyages/ring-deck.js'
   ],
+  'web/gaps.js':[
+    'src/voyages/gap-orbit.js',
+    'src/voyages/gap-camera.js',
+    'src/voyages/gap-surface.js',
+    'src/voyages/gap-wakes.js',
+    'src/voyages/gap-gpu.js',
+    'src/voyages/gap-frame.js',
+    'src/voyages/gap-compare.js',
+    'src/voyages/gap-deck.js'
+  ],
+  'web/ring-pan.js':['catalog/saturn/pan.js'],
+  'web/ring-daphnis.js':['catalog/saturn/daphnis.js'],
   'web/interstellar.js':[
     'src/expeditions/approach-b.js',
     'src/expeditions/interstellar.js',

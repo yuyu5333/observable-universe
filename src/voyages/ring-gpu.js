@@ -9,19 +9,7 @@ function packRingTexture(profile){
   }
   return {w,h,pixels,starts};
 }
-const ringFragment=`#version 300 es
-precision highp float;
-precision highp int;
-in vec2 uv;
-out vec4 result;
-uniform sampler2D gas,bands,grain;
-uniform int starts[18];
-uniform vec4 screen;
-uniform vec3 eye,sun;
-uniform mat3 frame;
-uniform float azimuth,along;
-const float k=${oblate.toFixed(10)},r0=60268.,pi=3.14159265359;
-float value(int i){
+const ringSampling=`float value(int i){
   return texelFetch(bands,ivec2(i&1023,i>>10),0).r;
 }
 float radiusRow(float cell,int level){
@@ -35,7 +23,21 @@ float opacity(float km,float footprint){
   float lod=clamp(log2(max(1.,footprint)),0.,16.);
   float a=mix(radiusRow(u,int(lod)),radiusRow(u,int(lod)+1),fract(lod));
   return a*smoothstep(-.5,.5,min(km-72000.,142500.-km)/max(1.,footprint));
-}
+}`;
+const ringFragment=`#version 300 es
+precision highp float;
+precision highp int;
+in vec2 uv;
+out vec4 result;
+uniform sampler2D gas,bands,grain;
+uniform int starts[18];
+uniform vec4 screen;
+uniform vec3 eye,sun;
+uniform mat3 frame;
+uniform float azimuth,along;
+uniform bool planetOnly;
+const float k=${oblate.toFixed(10)},r0=60268.,pi=3.14159265359;
+${ringSampling}
 void main(){
   vec2 q=(uv-screen.xy)*screen.zw;
   vec3 ray=normalize(frame*vec3(q,1.));
@@ -78,7 +80,7 @@ void main(){
   float g1=texture(grain,wake*vec2(.17,.61)).r-.5;
   float g2=texture(grain,wake*vec2(1.4,3.)).r-.5;
   float g3=texture(grain,local*vec2(7.,13.)).r-.5;
-  if(d>0.&&rad>=72000.&&rad<=142500.){
+  if(!planetOnly&&d>0.&&rad>=72000.&&rad<=142500.){
     float before=d/r0<first?1.:1.-cover;
     float mu=max(.11,abs(ray.y));
     float blocked=opacity(rad,width);
@@ -113,6 +115,7 @@ function makeRingGPU(scene){
   gl.uniform1iv(u.starts,table.starts);
   gl.uniform1i(u.gas,0);gl.uniform1i(u.bands,1);gl.uniform1i(u.grain,2);
   const drawIce=ringGPUField(kit,scene.groups);
+  let gap;
   return {...kit,draw(ctx,c,settled){
     const scale=min(settled?1.75:1.35,devicePixelRatio||1,sqrt((settled?2600000:1720000)/(c.w*c.h)));
     kit.start(c.w,c.h,scale);
@@ -123,8 +126,14 @@ function makeRingGPU(scene){
     gl.uniformMatrix3fv(u.frame,false,basis);
     gl.uniform4f(u.screen,c.cx/c.w,1-c.cy/c.h,c.w/c.focal,c.h/c.focal);
     gl.uniform3fv(u.eye,c.eye);gl.uniform3fv(u.sun,c.sun);
+    gl.uniform1i(u.planetOnly,c.body?1:0);
     gl.uniform1f(u.azimuth,c.az);gl.uniform1f(u.along,c.x*.001);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    if(c.body){
+      gap||=makeGapGPU(kit,table.starts);
+      gap(c,basis,scene.wake);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+    }
     drawIce(c,basis,scale);
     ctx.drawImage(kit.surface,0,0,c.w,c.h);
   }};

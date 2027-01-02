@@ -12,6 +12,17 @@ function ringView(s){
   }
   return camera;
 }
+function ringEvidence(s,km){
+  const m=ringMeasure(s.gap?.options.orbit??km);
+  const v=m.cassini,[t,lo,hi]=m.pps;
+  const fix=n=>n.toLocaleString('en-US')+' km';
+  const limits=lo===-9?'Unconstrained':(t===99?'Opaque':'τ '+ringText(t))+' · 68% limits '+ringText(lo)+' – '+(hi===99?'unbounded':ringText(hi));
+  return {
+    vims:(s.gap?'At the nominal orbit · ':'')+ringZone(v.km)+' · '+fix(v.km)+' · '+ringOpticalText(v)+
+      (v.flags===3?' · interpolated':'')+'. Detectable τ from '+v.minTau.toFixed(4)+' to '+v.maxTau.toFixed(4)+'.',
+    pps:fix(m.ppsRadius)+' · '+limits+'.'
+  };
+}
 function ringReadout(s,p){
   const onScan=p.r>=ringMin&&p.r<=ringMax;
   const m=ringMeasure(onScan?p.r:s.target);
@@ -35,11 +46,7 @@ function ringReadout(s,p){
     $('#ring-flight-range').value=v.km;
     $('#ring-flight-range').setAttribute('aria-valuetext',zone+' · '+format(v.km)+' km');
     $('#ring-flight-pin').style.left=100*(v.km-ringMin)/(ringMax-ringMin)+'%';
-    const [t,lo,hi]=m.pps;
-    const limits=lo===-9?'Unconstrained':(t===99?'Opaque':'τ '+ringText(t))+' · 68% limits '+ringText(lo)+' – '+(hi===99?'unbounded':ringText(hi));
-    $('#vims-local').textContent=zone+' · '+format(v.km)+' km · '+tau+
-      (v.flags===3?' · interpolated':'')+'. Detectable τ from '+v.minTau.toFixed(4)+' to '+v.maxTau.toFixed(4)+'.';
-    $('#pps-local').textContent=format(m.ppsRadius)+' km · '+limits+'.';
+    s.ringSample=v.km;
   }
   const extra=$('#voyage-extra');
   extra.hidden=!s.manual&&(s.time<30||s.time>75);
@@ -94,7 +101,8 @@ function ringThrust(s,dt){
   moveRingPilot(s,{forward:k.has('w')-k.has('s'),right:k.has('d')-k.has('a'),up:k.has('e')-k.has('q'),boost:k.has('shift')},dt);
 }
 function createRingFlight(s){
-  s.target=ringTarget(s.h.get('ring'));
+  const gap=gapLink(s.h);
+  s.target=ringTarget(s.h.get('ring')??(gap?.name==='pan'?133584:gap?.name==='daphnis'?136504:null));
   if(s.departure){
     const {view,p,w,h}=s.departure;
     s.launch=ringDeparture(view,p,w,h);
@@ -122,19 +130,24 @@ function createRingFlight(s){
     </div>
     <div class="ring-measure"><span>VIMS</span><b id="ring-scan-tau"></b>
       <button id="ring-open-photo" aria-label="Explore Cassini photo" aria-haspopup="dialog" aria-controls="ring-photo">Photo</button>
+      <button id="ring-open-moons" aria-controls="ring-moon-list" aria-expanded="false">Moons</button>
     </div>
+    ${gapChoices()}
     <div id="ring-choices" role="group" aria-label="Enter a ring">
       <button value="80000">C</button><button value="105000">B</button><button value="119000">Cassini</button>
-      <button value="128000">A</button><button value="133570">Encke</button>
+      <button value="128000">A</button><button value="133570">Encke</button><button value="136504">Keeler</button>
     </div>
   </div>
+  ${gapTools()}
   <div id="ring-pilot" hidden>${[['e','Up'],['w','Go'],['q','Down'],['a','Left'],['s','Back'],['d','Right']].map(([key,label])=>'<button value="'+key+'">'+label+'</button>').join('')}</div>`;
-  const notes=`<h3>Two scans of the rings</h3>
+  const notes=`<div id="gap-notes" hidden></div><h3>Two scans of the rings</h3>
     <p><b>Observed · Cassini VIMS</b><br>16 Oct 2008 · γ Crucis · 2.866–2.977 μm · 1 km sampling</p>
     <p id="vims-local"></p>
     <p><b>Observed · Voyager 2 PPS</b><br>26 Aug 1981 · δ Scorpii · 0.264 μm · nearest 5 km sample</p>
     <p id="pps-local"></p>
     <p>τ is normal optical depth derived from starlight. These scans crossed different longitudes in different bands and years. A limit marks a saturated measurement. Interp. marks an archive interpolation. Noise can produce negative estimates.</p>
+    <h3>Visit a ring moon</h3>
+    <p>Open <b>Moons</b> to fly to Pan in the Encke Gap or Daphnis in the Keeler Gap. You can also select either gap on the photo. The moon buttons use catalog radii. The mosaic cannot resolve an individual moon at this scale.</p>
     <h3>Fly from a photograph</h3>
     <p><b>Observed</b> · <a href="https://science.nasa.gov/photojournal/panoramic-rings/" target="_blank" rel="noopener noreferrer">PIA06175</a> combines six Cassini camera views from 12 Dec 2004. NASA/JPL/Space Science Institute.</p>
     <p><b>Estimated</b> · The guide follows the curved rings using a fit to six landmarks. Photo picks are rounded to 100 km. Calibration residuals reach 163 km. The fit can miss a narrow gap. VIMS gives the 2008 measurement at the chosen radius, at a different longitude. The gold strip shows the average fraction of starlight blocked along the ring normal across the photo’s radial range. Use the main profile for fine control.</p>
@@ -143,12 +156,14 @@ function createRingFlight(s){
     <p><strong>Simulated</strong> · We repeat the scan around Saturn. A roughly 10 m sheet of model ice follows its optical contrast. Particle positions, spin, sizes, motion, shadows, clouds, color, orientation and the compressed flight are illustrative. Bright stars use HYG. Faint stars are procedural.</p>
     <p>Choose <b>Fly free</b> near the rings. Drag to steer. Use W/S for thrust, A/D to strafe, E/Q to rise or descend and Shift to accelerate. Select <b>Rejoin flight</b> to resume.</p>
     <p><a href="https://pds-rings.seti.org/ringocc/" target="_blank" rel="noopener noreferrer">PDS ring occultations</a> · <a href="https://science.nasa.gov/mission/cassini/science/rings/" target="_blank" rel="noopener noreferrer">Cassini rings</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/saturn" target="_blank" rel="noopener noreferrer">Data notes</a></p>`;
-  let scene,disposePhoto;
+  let scene,disposePhoto,gaps;
   return {duration:ringDuration,chapters:ringGuide,tools,notes,
     init(){
       if(s.manual)s.playing=false;
       scene=makeRingScene(ringNavigator(s));
       disposePhoto=installPanorama(s,scene.profile);
+      s.drawExposure=(row,canvas)=>drawGapFrame(scene,s.gap,row,canvas);
+      gaps=installGapPicker(s);
     },
     hash(state=s){
       const m=state.manual;
@@ -156,31 +171,43 @@ function createRingFlight(s){
       const a=state.launch;
       const start=a?'&depart='+list([a.tilt,a.roll,a.cx,a.cy,a.lens,a.az]):'';
       const plate=state.photo?'&photo='+state.photo.km+(state.photo.zoom>1?'&scale='+state.photo.zoom:''):'';
-      return '&ring='+state.target+start+plate+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
+      return '&ring='+state.target+start+plate+gapHash(state)+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
     },
-    seek(){s.manual=s.join=null},
+    data(){
+      if(s.gapPending)gaps.cancel();
+      const evidence=ringEvidence(s,s.ringSample??s.target);
+      $('#vims-local').textContent=evidence.vims;
+      $('#pps-local').textContent=evidence.pps;
+    },
+    seek(){s.manual=s.join=null;gaps?.seek()},
+    escape(){return gaps?.escape()},
     action(){
+      if(s.gapPending)gaps.cancel();
+      if(s.gap)return gaps.leave();
       if(s.manual){ringResume(s);s.playing=true}
       else ringHandOver(s);
     },
     key(_,k){
+      if(s.gap||s.gapPending)return false;
       if(!['w','a','s','d','e','q','shift'].includes(k))return false;
       if(!s.manual)ringHandOver(s);
       if(!s.manual)return false;
       s.keys.add(k);return true;
     },
-    resume:ringResume,
+    resume(){if(s.gapPending)gaps.cancel();ringResume(s)},
     step(_,dt){
+      if(s.gap)return gaps.step(dt);
       if(s.manual&&s.keys.size){ringThrust(s,dt);s.dirty=true}
       if(s.join&&s.playing){
         s.join.left-=dt;if(s.join.left<=0)s.join=null;
       }
     },
     draw(_,ctx,w,h){
-      const p=ringView(s);
+      const p=s.gap?gapPose(s,s.gap):ringView(s);
       drawRingScene(scene,p,s,ctx,w,h);
-      ringReadout(s,p);
+      if(s.gap)gapReadout(s,p);
+      else ringReadout(s,p);
     },
-    dispose(){disposePhoto?.();scene?.gpu?.dispose()}
+    dispose(){gaps?.dispose();disposePhoto?.();scene?.gpu?.dispose()}
   };
 }

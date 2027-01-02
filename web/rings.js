@@ -194,7 +194,7 @@ function panoramaSpan(frame){
 /* src/voyages/ring-panorama.js */
 'use strict';
 // Looking at a photo is a preview. Change the actual radius only when
-// one of the two flight actions is selected.
+// a radial flight action is selected. Moon flybys preserve the old view.
 function readPanorama(h){
   const raw=h.get('photo');
   if(!/^\d{5,6}$/.test(raw))return null;
@@ -237,12 +237,14 @@ function panoramaUI(){
         <button value="119000">Cassini<span> Division</span></button>
         <button value="128000">A<span> ring</span></button>
         <button value="133600">Encke<span> Gap</span></button>
+        <button value="136500">Keeler<span> Gap</span></button>
       </div>
     </div>
     <div class="plate-readout">
       <div><small>Estimated radius</small><h3 id="plate-km"><span></span> <span></span></h3></div>
       <div><small>Light blocked</small><h3 id="plate-depth"></h3></div>
       <div class="plate-go">
+        <button id="plate-meet" hidden></button>
         <button id="plate-inside">Inside now</button>
         <button id="plate-dive">${icon('inward')}Dive here</button>
       </div>
@@ -295,7 +297,7 @@ function installPanorama(s,field){
   const modal=$('#ring-photo'),canvas=$('#plate-image'),ctx=canvas.getContext('2d');
   const loading=$('#plate-load'),retry=$('#plate-load button'),hint=$('#plate-help');
   const radius=$('#plate-radius'),minus=$('#plate-less'),plus=$('#plate-more');
-  const buttons=$$('.plate-rail button');
+  const buttons=$$('.plate-rail button'),meet=$('#plate-meet');
   const observer=new ResizeObserver(()=>{if(modal.open)draw(true)});
   let ready=false,frame,drag=null,resume=false;
   function draw(recenter){
@@ -331,6 +333,9 @@ function installPanorama(s,field){
     $('#plate-km span:last-child').textContent=label;
     $('#plate-depth').textContent=formatted;
     $('#plate-depth').title=ringOpticalText(v);
+    const moon=moonAtRing(km);
+    meet.hidden=!moon;
+    if(moon)meet.textContent=moon==='pan'?'Meet Pan':'Meet Daphnis';
     $('#plate-mag').textContent=zoom+'×';
     plus.disabled=zoom>=8;minus.disabled=zoom<=1;
     radius.value=km;
@@ -407,12 +412,18 @@ function installPanorama(s,field){
   s.listen(trigger,'click',()=>open());
   s.listen($('#plate-close'),'click',()=>modal.close());
   s.listen(modal,'close',leave);
-  s.listen(modal,'keydown',e=>e.stopPropagation());
+  s.listen(modal,'keydown',e=>voyageDialogKey(modal,e));
   s.listen(modal,'keyup',e=>e.stopPropagation());
   s.listen(image,'load',loaded);s.listen(image,'error',failed);
   s.listen(retry,'click',request);
   s.listen($('#plate-dive'),'click',()=>fly(false));
   s.listen($('#plate-inside'),'click',()=>fly(true));
+  s.listen(meet,'click',()=>{
+    const moon=moonAtRing(s.photo.km);
+    if(!moon)return;
+    s.photo=null;
+    modal.close();s.openGap(moon);
+  });
   const fromLink=readPanorama(s.h);
   if(fromLink)open(fromLink);
   return ()=>{observer.disconnect();if(modal.open)modal.close()};
@@ -461,7 +472,7 @@ function traceRing(eye,ray,out={}){
   out.radius=km;out.plane=d;out.disc=disc;
   return out;
 }
-function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
+function shadeRingPixel(scene,dx,dy,dz,pixel,out,i,inverseDepth=0){
   const {profile,gas,eye,sun}=scene;
   const dl=1/sqrt(dx*dx+dy*dy+dz*dz);
   const ray=scene.ray||=(new Float64Array(3));
@@ -469,7 +480,11 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
   const hit=traceRing(eye,ray,scene.intersection||={});
   const sx=sun[0],sy=sun[1],sz=sun[2];
   let r=0,g=0,b=0,a=0;
-  if(hit.planet!==null){
+  if(inverseDepth){
+    // Both moon encounters stay well in front of Saturn. Read the body
+    // color first and composite only a nearer portion of the ring plane.
+    r=out[i];g=out[i+1];b=out[i+2];a=1;
+  }else if(hit.planet!==null){
     const d=hit.planet;
     const x=eye[0]+dx*d,y=eye[1]+dy*d,z=eye[2]+dz*d;
     const ny=y*(1+oblate),n=1/sqrt(x*x+ny*ny+z*z);
@@ -493,13 +508,14 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
     b=gas.data[k+2]*intensity+glow*142*haze+9-5*daylight;
     a=1;
   }
-  if(hit.radius!==null){
+  if(hit.radius!==null&&hit.plane*inverseDepth*dl<1){
     const d=hit.plane,km=hit.radius;
     const x=eye[0]+dx*d,z=eye[2]+dz*d;
     const mu=max(.001,abs(dy));
     const slope=(dx*x+dz*z)/km;
     const width=pixel*d*sqrt(1+slope*slope/(mu*mu));
-    const alpha=sampleRingBin(profile,km,width);
+    const shift=scene.wake?gapDeflection(scene.wake,x,km-scene.bodyRadius):0;
+    const alpha=sampleRingBin(profile,km-shift,width);
     const edges=smooth(.5+min(km-ringMin,ringMax-km)/max(1,width));
     const coverage=(1-pow(1-alpha,1/max(.11,mu)))*edges;
     const center=x*sx+z*sz;
@@ -509,7 +525,8 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
     const blend=smooth((d-.025)/.29)*smooth(abs(eye[1])*200);
     const cover=coverage*blend;
     const ice=smooth((alpha-.08)/.58);
-    const bright=(.55+.46*sqrt(alpha))*(1-.905*eclipse)*(eye[1]*sy<0?.58:1);
+    const shade=scene.body?gapShade(scene,x,z):1;
+    const bright=(.55+.46*sqrt(alpha))*(1-.905*eclipse)*(eye[1]*sy<0?.58:1)*shade;
     const op=a+(1-a)*cover;
     const factor=op?cover/op:0;
     r=lerp(r,(197+54*ice)*bright,factor);
@@ -529,11 +546,17 @@ function softwareRings(ctx,c,scene,stillFrame){
   }
   const {right:r,up:u,forward:f}=c;
   const px=c.w/w/c.focal,py=c.h/h/c.focal,img=scene.buffer;
+  let depth=null;
+  if(c.body){
+    if(scene.bodyDepth?.length!==w*h)scene.bodyDepth=new Float32Array(w*h);
+    depth=scene.bodyDepth;
+    paintGapBody(c,w,h,img.data,depth);
+  }
   for(let j=0,i=0;j<h;j++){
     const y=c.cy/c.focal-(j+.5)*py,x=.5*px-c.cx/c.focal;
     let dx=f[0]+y*u[0]+x*r[0],dy=f[1]+y*u[1]+x*r[1],dz=f[2]+y*u[2]+x*r[2];
     for(let k=0;k<w;k++,i+=4){
-      shadeRingPixel(scene,dx,dy,dz,px,img.data,i);
+      shadeRingPixel(scene,dx,dy,dz,px,img.data,i,depth?depth[i/4]:0);
       dx+=r[0]*px;dy+=r[1]*px;dz+=r[2]*px;
     }
   }
@@ -553,19 +576,7 @@ function packRingTexture(profile){
   }
   return {w,h,pixels,starts};
 }
-const ringFragment=`#version 300 es
-precision highp float;
-precision highp int;
-in vec2 uv;
-out vec4 result;
-uniform sampler2D gas,bands,grain;
-uniform int starts[18];
-uniform vec4 screen;
-uniform vec3 eye,sun;
-uniform mat3 frame;
-uniform float azimuth,along;
-const float k=${oblate.toFixed(10)},r0=60268.,pi=3.14159265359;
-float value(int i){
+const ringSampling=`float value(int i){
   return texelFetch(bands,ivec2(i&1023,i>>10),0).r;
 }
 float radiusRow(float cell,int level){
@@ -579,7 +590,21 @@ float opacity(float km,float footprint){
   float lod=clamp(log2(max(1.,footprint)),0.,16.);
   float a=mix(radiusRow(u,int(lod)),radiusRow(u,int(lod)+1),fract(lod));
   return a*smoothstep(-.5,.5,min(km-72000.,142500.-km)/max(1.,footprint));
-}
+}`;
+const ringFragment=`#version 300 es
+precision highp float;
+precision highp int;
+in vec2 uv;
+out vec4 result;
+uniform sampler2D gas,bands,grain;
+uniform int starts[18];
+uniform vec4 screen;
+uniform vec3 eye,sun;
+uniform mat3 frame;
+uniform float azimuth,along;
+uniform bool planetOnly;
+const float k=${oblate.toFixed(10)},r0=60268.,pi=3.14159265359;
+${ringSampling}
 void main(){
   vec2 q=(uv-screen.xy)*screen.zw;
   vec3 ray=normalize(frame*vec3(q,1.));
@@ -622,7 +647,7 @@ void main(){
   float g1=texture(grain,wake*vec2(.17,.61)).r-.5;
   float g2=texture(grain,wake*vec2(1.4,3.)).r-.5;
   float g3=texture(grain,local*vec2(7.,13.)).r-.5;
-  if(d>0.&&rad>=72000.&&rad<=142500.){
+  if(!planetOnly&&d>0.&&rad>=72000.&&rad<=142500.){
     float before=d/r0<first?1.:1.-cover;
     float mu=max(.11,abs(ray.y));
     float blocked=opacity(rad,width);
@@ -657,6 +682,7 @@ function makeRingGPU(scene){
   gl.uniform1iv(u.starts,table.starts);
   gl.uniform1i(u.gas,0);gl.uniform1i(u.bands,1);gl.uniform1i(u.grain,2);
   const drawIce=ringGPUField(kit,scene.groups);
+  let gap;
   return {...kit,draw(ctx,c,settled){
     const scale=min(settled?1.75:1.35,devicePixelRatio||1,sqrt((settled?2600000:1720000)/(c.w*c.h)));
     kit.start(c.w,c.h,scale);
@@ -667,8 +693,14 @@ function makeRingGPU(scene){
     gl.uniformMatrix3fv(u.frame,false,basis);
     gl.uniform4f(u.screen,c.cx/c.w,1-c.cy/c.h,c.w/c.focal,c.h/c.focal);
     gl.uniform3fv(u.eye,c.eye);gl.uniform3fv(u.sun,c.sun);
+    gl.uniform1i(u.planetOnly,c.body?1:0);
     gl.uniform1f(u.azimuth,c.az);gl.uniform1f(u.along,c.x*.001);
     gl.drawArrays(gl.TRIANGLES,0,3);
+    if(c.body){
+      gap||=makeGapGPU(kit,table.starts);
+      gap(c,basis,scene.wake);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+    }
     drawIce(c,basis,scale);
     ctx.drawImage(kit.surface,0,0,c.w,c.h);
   }};
@@ -832,7 +864,7 @@ function ringParticleBuffer(){
 }
 function gatherRingIce(points,groups,profile,p,c,t){
   for(const g of groups)g.count=0;
-  if(abs(p.h)>1100||p.r<ringMin-2||p.r>ringMax+2)return;
+  if(p.tracking||abs(p.h)>1100||p.r<ringMin-2||p.r>ringMax+2)return;
   const {right,up,forward,focal}=c;
   const horiz=max(c.cx,c.w-c.cx)/focal,vert=max(c.cy,c.h-c.cy)/focal;
   const delta=t-52,omega=ringShear(1,p.r);
@@ -856,7 +888,8 @@ function gatherRingIce(points,groups,profile,p,c,t){
       const km=p.r+.001*z;
       const blocked=sampleRingBin(profile,km,0);
       const density=clamp(1.45*blocked);
-      const strength=clamp((density-v[k+6])*11+.4);
+      // Fade the lowest quantile to zero at a transparent measurement.
+      const strength=clamp((density-v[k+6])*11+.4)*smooth(density/.05);
       if(!strength)continue;
       let fade=fadeIn*strength*smooth((.49-edge)*9)*smooth((distance-1.65*r-.3)/(.7+r));
       if(index>=2)fade*=smooth((distance-span*.035)/(.12*span));
@@ -878,6 +911,11 @@ function gatherRingIce(points,groups,profile,p,c,t){
 'use strict';
 function ringCamera(s,p,w,h){
   const c=voyageBasis(p,w,h);
+  if(p.epoch){
+    const sun=p.epoch.sun;
+    return {...c,eye:p.eye,sun,az:Math.atan2(-sun[0],sun[2]),x:p.x,
+      body:{mesh:s.gap.mesh,center:p.center,range:p.range}};
+  }
   const north=.72*sin(26.73*RAD),q=sqrt(1-north*north);
   const sun=[-sin(p.az)*q,north,cos(p.az)*q];
   const eye=[0,p.h*.001,p.r];
@@ -902,15 +940,22 @@ function makeRingScene(profile){
 function drawRingScene(scene,p,s,ctx,w,h){
   const c=ringCamera(s,p,w,h);
   scene.sun=c.sun;scene.eye=c.eye;scene.az=c.az;
+  scene.body=c.body;scene.bodyRadius=p.epoch?.r;
+  scene.wake=c.body&&s.gap.waves?s.gap.wake:null;
   drawVoyageSky(ctx,c,scene.stars,.9);
   voyageSun(ctx,c,c.sun,.00049,1-ringShadow(c.eye,c.sun));
   gatherRingIce(scene.points,scene.groups,scene.profile,p,c,s.time);
   if(scene.gpu&&!scene.gpu.lost()){
-    scene.gpu.draw(ctx,c,!s.playing&&!s.keys.size);
-  }else{
-    softwareRings(ctx,c,scene,!s.playing&&!s.keys.size);
-    softwareIce(ctx,c,scene);
+    try{
+      scene.gpu.draw(ctx,c,!s.playing&&!s.keys.size);
+      return;
+    }catch(error){
+      console.warn('Switching the ring scene to software.',error);
+      scene.gpu.dispose();scene.gpu=null;
+    }
   }
+  softwareRings(ctx,c,scene,!s.playing&&!s.keys.size);
+  softwareIce(ctx,c,scene);
 }
 function softwareIce(ctx,c,scene){
   const [specks,stones,near]=scene.groups;
@@ -954,6 +999,151 @@ function softwareIce(ctx,c,scene){
   ctx.globalAlpha=1;
 }
 ;
+/* src/voyages/gap-picker.js */
+'use strict';
+// The two models and their renderer are independent of the main ring
+// flight. A missing model must leave the ring controls usable.
+function moonAtRing(km){
+  const zone=ringZone(km);
+  return zone==='Encke Gap'?'pan':zone==='Keeler Gap'?'daphnis':null;
+}
+function gapLink(h){
+  const name=h.get('flyby');
+  if((name!=='pan'&&name!=='daphnis')||h.has('photo'))return null;
+  return {name,track:h.get('view')==='cassini',waves:h.get('waves')!=='0'};
+}
+function gapHash(s){
+  const g=s.gapPending||s.gap;
+  return g?'&flyby='+g.name+(g.track?'&view=cassini':'')+(g.waves?'':'&waves=0')+(s.iss?'&frame='+s.iss.id:''):'';
+}
+function gapAutoplay(request,swap,blocked){
+  return !blocked&&(!(request.restore||swap)||request.playing);
+}
+function gapGuide(g){
+  if(g.track)return [[0,'Inbound'],[21.5,'−9 min'],[closestGapTime(g.product)*ringDuration/2160,'Nearest'],[64.5,'+9 min'],[81,'Outbound']];
+  return [[0,'Gap'],[16,'Approach'],[31,'Ridge'],[43,'Close'],[65,'Below']];
+}
+function gapChoices(){
+  return `<section id="ring-moon-list" aria-label="Moons in the rings" hidden>
+      <button data-gap="pan"><strong>Pan</strong><span>Encke Gap</span></button>
+      <button data-gap="daphnis"><strong>Daphnis</strong><span>Keeler Gap</span></button>
+    </section>`;
+}
+function gapTools(){
+  return `<section id="gap-wait" class="panel" role="status" hidden>
+      <span></span><button id="gap-retry" hidden>Retry</button><button id="gap-cancel">Cancel</button>
+    </section>
+    <section id="gap-deck" class="panel" aria-label="Moon flyby" hidden></section>`;
+}
+function installGapPicker(s){
+  const trigger=$('#ring-open-moons'),list=$('#ring-moon-list');
+  const controls=$('#gap-deck'),instrument=$('#ring-instrument');
+  const wait=$('#gap-wait'),retry=$('#gap-retry');
+  const cache=new Map();
+  let deck=null,prior=null;
+  function menu(show){
+    list.hidden=!show;
+    trigger.setAttribute('aria-expanded',show);
+  }
+  function cancel(){
+    wait.hidden=true;s.gapPending=null;s.save();
+  }
+  function leave(){
+    if(!s.gap)return;
+    if(s.gapPending)cancel();
+    s.gap=null;controls.hidden=true;instrument.hidden=false;
+    $('#gap-notes').hidden=true;
+    s.guide(ringGuide);
+    s.seek(prior.time);
+    Object.assign(s,prior);prior=null;
+    s.save();s.dirty=true;
+    $('#voyage-view').focus({preventScroll:true});
+  }
+  async function choose(select,restore=false){
+    if(!select||!['pan','daphnis'].includes(select.name))return;
+    if(s.gap?.name===select.name&&!s.gapPending)return;
+    const playing=select.playing??s.playing;
+    menu(false);
+    const request=s.gapPending={...select,restore,playing};
+    s.pause();
+    const active=()=>voyage===s&&s.gapPending===request;
+    const name=select.name;
+    $('#gap-wait span').textContent='Preparing '+(name==='pan'?'Pan':'Daphnis')+'…';
+    wait.hidden=false;retry.hidden=true;
+    try{
+      await Promise.all([
+        needSurfaceScript('gaps',()=>typeof mountGapDeck==='function'),
+        needSurfaceScript('ring-'+name,()=>!!window.GAP_BODIES?.[name])
+      ]);
+      if(!active())return;
+      if(!deck)deck=mountGapDeck(s,choose);
+      if(!cache.has(name)){
+        const options=gapInfo(name),product=window.GAP_BODIES[name];
+        const mesh=gapSurface(product);
+        const wake=gapWake(options.orbit,options.width/2,options.mass);
+        cache.set(name,{options,product,mesh,wake});
+      }
+      const swap=!!s.gap;
+      if(!swap)prior=restore?{time:52,yaw:0,pitch:0,zoom:1,manual:null}:
+        {time:s.time,yaw:s.yaw,pitch:s.pitch,zoom:s.zoom,manual:s.manual};
+      wait.hidden=true;s.gapPending=null;
+      s.gap={...cache.get(name),name,track:select.track,waves:select.waves};
+      s.manual=s.join=null;
+      if(!restore){
+        s.reset();
+        s.seek(swap?s.time:0,gapAutoplay(request,swap,document.hidden||(!swap&&still)));
+      }else s.playing=gapAutoplay(request,swap,document.hidden);
+      instrument.hidden=$('#ring-pilot').hidden=true;
+      controls.hidden=false;
+      deck.configure();s.dirty=true;
+      const frame=restore?exposureLink(s.gap.product,s.h):-1;
+      if(frame>=0)deck.showImage(frame);
+      s.save();
+    }catch(error){
+      if(!active()){
+        if(voyage===s&&!s.gapPending){console.warn('Could not display the flyby.',error);leave()}
+        return;
+      }
+      console.warn('The moon flyby could not be prepared.',error);
+      $('#gap-wait span').textContent='Moon data unavailable.';
+      retry.hidden=false;
+    }
+  }
+  s.openGap=name=>choose({name,track:false,waves:true});
+  s.listen(trigger,'click',()=>{
+    if(s.gapPending)cancel();
+    menu(list.hidden);
+  });
+  s.listen($('#ring-open-photo'),'click',()=>{if(s.gapPending)cancel()});
+  for(const b of $$('#ring-moon-list button'))s.listen(b,'click',()=>s.openGap(b.dataset.gap));
+  s.listen(retry,'click',()=>choose(s.gapPending,s.gapPending?.restore));
+  s.listen($('#gap-cancel'),'click',cancel);
+  const initial=gapLink(s.h);
+  if(initial)choose(initial,true);
+  return {leave,cancel,
+    seek(){
+      menu(false);
+      if(s.gapPending)cancel();
+      if(s.gap)s.gap.from=null;
+    },
+    step(dt){
+      const g=s.gap;
+      if(g.from){
+        g.blend+=dt/1.65;s.dirty=true;
+        if(g.blend>=1)g.from=null;
+      }
+    },
+    escape(){
+      if(s.gapPending)cancel();
+      else if(!list.hidden)menu(false);
+      else if(s.gap)leave();
+      else return false;
+      return true;
+    },
+    dispose(){s.gapPending=null;deck?.dispose()}
+  };
+}
+;
 /* src/voyages/ring-deck.js */
 'use strict';
 const ringGuide=[
@@ -968,6 +1158,17 @@ function ringView(s){
     for(const key of ['x','r','h','yaw','pitch','roll','lens'])camera[key]=lerp(camera[key],s.join.p[key],k);
   }
   return camera;
+}
+function ringEvidence(s,km){
+  const m=ringMeasure(s.gap?.options.orbit??km);
+  const v=m.cassini,[t,lo,hi]=m.pps;
+  const fix=n=>n.toLocaleString('en-US')+' km';
+  const limits=lo===-9?'Unconstrained':(t===99?'Opaque':'τ '+ringText(t))+' · 68% limits '+ringText(lo)+' – '+(hi===99?'unbounded':ringText(hi));
+  return {
+    vims:(s.gap?'At the nominal orbit · ':'')+ringZone(v.km)+' · '+fix(v.km)+' · '+ringOpticalText(v)+
+      (v.flags===3?' · interpolated':'')+'. Detectable τ from '+v.minTau.toFixed(4)+' to '+v.maxTau.toFixed(4)+'.',
+    pps:fix(m.ppsRadius)+' · '+limits+'.'
+  };
 }
 function ringReadout(s,p){
   const onScan=p.r>=ringMin&&p.r<=ringMax;
@@ -992,11 +1193,7 @@ function ringReadout(s,p){
     $('#ring-flight-range').value=v.km;
     $('#ring-flight-range').setAttribute('aria-valuetext',zone+' · '+format(v.km)+' km');
     $('#ring-flight-pin').style.left=100*(v.km-ringMin)/(ringMax-ringMin)+'%';
-    const [t,lo,hi]=m.pps;
-    const limits=lo===-9?'Unconstrained':(t===99?'Opaque':'τ '+ringText(t))+' · 68% limits '+ringText(lo)+' – '+(hi===99?'unbounded':ringText(hi));
-    $('#vims-local').textContent=zone+' · '+format(v.km)+' km · '+tau+
-      (v.flags===3?' · interpolated':'')+'. Detectable τ from '+v.minTau.toFixed(4)+' to '+v.maxTau.toFixed(4)+'.';
-    $('#pps-local').textContent=format(m.ppsRadius)+' km · '+limits+'.';
+    s.ringSample=v.km;
   }
   const extra=$('#voyage-extra');
   extra.hidden=!s.manual&&(s.time<30||s.time>75);
@@ -1051,7 +1248,8 @@ function ringThrust(s,dt){
   moveRingPilot(s,{forward:k.has('w')-k.has('s'),right:k.has('d')-k.has('a'),up:k.has('e')-k.has('q'),boost:k.has('shift')},dt);
 }
 function createRingFlight(s){
-  s.target=ringTarget(s.h.get('ring'));
+  const gap=gapLink(s.h);
+  s.target=ringTarget(s.h.get('ring')??(gap?.name==='pan'?133584:gap?.name==='daphnis'?136504:null));
   if(s.departure){
     const {view,p,w,h}=s.departure;
     s.launch=ringDeparture(view,p,w,h);
@@ -1079,19 +1277,24 @@ function createRingFlight(s){
     </div>
     <div class="ring-measure"><span>VIMS</span><b id="ring-scan-tau"></b>
       <button id="ring-open-photo" aria-label="Explore Cassini photo" aria-haspopup="dialog" aria-controls="ring-photo">Photo</button>
+      <button id="ring-open-moons" aria-controls="ring-moon-list" aria-expanded="false">Moons</button>
     </div>
+    ${gapChoices()}
     <div id="ring-choices" role="group" aria-label="Enter a ring">
       <button value="80000">C</button><button value="105000">B</button><button value="119000">Cassini</button>
-      <button value="128000">A</button><button value="133570">Encke</button>
+      <button value="128000">A</button><button value="133570">Encke</button><button value="136504">Keeler</button>
     </div>
   </div>
+  ${gapTools()}
   <div id="ring-pilot" hidden>${[['e','Up'],['w','Go'],['q','Down'],['a','Left'],['s','Back'],['d','Right']].map(([key,label])=>'<button value="'+key+'">'+label+'</button>').join('')}</div>`;
-  const notes=`<h3>Two scans of the rings</h3>
+  const notes=`<div id="gap-notes" hidden></div><h3>Two scans of the rings</h3>
     <p><b>Observed · Cassini VIMS</b><br>16 Oct 2008 · γ Crucis · 2.866–2.977 μm · 1 km sampling</p>
     <p id="vims-local"></p>
     <p><b>Observed · Voyager 2 PPS</b><br>26 Aug 1981 · δ Scorpii · 0.264 μm · nearest 5 km sample</p>
     <p id="pps-local"></p>
     <p>τ is normal optical depth derived from starlight. These scans crossed different longitudes in different bands and years. A limit marks a saturated measurement. Interp. marks an archive interpolation. Noise can produce negative estimates.</p>
+    <h3>Visit a ring moon</h3>
+    <p>Open <b>Moons</b> to fly to Pan in the Encke Gap or Daphnis in the Keeler Gap. You can also select either gap on the photo. The moon buttons use catalog radii. The mosaic cannot resolve an individual moon at this scale.</p>
     <h3>Fly from a photograph</h3>
     <p><b>Observed</b> · <a href="https://science.nasa.gov/photojournal/panoramic-rings/" target="_blank" rel="noopener noreferrer">PIA06175</a> combines six Cassini camera views from 12 Dec 2004. NASA/JPL/Space Science Institute.</p>
     <p><b>Estimated</b> · The guide follows the curved rings using a fit to six landmarks. Photo picks are rounded to 100 km. Calibration residuals reach 163 km. The fit can miss a narrow gap. VIMS gives the 2008 measurement at the chosen radius, at a different longitude. The gold strip shows the average fraction of starlight blocked along the ring normal across the photo’s radial range. Use the main profile for fine control.</p>
@@ -1100,12 +1303,14 @@ function createRingFlight(s){
     <p><strong>Simulated</strong> · We repeat the scan around Saturn. A roughly 10 m sheet of model ice follows its optical contrast. Particle positions, spin, sizes, motion, shadows, clouds, color, orientation and the compressed flight are illustrative. Bright stars use HYG. Faint stars are procedural.</p>
     <p>Choose <b>Fly free</b> near the rings. Drag to steer. Use W/S for thrust, A/D to strafe, E/Q to rise or descend and Shift to accelerate. Select <b>Rejoin flight</b> to resume.</p>
     <p><a href="https://pds-rings.seti.org/ringocc/" target="_blank" rel="noopener noreferrer">PDS ring occultations</a> · <a href="https://science.nasa.gov/mission/cassini/science/rings/" target="_blank" rel="noopener noreferrer">Cassini rings</a> · <a href="https://github.com/yuyu5333/observable-universe/tree/main/catalog/saturn" target="_blank" rel="noopener noreferrer">Data notes</a></p>`;
-  let scene,disposePhoto;
+  let scene,disposePhoto,gaps;
   return {duration:ringDuration,chapters:ringGuide,tools,notes,
     init(){
       if(s.manual)s.playing=false;
       scene=makeRingScene(ringNavigator(s));
       disposePhoto=installPanorama(s,scene.profile);
+      s.drawExposure=(row,canvas)=>drawGapFrame(scene,s.gap,row,canvas);
+      gaps=installGapPicker(s);
     },
     hash(state=s){
       const m=state.manual;
@@ -1113,31 +1318,43 @@ function createRingFlight(s){
       const a=state.launch;
       const start=a?'&depart='+list([a.tilt,a.roll,a.cx,a.cy,a.lens,a.az]):'';
       const plate=state.photo?'&photo='+state.photo.km+(state.photo.zoom>1?'&scale='+state.photo.zoom:''):'';
-      return '&ring='+state.target+start+plate+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
+      return '&ring='+state.target+start+plate+gapHash(state)+(m?'&pilot='+list([m.x,m.h,m.r,m.yaw,m.pitch,m.roll,m.lens]):'');
     },
-    seek(){s.manual=s.join=null},
+    data(){
+      if(s.gapPending)gaps.cancel();
+      const evidence=ringEvidence(s,s.ringSample??s.target);
+      $('#vims-local').textContent=evidence.vims;
+      $('#pps-local').textContent=evidence.pps;
+    },
+    seek(){s.manual=s.join=null;gaps?.seek()},
+    escape(){return gaps?.escape()},
     action(){
+      if(s.gapPending)gaps.cancel();
+      if(s.gap)return gaps.leave();
       if(s.manual){ringResume(s);s.playing=true}
       else ringHandOver(s);
     },
     key(_,k){
+      if(s.gap||s.gapPending)return false;
       if(!['w','a','s','d','e','q','shift'].includes(k))return false;
       if(!s.manual)ringHandOver(s);
       if(!s.manual)return false;
       s.keys.add(k);return true;
     },
-    resume:ringResume,
+    resume(){if(s.gapPending)gaps.cancel();ringResume(s)},
     step(_,dt){
+      if(s.gap)return gaps.step(dt);
       if(s.manual&&s.keys.size){ringThrust(s,dt);s.dirty=true}
       if(s.join&&s.playing){
         s.join.left-=dt;if(s.join.left<=0)s.join=null;
       }
     },
     draw(_,ctx,w,h){
-      const p=ringView(s);
+      const p=s.gap?gapPose(s,s.gap):ringView(s);
       drawRingScene(scene,p,s,ctx,w,h);
-      ringReadout(s,p);
+      if(s.gap)gapReadout(s,p);
+      else ringReadout(s,p);
     },
-    dispose(){disposePhoto?.();scene?.gpu?.dispose()}
+    dispose(){gaps?.dispose();disposePhoto?.();scene?.gpu?.dispose()}
   };
 }

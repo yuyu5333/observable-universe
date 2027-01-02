@@ -225,6 +225,7 @@ load('catalog/saturn/profile.js');
 }
 {
   assert(existsSync(file('src/voyages/ring-deck.js')),'Direct flights, selectable 1 km cuts and camera bookmarks');
+  load('src/voyages/gap-picker.js');
   load('src/voyages/ring-deck.js');
   load('src/voyages/starlight.js');
   run(`{
@@ -319,6 +320,9 @@ load('catalog/saturn/profile.js');
   assert(existsSync(file(product)),'Include Rosetta SHAP5 and JPL Horizons 67P');
   assert(gzipSync(read(product)).length<210000,'Keep the nucleus off the critical path and compact');
   load(product);
+  load('src/voyages/body-shape.js');
+  load('src/voyages/body-mesh.js');
+  load('src/voyages/body-software.js');
   load('src/voyages/comet-data.js');
   run(`{
     const {points,faces}=cometShape();
@@ -430,7 +434,7 @@ load('catalog/saturn/profile.js');
     const a=cometDustAt(dust,0,at),b=cometDustAt(dust,0,night);
     assert(abs(hypot(...a.position))>0&&a.light>=0&&b.light>=0);
     assert.equal(cometDustAt(dust,0,at).size,a.size);
-    const shadow=cometShadowFrame(at.sun);
+    const shadow=bodyShadowFrame(at.sun);
     assert(abs(dot(shadow.x,at.sun))<1e-8);
     assert(dot(cross(shadow.x,shadow.y),at.sun)>.999);
   }`);
@@ -447,7 +451,7 @@ load('catalog/saturn/profile.js');
       const c=cometFollow(p,s,320,176),size=320*176;
       const img=new Uint8ClampedArray(size*4);
       const z=new Float32Array(size);
-      paintCometSurface(m,p,c,320,176,img,z);
+      paintBodySurface(m,p,c,320,176,img,z);
       low=255;high=0;let n=0;
       for(let i=0;i<size;i++)if(img[4*i+3]){
         low=min(low,img[4*i]);high=max(high,img[4*i]);n++;
@@ -533,12 +537,12 @@ load('catalog/saturn/profile.js');
   console.log('All 4,228 MIST states, lifetimes, luminosity relation, core fractions and 2,715 Gaia references passed.');
 }
 {
-  assert.equal(run('typeof cometGravel'),'function','Use repeatable terrain detail in the software view');
+  assert.equal(run('typeof bodyGravel'),'function','Use repeatable terrain detail in the software view');
   run(`{
-    const grit=cometGravel();
+    const grit=bodyGravel();
     assert(grit.length===256*256);
     assert(grit.every(x=>x>.3&&x<1.6));
-    assert.deepEqual(grit,cometGravel());
+    assert.deepEqual(grit,bodyGravel());
   }`);
 }
 {
@@ -548,7 +552,7 @@ load('catalog/saturn/profile.js');
     for(let i=0;i<3;i++)m.vertices.set([...m.points.slice(i*3,i*3+3),0,0,1,1],i*7);
     const w=81,h=69,img=new Uint8ClampedArray(w*h*4),z=new Float32Array(w*h);
     const c=cometFrame([0,0,0],[0,0,-1],[0,1,0],.75,w,h);
-    paintCometSurface(m,cometFlightAt(12),c,w,h,img,z);
+    paintBodySurface(m,cometFlightAt(12),c,w,h,img,z);
     let err=0;
     for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
       const ray=voyageRay(c,x,y),hit=cometImpact(m,c.eye,ray);
@@ -590,7 +594,7 @@ load('catalog/saturn/profile.js');
       const station=cometPerch(model,index);
       const c=cometRide(station,{zoom:1,pitch:0,yaw:0},900,600);
       const px=new Uint8ClampedArray(225*150*4),z=new Float32Array(225*150);
-      paintCometSurface(model,cometFlightAt(47),c,225,150,px,z);
+      paintBodySurface(model,cometFlightAt(47),c,225,150,px,z);
       const area=z.reduce((a,v)=>a+ +(v>0),0)/z.length;
       assert(area>.16&&area<.88,'Frame both terrain and sky from facet '+index+' (fraction '+area+')');
     }
@@ -1392,3 +1396,505 @@ load('catalog/saturn/profile.js');
     assert.equal(full[1],1);
   }`);
 }
+
+{
+  assert(existsSync(file('src/voyages/body-shape.js')),'A common reversible shape codec for the two Cassini meshes and Rosetta');
+  for(const [moon,vertices,plates,km3] of [['pan',13736,27468,10760.39956],['daphnis',13465,26926,247.21270]]){
+    const url='catalog/saturn/'+moon+'.js';
+    assert(existsSync(file(url)),'Include the Cassini shape and Horizons state vectors of '+moon);
+    assert(gzipSync(read(url)).length<108000,'Load just one light moon shape on request');
+    load(url);
+    run(`{
+      const record=window.GAP_BODIES.${moon};
+      const {points:p,faces:f}=decodeBodyShape(record.shape);
+      assert.equal(p.length,3*${vertices});assert.equal(f.length,3*${plates});
+      const edges=new Set();
+      const get=i=>Array.from(p.subarray(i*3,i*3+3));
+      let volume=0;
+      for(let i=0;i<f.length;i+=3){
+        const [a,b,c]=f.subarray(i,i+3);
+        const x=get(a),y=get(b),z=get(c);
+        assert(hypot(...cross(add(x,y,-1),add(x,z,-1)))>0,'nondegenerate facets');
+        volume+=dot(x,cross(y,z))/6;
+        for(const edge of [65536*a+b,65536*b+c,65536*c+a]){
+          assert(!edges.has(edge),'no repeated directed edges');edges.add(edge);
+        }
+      }
+      for(const edge of edges)assert(edges.has(65536*(edge&65535)+(edge>>>16)),'watertight');
+      assert(abs(volume/${km3}-1)<.0001,'preserve the model volume in km³');
+      assert.throws(()=>decodeBodyShape({...record.shape,data:record.shape.data.slice(8)}));
+      assert.equal(record.track.length,37);
+      assert(record.track.every(state=>state.length===18&&state.every(Number.isFinite)));
+    }`);
+  }
+  console.log('Cassini shape volume, topology, round trip and separate file budgets passed.');
+}
+
+{
+  const fileName='src/voyages/gap-orbit.js';
+  assert(existsSync(file(fileName)),'Reconstruct the two ring-grazing passes from Horizons vectors');
+  load(fileName);
+  run(`{
+    const checks=[
+      ['pan',133585.067,1.22,[-16021.719,5916.950,14262.458],
+        [11891.62553463185,18353.74078165181,4156.30753091493],
+        [-35328.06370682619,128667.7718316407,-6442.218800962226]],
+      ['daphnis',136505.207,1.375,[17158.021,-8673.248,11344.092],
+        [-19284.23602581147,8716.89609112087,-7137.363343904199],
+        [-16228.3241890655,135265.8124506915,-8571.74933547071]]
+    ];
+    for(const [name,r,h,ship,shipHalf,moonHalf] of checks){
+      const data=GAP_BODIES[name];
+      const mid=gapState(data,1080);
+      assert(abs(mid.r-r)<.01&&abs(mid.h-h)<.01,'reproduce the local frame');
+      assert(hypot(...add(mid.ship,ship,-1))<.02);
+      assert(abs(hypot(...mid.sun)-1)<1e-8);
+      assert(mid.sun[1]>.43&&mid.sun[1]<.47);
+      assert(mid.kms>16.6&&mid.kms<17);
+      for(const [i,ref] of [[0,shipHalf],[6,moonHalf]]){
+        const state=gapVector(data.track,1050,i);
+        assert(hypot(...add(ref,state,-1))<.0001,'withheld Horizons half-minute sample');
+      }
+      const closest=closestGapTime(data);
+      assert(closest>1050&&closest<1110);
+      const approach=gapState(data,closest);
+      assert(approach.range<=mid.range);
+      for(const t of [closest-1,closest+1])assert(gapState(data,t).range>approach.range);
+      for(let i=0;i<=36;i++){
+        const state=gapState(data,i*60);
+        assert(abs(state.range-hypot(...data.track[i].slice(0,3)))<1e-6);
+        assert(Math.abs(dot(cross(state.east,state.north),state.out)-1)<1e-9);
+        assert.equal(ringZone(state.r),name==='pan'?'Encke Gap':'Keeler Gap');
+      }
+    }
+    assert.equal(gapState(GAP_BODIES.pan,1080).clock,'18:06:00 TDB');
+    assert.equal(gapState(GAP_BODIES.daphnis,1080).clock,'13:21:00 TDB');
+    assert.deepEqual(gapVector(GAP_BODIES.pan.track,-80,0),gapVector(GAP_BODIES.pan.track,0,0));
+  }`);
+}
+
+{
+  const script='src/voyages/gap-camera.js';
+  assert(existsSync(file(script)),'Make both flyby cameras orbit the actual 3D shape');
+  load(script);
+  run(`{
+    const defaults={yaw:0,pitch:0,zoom:1};
+    for(const name of ['pan','daphnis']){
+      const product=GAP_BODIES[name];
+      const options=gapInfo(name);
+      const core=options.radius;
+      for(const track of [false,true]){
+        const route={track,product,options};
+        let previous;
+        for(let i=0;i<=860;i++){
+          const frame=gapPose({...defaults,time:i*.1},route);
+          const camera=voyageBasis(frame,980,710);
+          const at=voyagePoint(camera,frame.center),q=frame.epoch;
+          assert(hypot(at.x-camera.cx,at.y-camera.cy)<.0001);
+          assert(abs(frame.eye[1]+frame.center[1]-q.h)<.00001);
+          assert(abs(frame.eye[0]+frame.center[0])<.00001);
+          assert(abs(frame.eye[2]+frame.center[2]-q.r)<.00001);
+          assert(abs(frame.range-at.z)<1e-7);
+          assert(frame.range>core*2.35);
+          const extent=camera.focal*core/at.z;
+          assert(extent<295);
+          if(track){
+            assert(hypot(...add(frame.center,q.ship))<1e-6,'anchor real travel at the Cassini vectors');
+            assert(extent>38);
+          }else if(i===430)assert(extent>131,'get up close to the equatorial ridge');
+          if(previous){
+            assert(abs(Math.log(frame.range/previous.range))<.04);
+            assert(dot(camera.forward,previous.forward)>.999);
+          }
+          previous={range:frame.range,forward:camera.forward};
+        }
+        const p=gapPose({...defaults,time:43},route);
+        const moved=gapPose({time:43,yaw:.14,pitch:.27,zoom:1.5},route);
+        assert(abs(p.range-moved.range)<1e-6);
+        if(track)assert.deepEqual(moved.eye,p.eye);
+        else assert(hypot(...add(moved.eye,p.eye,-1))>core*.1);
+        assert(moved.lens>p.lens);
+      }
+    }
+    assert.equal(gapInfo('bogus'),null);
+    assert.equal(gapInfo('__proto__'),null);
+    console.log('Both gap cameras stay outside the meshes and keep the moons centered.');
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/gap-surface.js')),'Use the planetocentric shape in the ring camera frame');
+  load('src/voyages/gap-surface.js');
+  run(`{
+    const opts={time:43,yaw:0,pitch:0,zoom:1};
+    for(const product of Object.values(GAP_BODIES)){
+      const s={...opts,gap:{product,options:gapInfo(product.name)}};
+      const mesh=s.gap.mesh=gapSurface(product),v=mesh.points;
+      const original=decodeBodyShape(product.shape).points;
+      for(let i=0;i<v.length;i+=3){
+        assert(abs(v[i]+original[i+1])<1e-7&&abs(v[i+1]-original[i+2])<1e-7&&abs(v[i+2]+original[i])<1e-7);
+      }
+      const buffer=new Uint8ClampedArray(280*158*4),z=new Float32Array(280*158);
+      for(const t of [23,35,43,72]){
+        s.time=t;
+        for(const track of [false,true]){
+          s.gap.track=track;
+          const p=gapPose(s,s.gap),c=ringCamera(s,p,280,158);
+          assert.deepEqual(c.eye,p.eye);
+          assert.deepEqual(c.sun,p.epoch.sun);
+          assert.deepEqual(c.body.center,p.center);
+          paintGapBody(c,280,158,buffer,z);
+          const center=73*280+140;
+          const diameter=mesh.limit;
+          assert(abs(1/z[center]-p.range)<diameter);
+          assert(buffer[center*4+3]===255);
+          assert(buffer.every(Number.isFinite));
+          assert(z.filter(x=>x>0).length>130&&z.filter(x=>x>0).length<17000);
+        }
+      }
+    }
+  }`);
+}
+
+{
+  const source='src/voyages/gap-wakes.js';
+  assert(existsSync(file(source)),'Optional, mass-dependent deflection of each gap edge');
+  load(source);
+  run(`{
+    const disabled=gapWake(136504,17.5,0);
+    for(const displacement of disabled.samples)assert(abs(displacement)<1e-7);
+    for(const name of ['pan','daphnis']){
+      const info=gapInfo(name);
+      assert(info.mass>0&&info.width>0);
+      const w=gapWake(info.orbit,info.width/2,info.mass);
+      const finer=gapWake(info.orbit,info.width/2,info.mass,.008);
+      const scale=info.width/2;
+      let upstream=0,downstream=0;
+      for(let i=-40;i<=40;i+=.0125){
+        const x=scale*i;
+        const out=gapDeflection(w,x,scale);
+        const inside=gapDeflection(w,-x,-scale);
+        assert(abs(out+inside)<.0001,'the two edges have opposite drift');
+        assert(abs(out-gapDeflection(finer,x,scale))<.01,'convergence of edge displacement to 10 m');
+        if(i<-2)downstream=max(downstream,abs(out));
+        if(i>2)upstream=max(upstream,abs(out));
+        assert.equal(gapDeflection(w,x,scale*4),0);
+        assert.equal(gapDeflection(w,x,0),0);
+      }
+      assert(downstream>1&&downstream<scale*.55);
+      assert(upstream*3<downstream,'outer edge ripples trail the satellite');
+      assert.equal(gapDeflection(w,1e5,scale),0);
+    }
+    assert.equal(gapDeflection(null,100,20),0);
+  }`);
+}
+
+{
+  run(`{
+    const scene={profile:makeRingBins(),eye:[0,3,105000],sun:[0,.77,.638]};
+    const a=new Uint8ClampedArray([17,22,31,255]);
+    shadeRingPixel(scene,0,-1,0,.001,a,0,.5);
+    assert.deepEqual(Array.from(a),[17,22,31,255],'a nearby moon hides the ring behind it');
+    shadeRingPixel(scene,0,-1,0,.001,a,0,.1);
+    assert(a[0]>218,'a foreground opaque ring hides the moon');
+    const b=new Uint8ClampedArray([17,22,31,255]);
+    scene.eye=[0,3,136502];
+    shadeRingPixel(scene,0,-1,0,.001,b,0,.1);
+    assert(b[0]<20,'the moon stays visible through the Keeler Gap');
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/gap-gpu.js')),'Use a separate depth-tested layer for the irregular moon and foreground ice');
+  load('src/voyages/gap-gpu.js');
+  run(`{
+    const stages=gapShaderStages();
+    for(const shader of Object.values(stages))assert(shader.startsWith('#version 300 es'));
+    assert(stages.rings.includes('gl_FragDepth'));
+    assert(stages.surface.includes('sampler2DShadow'));
+    assert(stages.rings.includes('texelFetch')&&stages.rings.includes('opacity'));
+    assert(stages.rings.includes(ringSampling),'sample the same 70,501 optical depths');
+    for(const z of [4,14,300,23000]){
+      const near=gapNear(z);
+      assert(near<z*.48&&near>0);
+      const planetDepth=1-near/z;
+      assert(planetDepth<1&&planetDepth>.1);
+      assert(1-near/(z*.67)<planetDepth&&1-near/(z*2)>planetDepth);
+    }
+  }`);
+}
+
+{
+  const picker='src/voyages/gap-picker.js';
+  assert(existsSync(file(picker)),'Direct and optional satellite flybys can be cancelled or retried in place');
+  run(`{
+    const model={h:new URLSearchParams('ring=128000')};
+    const flight=createRingFlight(model);
+    assert(flight.tools.includes('ring-open-moons'));
+    assert(flight.tools.includes('data-gap="pan"')&&flight.tools.includes('data-gap="daphnis"'));
+    assert.equal(flight.hash(model),'&ring=128000');
+    assert.equal(gapLink(new URLSearchParams('flyby=__proto__')),null);
+    assert.equal(gapLink(new URLSearchParams('flyby=pan&photo=128000')),null);
+    for(const name of ['pan','daphnis'])for(const track of [false,true])for(const waves of [false,true]){
+      const params=new URLSearchParams({flyby:name,view:track?'cassini':'orbit',waves:waves?'1':'0'});
+      const pick=gapLink(params);
+      assert.deepEqual(pick,{name,track,waves});
+      model.gap=pick;
+      const url=flight.hash(model);
+      const restored=gapLink(new URLSearchParams(url));
+      assert.deepEqual(pick,restored);
+      assert(url.startsWith('&ring=128000'));
+      const stages=gapGuide({...pick,product:GAP_BODIES[name]});
+      assert(stages[0][0]===0&&stages.every(([t],i)=>t<86&&(!i||t>stages[i-1][0]+4)));
+    }
+    const s={time:43,yaw:0,pitch:0,zoom:1};
+    const route={name:'pan',options:gapInfo('pan'),product:GAP_BODIES.pan,track:false};
+    const p=gapPose(s,route);
+    route.track=true;
+    const end=gapPose(s,route);
+    route.from=p;
+    let last=null;
+    for(let i=0;i<=150;i++){
+      route.blend=i/150;
+      const pos=gapPose(s,route);
+      if(last)assert(abs(Math.log(pos.range/last.range))<.08);
+      if(i===0)assert(hypot(...add(p.eye,pos.eye,-1))<1e-6);
+      if(i===150)assert(hypot(...add(end.eye,pos.eye,-1))<1e-6);
+      last=pos;
+    }
+  }`);
+}
+
+{
+  const html=read('index.html');
+  for(const [id,sha,asset] of [['pan','262cc4a65601','pia21436'],['daphnis','d92523c6a61e','pia21056']]){
+    const url='catalog/saturn/'+asset+'-'+sha+'.jpg';
+    const tag=html.match(new RegExp('<img [^>]*id="ring-image-'+id+'"[^>]*>'))?.[0]||'';
+    assert(tag.includes('data-map="'+url+'"')&&!tag.includes(' src='),'keep camera references optional on mobile');
+    assert(createHash('sha256').update(readFileSync(file(url))).digest('hex').startsWith(sha));
+    assert(html.includes('data-terrain="web/ring-'+id+'.js'));
+    assert(!html.includes('src="web/ring-'+id+'.js'));
+  }
+  const deck=read('src/voyages/gap-deck.js');
+  for(const word of ['Cassini','Simulated','JPL Horizons','VIMS','PDS','OBJ','Light','TDB','Space Science Institute']){
+    assert(deck.includes(word),'identify '+word+' to visitors');
+  }
+}
+
+run(`{
+  const points=makeRingIce(),groups=ringParticleBuffer();
+  const p=ringFlightAt({target:128000},51),camera=voyageBasis(p,960,600);
+  gatherRingIce(points,groups,[new Float32Array(70501)],p,camera,51);
+  assert.deepEqual(groups.map(x=>x.count),[0,0,0],'an empty sheet should have no resolved ice');
+  const body={h:new URLSearchParams('flyby=daphnis')};
+  const flight=createRingFlight(body);
+  assert.equal(body.target,136504,'return to the same gap from a shared flyby');
+  assert(flight.tools.indexOf('id="ring-moon-list"')<flight.tools.indexOf('id="ring-choices"'),'moon choices are inside the instrument');
+  const pan={h:new URLSearchParams('flyby=pan')};
+  createRingFlight(pan);
+  assert.equal(pan.target,133584);
+  const custom={h:new URLSearchParams('flyby=pan&ring=120300')};
+  createRingFlight(custom);
+  assert.equal(custom.target,120300);
+}`);
+
+run(`{
+  for(const name of ['pan','daphnis']){
+    const product=GAP_BODIES[name],options=gapInfo(name),route={product,options,track:false};
+    const pose=time=>gapPose({time,yaw:0,pitch:0,zoom:1},route);
+    const close=pose(43);
+    const phase=Math.acos(dot(mul(close.center,-1/close.range),close.epoch.sun))/RAD;
+    assert(phase>49&&phase<83,'oblique sunlight at closest virtual approach makes relief readable');
+    assert(pose(65).eye[1]<0,'pass under the rings in both flights');
+    if(name==='daphnis'){
+      const start=pose(0);
+      assert(start.elev>1,'see both edges of the Keeler Gap on arrival');
+      assert(start.az>0&&close.az<-.6,'orbit around the leading side of Daphnis');
+    }
+    const real=gapPose({time:43,yaw:0,pitch:0,zoom:1},{...route,track:true});
+    assert.equal(real.tracking,true);
+  }
+}`);
+
+run(`{
+  assert.equal(typeof moonAtRing,'function','discover moons from the measured radius and the photo');
+  for(const r of [133423,133500,133600,133700,133745])assert.equal(moonAtRing(r),'pan');
+  for(const r of [136487,136500,136522])assert.equal(moonAtRing(r),'daphnis');
+  for(const r of [128000,133400,133746,136486,136523,136700])assert.equal(moonAtRing(r),null);
+}`);
+{
+  const html=read('src/voyages/ring-panorama.js');
+  assert(html.includes('id="plate-meet"')&&html.includes('value="136500"'));
+}
+
+run(`{
+  assert.equal(typeof voyageSearch,'object','discover either satellite without opening a ring menu');
+  assert(voyageSearch.every(o=>o.kind&&o.en&&o.name&&o.id));
+  assert.equal(new Set(voyageSearch.map(o=>o.id)).size,voyageSearch.length);
+  for(const name of ['Pan','Daphnis']){
+    const jump=voyageSearch.find(q=>q.name===name);
+    assert(jump&&!voyageRoutes.includes(jump));
+    const params=new URLSearchParams(jump.link);
+    assert.equal(voyageLink(params),voyageRoutes[0]);
+    assert.equal(gapLink(params).name,name.toLowerCase());
+    assert.equal(readVoyageTime(params,86,false).playing,true);
+    assert.equal(readVoyageTime(params,86,true).playing,false);
+    assert(jump.aliases.includes(name==='Pan'?'Encke Gap':'Keeler Gap'));
+  }
+}`);
+
+{
+  const html=read('index.html');
+  const data=run("GAP_BODIES");
+  for(const name of ['pan','daphnis']){
+    const frames=data[name].exposures;
+    assert(Array.isArray(frames),'attach the original Cassini ISS exposure geometry');
+    assert.equal(frames.length,name==='pan'?9:3);
+    let previous=-1;
+    for(const row of frames){
+      assert(row.seconds>previous&&row.seconds>=0&&row.seconds<=2160);
+      previous=row.seconds;
+      const uri='catalog/saturn/iss/'+row.id+'-'+row.digest+'.jpg';
+      const tag=html.match(new RegExp('<img [^>]*id="iss-'+row.id+'"[^>]*>'))?.[0]||'';
+      assert(tag.includes('data-map="'+uri+'"')&&!tag.includes(' src='),'defer camera scans until requested');
+      const image=readFileSync(file(uri));
+      assert(image.length<32000&&image[0]===255&&image[1]===216);
+      assert.equal(createHash('sha256').update(image).digest('hex').slice(0,12),row.digest);
+      const dh=Date.parse(row.utc+'Z')-Date.parse(data[name].begin+'Z');
+      assert(Math.abs(row.seconds-dh/1000-69.184)<.002);
+    }
+  }
+  run(`{
+    const green=GAP_BODIES.daphnis.exposures[0];
+    assert.equal(green.id,'N1863267232_1');
+    assert.equal(green.utc,'2017-01-16T13:06:18.761');
+    assert.equal(green.filters,'CL1 / GRN');
+    assert.deepEqual([green.line,green.sample,green.km,green.north,green.scale,green.phase],
+      [764.60273,656.53423,28026.716,336.19038,.16783974,70.35259]);
+    const clear=GAP_BODIES.pan.exposures[6];
+    assert.equal(clear.id,'N1867604669_1');
+    assert.equal(clear.utc,'2017-03-07T17:56:28.204');
+    assert.equal(clear.filters,'CL1 / CL2');
+    assert.deepEqual([clear.line,clear.sample,clear.km,clear.north,clear.scale,clear.phase],
+      [524.67846,488.49465,24543.291,144.44628,.14694666,19.175674]);
+  }`);
+}
+
+{
+  const src='src/voyages/gap-frame.js';
+  assert(existsSync(file(src)),'reconstruct the actual camera scale, pole direction and off-axis framing');
+  load(src);
+  run(`{
+    let maxRangeError=0,maxPhaseError=0;
+    for(const g of Object.values(GAP_BODIES)){
+      const rows=g.exposures;
+      assert.equal(nearestExposure(rows,0),0);
+      assert.equal(nearestExposure(rows,2160),rows.length-1);
+      for(const [idx,row] of rows.entries()){
+        assert.equal(nearestExposure(rows,row.seconds),idx);
+        const s={gap:{name:g.name,track:true,product:g,options:gapInfo(g.name),waves:false}};
+        const p=gapFrameAt(s.gap,row),c=voyageBasis(p,1024,1024);
+        const center=voyagePoint(c,p.center),north=voyagePoint(c,add(p.center,[0,1,0]));
+        const clock=Math.atan2(north.x-center.x,center.y-north.y);
+        assert(abs(sin(clock-row.north*RAD))<.0001&&cos(clock-row.north*RAD)>.99);
+        assert(abs(center.x-(row.sample-.5))<.001&&abs(center.y-(row.line-.5))<.001);
+        assert(abs(p.range/c.focal-row.scale)<1e-8);
+        assert(abs(p.epoch.seconds-row.seconds)<1e-6);
+        const phase=Math.acos(dot(p.epoch.sun,mul(p.center,-1/p.range)))/RAD;
+        maxRangeError=max(maxRangeError,abs(p.range-row.km));
+        maxPhaseError=max(maxPhaseError,abs(phase-row.phase));
+        for(const zoom of [1,2,4]){
+          const frame=exposureCrop(row,zoom);
+          assert(frame.x<=0&&frame.y<=0&&frame.x+zoom>=1&&frame.y+zoom>=1);
+          assert(frame.x+zoom*p.cx>=.22&&frame.x+zoom*p.cx<=.78);
+          assert(frame.y+zoom*p.cy>=.22&&frame.y+zoom*p.cy<=.78);
+        }
+        s.iss=row;
+        const snap=new URLSearchParams(gapHash(s));
+        assert.equal(snap.get('frame'),row.id);
+        assert.equal(exposureLink(g,snap),idx);
+      }
+      assert.equal(exposureLink(g,new URLSearchParams('frame=__proto__')),-1);
+      assert.equal(exposureLink(g,new URLSearchParams()),-1);
+    }
+    assert(maxRangeError<20&&maxPhaseError<.025,[maxRangeError,maxPhaseError].join(' '));
+    console.log('ISS index vs Horizons maximum range (km) and phase (degrees)',maxRangeError,maxPhaseError);
+  }`);
+}
+
+{
+  const src='src/voyages/gap-compare.js';
+  assert(existsSync(file(src)),'open and scrub the matching ISS frames in a modal');
+  load(src);
+  run(`{
+    const html=gapComparisonUI();
+    for(const part of ['type="range"','Observed','Model','Compare','iss-prev','iss-next','iss-fly','iss-image','iss-model','Retry']){
+      assert(html.includes(part),'mission frame control '+part);
+    }
+    const rows=GAP_BODIES.pan.exposures;
+    assert.equal(issFlightTime(rows[0]),rows[0].seconds*86/2160);
+    const m=issDetails(rows[6]);
+    assert(m.includes('147 m/px')&&m.includes('19.2°'));
+    assert(m.includes('24,543 km')&&m.includes('17:56:28.204 UTC'));
+    assert(issPreview(GAP_BODIES.pan,rows[6]).endsWith('COISS_2111/data/1867604117_1867668218/N1867604669_1_full.png'));
+    assert(issPreview(GAP_BODIES.daphnis,GAP_BODIES.daphnis.exposures[1]).includes('COISS_2110/data/1863231911_1863269539/'));
+  }`);
+}
+
+run(`{
+  for(const product of Object.values(GAP_BODIES)){
+    for(const row of product.exposures){
+      const state=gapState(product,row.seconds);
+      assert.equal(state.utc,row.utc,'return to the same UTC observation instant');
+    }
+    const g={name:product.name,options:gapInfo(product.name),product,track:true,waves:true};
+    assert.equal(gapAutoplay({restore:true,playing:true},true,true),false);
+    assert.equal(gapAutoplay({restore:true,playing:true},false,false),true);
+    assert.equal(gapAutoplay({restore:true,playing:false},false,false),false);
+    assert.equal(gapAutoplay({restore:false,playing:false},false,false),true);
+    assert.equal(gapAutoplay({restore:false,playing:true},true,false),true);
+    assert.equal(gapAutoplay({restore:false,playing:false},true,false),false);
+  }
+}`);
+
+run(`{
+  const s={target:128000};
+  assert.equal(typeof ringEvidence,'function','avoid stale A-ring evidence after switching to a moon');
+  for(const [body,center,pps] of [['pan','133,584 km','133,585 km'],['daphnis','136,504 km','136,505 km']]){
+    s.gap={name:body,options:gapInfo(body)};
+    const notes=ringEvidence(s,128000);
+    assert(notes.vims.includes(s.gap.options.gap)&&notes.vims.includes(center));
+    assert(notes.pps.includes(pps));
+  }
+  s.gap=null;
+  assert(ringEvidence(s,128000).vims.includes('A ring · 128,000 km · τ 0.5998'));
+  assert(ringEvidence(s,128000).pps.includes('0.4802'));
+  assert(ringEvidence(s,133570).vims.includes('Encke Gap'));
+}`);
+
+run(`{
+  let layer=2,prevented=0;
+  const s={escape:()=>{if(!layer)return false;layer--;return true}};
+  const event={key:'Escape',preventDefault(){prevented++}};
+  assert.equal(typeof consumeVoyageEscape,'function');
+  assert(consumeVoyageEscape(s,event));
+  assert.equal(layer,1);
+  assert(consumeVoyageEscape(s,{...event,repeat:true}));
+  assert.equal(layer,1,'holding Escape leaves at most one nested layer');
+  assert(consumeVoyageEscape(s,event));
+  assert.equal(layer,0);
+  assert.equal(prevented,3);
+  assert(!consumeVoyageEscape(s,event),'native dialog can now leave the voyage');
+  assert.equal(prevented,3);
+}`);
+
+run(`{
+  const modal={open:true,close(){this.open=false}};
+  let stopped=0,cancelled=0;
+  const e={key:'ArrowDown',stopPropagation(){stopped++},preventDefault(){cancelled++}};
+  assert.equal(typeof voyageDialogKey,'function');
+  voyageDialogKey(modal,e);
+  assert.equal(stopped,1);assert.equal(cancelled,0);assert(modal.open);
+  voyageDialogKey(modal,{...e,key:'Escape'});
+  assert.equal(stopped,2);assert.equal(cancelled,1);assert(!modal.open);
+}`);

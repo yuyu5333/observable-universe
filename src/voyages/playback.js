@@ -38,3 +38,21 @@ async function prepareVoyageTexture(active,step){
     else await new Promise(resolve=>setTimeout(resolve,0));
   }
 }
+
+// Consume nested navigation at keydown. A rapid second browser cancel
+// can be non-cancelable, closing a dialog with its view still mounted.
+function consumeVoyageEscape(s,event){
+  if(!event.repeat&&!s.escape())return false;
+  event.preventDefault();
+  return true;
+}
+
+// An image dialog opened from a shared link can belong to the same
+// browser close group as the flight. Close only the image on Escape.
+function voyageDialogKey(modal,e){
+  e.stopPropagation();
+  if(e.key==='Escape'){
+    e.preventDefault();
+    if(!e.repeat)modal.close();
+  }
+}

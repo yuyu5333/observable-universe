@@ -1,6 +1,6 @@
 'use strict';
 // Looking at a photo is a preview. Change the actual radius only when
-// one of the two flight actions is selected.
+// a radial flight action is selected. Moon flybys preserve the old view.
 function readPanorama(h){
   const raw=h.get('photo');
   if(!/^\d{5,6}$/.test(raw))return null;
@@ -43,12 +43,14 @@ function panoramaUI(){
         <button value="119000">Cassini<span> Division</span></button>
         <button value="128000">A<span> ring</span></button>
         <button value="133600">Encke<span> Gap</span></button>
+        <button value="136500">Keeler<span> Gap</span></button>
       </div>
     </div>
     <div class="plate-readout">
       <div><small>Estimated radius</small><h3 id="plate-km"><span></span> <span></span></h3></div>
       <div><small>Light blocked</small><h3 id="plate-depth"></h3></div>
       <div class="plate-go">
+        <button id="plate-meet" hidden></button>
         <button id="plate-inside">Inside now</button>
         <button id="plate-dive">${icon('inward')}Dive here</button>
       </div>
@@ -101,7 +103,7 @@ function installPanorama(s,field){
   const modal=$('#ring-photo'),canvas=$('#plate-image'),ctx=canvas.getContext('2d');
   const loading=$('#plate-load'),retry=$('#plate-load button'),hint=$('#plate-help');
   const radius=$('#plate-radius'),minus=$('#plate-less'),plus=$('#plate-more');
-  const buttons=$$('.plate-rail button');
+  const buttons=$$('.plate-rail button'),meet=$('#plate-meet');
   const observer=new ResizeObserver(()=>{if(modal.open)draw(true)});
   let ready=false,frame,drag=null,resume=false;
   function draw(recenter){
@@ -137,6 +139,9 @@ function installPanorama(s,field){
     $('#plate-km span:last-child').textContent=label;
     $('#plate-depth').textContent=formatted;
     $('#plate-depth').title=ringOpticalText(v);
+    const moon=moonAtRing(km);
+    meet.hidden=!moon;
+    if(moon)meet.textContent=moon==='pan'?'Meet Pan':'Meet Daphnis';
     $('#plate-mag').textContent=zoom+'×';
     plus.disabled=zoom>=8;minus.disabled=zoom<=1;
     radius.value=km;
@@ -213,12 +218,18 @@ function installPanorama(s,field){
   s.listen(trigger,'click',()=>open());
   s.listen($('#plate-close'),'click',()=>modal.close());
   s.listen(modal,'close',leave);
-  s.listen(modal,'keydown',e=>e.stopPropagation());
+  s.listen(modal,'keydown',e=>voyageDialogKey(modal,e));
   s.listen(modal,'keyup',e=>e.stopPropagation());
   s.listen(image,'load',loaded);s.listen(image,'error',failed);
   s.listen(retry,'click',request);
   s.listen($('#plate-dive'),'click',()=>fly(false));
   s.listen($('#plate-inside'),'click',()=>fly(true));
+  s.listen(meet,'click',()=>{
+    const moon=moonAtRing(s.photo.km);
+    if(!moon)return;
+    s.photo=null;
+    modal.close();s.openGap(moon);
+  });
   const fromLink=readPanorama(s.h);
   if(fromLink)open(fromLink);
   return ()=>{observer.disconnect();if(modal.open)modal.close()};

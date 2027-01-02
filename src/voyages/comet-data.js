@@ -1,47 +1,7 @@
-/* Body-fixed positions are in km. The compressed mesh is decoded once
-   per flight. The parallel-plate prediction is inverted with integers. */
 'use strict';
 function cometShape(){
-  const {count,triangles,scale,data}=window.CG67.shape,bytes=atob(data);
-  const raw=new Int32Array(count*3),faces=new Uint16Array(triangles*3);
-  const stack=new Uint16Array(triangles*3+6);
-  let offset=0,n=0,j=0,top=0;
-  function read(){
-    let b,v=0,shift=0;
-    do{
-      if(offset>=bytes.length||shift>28)throw Error('Invalid SHAP5 bitstream');
-      b=bytes.charCodeAt(offset++);
-      v|=(b&127)<<shift;shift+=7;
-    }while(b&128);
-    return v;
-  }
-  function point(x,y,z){
-    for(let k=0;k<3;k++){
-      const d=read();
-      const prediction=x===undefined?0:raw[3*x+k]+raw[3*y+k]-raw[3*z+k];
-      raw[3*n+k]=prediction+((d>>>1)^-(d&1));
-    }
-    return n++;
-  }
-  function push(a,b,c){
-    stack[top++]=b;stack[top++]=a;stack[top++]=c;
-  }
-  point();point();point();
-  faces[j++]=0;faces[j++]=1;faces[j++]=2;
-  push(0,1,2);push(1,2,0);push(2,0,1);
-  while(top){
-    const z=stack[--top],y=stack[--top],x=stack[--top],code=read();
-    if(!code)continue;
-    const v=code===1?point(x,y,z):n+1-code;
-    if(v<0||v>=n||j>=faces.length)throw Error('Invalid SHAP5 triangle');
-    faces[j++]=x;faces[j++]=y;faces[j++]=v;
-    push(y,v,x);push(v,x,y);
-  }
-  point(); // Original vertex 4815 is isolated.
-  if(n!==count||j!==faces.length||offset!==bytes.length)throw Error('Incomplete SHAP5 model');
-  const points=new Float32Array(raw.length);
-  for(let i=0;i<points.length;i++)points[i]=raw[i]/scale;
-  return {points,faces};
+  // Original SHAP5 vertex 4815 is isolated.
+  return decodeBodyShape(window.CG67.shape,1);
 }
 // Cubic interpolation of Sun-centered geometric states in the mean ecliptic
 // of J2000. The derivative supplies the velocity in AU per TDB day.

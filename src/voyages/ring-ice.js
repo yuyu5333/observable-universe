@@ -25,7 +25,7 @@ function ringParticleBuffer(){
 }
 function gatherRingIce(points,groups,profile,p,c,t){
   for(const g of groups)g.count=0;
-  if(abs(p.h)>1100||p.r<ringMin-2||p.r>ringMax+2)return;
+  if(p.tracking||abs(p.h)>1100||p.r<ringMin-2||p.r>ringMax+2)return;
   const {right,up,forward,focal}=c;
   const horiz=max(c.cx,c.w-c.cx)/focal,vert=max(c.cy,c.h-c.cy)/focal;
   const delta=t-52,omega=ringShear(1,p.r);
@@ -49,7 +49,8 @@ function gatherRingIce(points,groups,profile,p,c,t){
       const km=p.r+.001*z;
       const blocked=sampleRingBin(profile,km,0);
       const density=clamp(1.45*blocked);
-      const strength=clamp((density-v[k+6])*11+.4);
+      // Fade the lowest quantile to zero at a transparent measurement.
+      const strength=clamp((density-v[k+6])*11+.4)*smooth(density/.05);
       if(!strength)continue;
       let fade=fadeIn*strength*smooth((.49-edge)*9)*smooth((distance-1.65*r-.3)/(.7+r));
       if(index>=2)fade*=smooth((distance-span*.035)/(.12*span));

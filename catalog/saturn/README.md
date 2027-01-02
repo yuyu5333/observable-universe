@@ -91,3 +91,84 @@ To reproduce the coefficients from the project root, use
 node --input-type=module -e "import {fitPanorama} from './catalog/saturn/fit-panorama.mjs'; console.log(fitPanorama())"
 node test/voyages.mjs
 ```
+
+## Pan and Daphnis
+
+Open **Moons** on the ring instrument or search for **Pan**, **Daphnis**, **Encke Gap** or **Keeler Gap**. The Cassini panorama also offers a flyby when its estimated radius falls inside a gap. Use the landmark buttons for narrow gaps. The narrowest one is much smaller than the uncertainty in the panorama fit.
+
+- [Fly past Pan’s equatorial ridge](https://yuyu5333.github.io/observable-universe/#flight=rings&flyby=pan&t=43&play=0). Drag to orbit the moon and use + or − to change the lens.
+- [Look down the Keeler Gap](https://yuyu5333.github.io/observable-universe/#flight=rings&flyby=daphnis&t=0&play=0). Toggle **Wakes** to compare the displaced edges with the unmodified radial scan.
+- [Follow Cassini near Pan](https://yuyu5333.github.io/observable-universe/#flight=rings&flyby=pan&view=cassini). **Nearest** seeks the minimum geometric range. The lens tracks the moon. Dragging changes aim while the spacecraft stays on its path.
+- [Compare the exposure of Daphnis](https://yuyu5333.github.io/observable-universe/#flight=rings&flyby=daphnis&frame=N1863267232_1) or [inspect a clear-filter frame of Pan](https://yuyu5333.github.io/observable-universe/#flight=rings&flyby=pan&frame=N1867604669_1). Slide the divider, compare the full frame or the crop, then use **Go to this time**. The time stays fixed as you change from the real spacecraft path to the close virtual camera.
+
+### Observations
+
+**Photo → Released image** shows unmodified NASA/JPL/Space Science Institute images from the 2017 encounters. [Pan Revealed, PIA21436](https://science.nasa.gov/photojournal/pan-revealed/) shows two views of Pan on 7 March. [Daphnis Up Close, PIA21056](https://science.nasa.gov/photojournal/daphnis-up-close/) shows a visible green-filter observation on 16 January. The captions describe those releases. The frame comparison below uses independent per-exposure metadata.
+
+**Photo → Compare frames** uses 12 full-resolution-mode narrow-angle exposures in the [PDS Cassini Imaging Science Subsystem archive](https://pds-rings.seti.org/cassini/iss/access.html). We select only rows targeting the moon within the modeled interval, with the reported body center on the detector. Other frames in the same observing sequences can point at different parts of the rings. Credit for the observations belongs to NASA/JPL/Space Science Institute. The [OPUS previews](https://opus.pds-rings.seti.org/) are served by the NASA PDS Ring-Moon Systems Node.
+
+| Moon | Volume | PDS sequence | UTC mid-exposure interval | Frames |
+| --- | --- | --- | --- | ---: |
+| Pan | [COISS_2111](https://pds-rings.seti.org/holdings/volumes/COISS_2xxx/COISS_2111/index/index.lbl) | ISS_264PN_PAN001_PIE | 7 Mar 2017, 17:47:16.176–18:22:22.232 | 9 |
+| Daphnis | [COISS_2110](https://pds-rings.seti.org/holdings/volumes/COISS_2xxx/COISS_2110/index/index.lbl) | ISS_257DA_DAPHNIS001_PIE | 16 Jan 2017, 13:06:18.761–13:08:07.102 | 3 |
+
+The 512 × 512 browse JPEGs are unmodified. Each links to its full-size PNG. The filter codes describe both filter wheels. Preview tints are for display. The panel quotes `IMAGE_MID_TIME`, `TARGET_DISTANCE`, `PHASE_ANGLE` and native `PIXEL_SCALE`. The spatial scale applies to the original 1,024 × 1,024 detector. The Web release requests one preview at a time. The full-size PNG is only a link.
+
+### What is reconstructed
+
+The [NASA Planetary Data System shape models](https://doi.org/10.26033/ewy3-jy61) by P. Thomas, J. Joseph and T. Ansty (2018) derive from Cassini ISS imaging. We use the OBJ conversions distributed by Greg Frieger’s 3D Asteroid Catalogue for [Pan](https://3d-asteroids.space/moons/S18-Pan) and [Daphnis](https://3d-asteroids.space/moons/S35-Daphnis). The counts and coordinate convention come from the [PDS product records](https://pds.nasa.gov/api/search/1/products/urn:nasa:pds:saturn_satellite_shape_models:data/members?limit=100). The build verifies the conversion files by digest, preserves all oriented triangles and rounds each coordinate to a meter. This is encoding precision. The [original shape estimates](https://data.nasa.gov/dataset/saturn-small-moon-shape-models-v1-0) resolve only large landforms.
+
+| Moon | Vertices | Triangles | Approximate volume-equivalent radius | Assumed mass |
+| --- | ---: | ---: | ---: | ---: |
+| Pan | 13,736 | 27,468 | 13.70 km | 4.95 × 10¹⁵ kg |
+| Daphnis | 13,465 | 26,926 | 3.89 km | 7.70 × 10¹³ kg |
+
+The camera interpolates geometric position and velocity from [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/). Each 36-minute interval has 37 one-minute samples of Cassini relative to the moon, the moon relative to Saturn, and the Sun relative to the moon. The solutions identify `cassini_merge`, `sat415_merged_DE437` and DE441. We use cubic Hermite interpolation in ICRF. The [NAIF leap-second kernel](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/lsk/naif0012.tls) converts the ephemeris time TDB to UTC for these two 2017 passes.
+
+| Center | TDB interval | Minimum center distance | Time of minimum, TDB |
+| --- | --- | ---: | --- |
+| Pan (618) | 7 Mar 2017, 17:48–18:24 | 22,251 km | 18:06:02 |
+| Daphnis (635) | 16 Jan 2017, 13:03–13:39 | 22,323 km | 13:21:04 |
+
+The local axes point prograde, north and radially outward. The model assumes a synchronous orientation with the shape's +X axis toward Saturn, +Y trailing and +Z north. We take Saturn's pole from [NAIF PCK 00011](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc) and omit individual spin librations, light time and aberration. Center distances differ from the closest approach of any given camera exposure.
+
+**Comparing a frame.** The model uses the spacecraft direction and sunlight at the midpoint. The archive supplies the target line and sample (`PLANET_CENTER`), projected north (`TARGET_NORTH_CLOCK_ANGLE`, clockwise from up) and pixel scale. The view is a pinhole approximation with those center offsets. Both images receive the same optional crop. We do not shift the rendered silhouette to hide pointing discrepancies. Across the 12 exposures the largest differences between geometric Horizons values and the original ISS index values are 15.46 km in range and 0.014° in phase. The two reductions use different geometry. The comparison does not calibrate photometry or detector distortion.
+
+### Simulation boundaries
+
+The **Flyby** camera follows a smooth virtual route close to the surface. **Cassini** uses the spacecraft trajectory with a telephoto lens and adjustable aim. The 86-second replay compresses the interval uniformly. Surface grain, grooves, color, shadow filtering, starlight and ice are illustrative. In software mode the renderer approximates the projected shadow with a volume-equivalent sphere.
+
+**Wakes** uses a planar Hill model for a test particle starting with circular shear 40 gap half-widths upstream. A fourth-order Runge–Kutta step advances the orbit. Reflection gives the other edge. The resulting radial offset warps a small neighborhood of the 2008 VIMS scan. We use [PDS nominal satellite radii and masses](https://pds-rings.seti.org/saturn/saturn_satellites_table.html) and [PDS gap endpoints](https://pds-rings.seti.org/saturn/saturn_rings_table.html). The Encke interval spans 133,423–133,745 km and Keeler spans 136,487–136,522 km. These representative widths can differ from widths quoted for a particular observation. The reconstruction omits collisions, ring self-gravity and the [vertical waves raised by Daphnis](https://science.nasa.gov/saturn/moons/daphnis/). Neither state reproduces the actual 2017 ring texture.
+
+### Reproducing the flybys
+
+Put the two original [Pan OBJ](https://3d-asteroids.space/data/moons/models/S18_Pan_30k.obj) and [Daphnis OBJ](https://3d-asteroids.space/data/moons/models/S35_Daphnis_30k.obj) conversions in one input directory. Download the [2110 index](https://pds-rings.seti.org/holdings/volumes/COISS_2xxx/COISS_2110/index/index.tab) and [2111 index](https://pds-rings.seti.org/holdings/volumes/COISS_2xxx/COISS_2111/index/index.tab) as `COISS_2110.tab` and `COISS_2111.tab` with their original CRLF endings. [iss-frames.mjs](iss-frames.mjs) lists file digests and fixed column offsets. For each selected frame use the OPUS preview path below. The Pan directory is `1867604117_1867668218` and Daphnis uses `1863231911_1863269539`. Keep the input JPEG names.
+
+```text
+https://opus.pds-rings.seti.org/holdings/previews/COISS_2xxx/{volume}/data/{directory}/{frame_id}_med.jpg
+```
+
+For each moon obtain three [Horizons API](https://ssd-api.jpl.nasa.gov/doc/horizons.html) text responses using the TDB intervals above. Use the following common settings with single-quoted parameter values and `format=text`.
+
+```text
+OBJ_DATA=NO   MAKE_EPHEM=YES  EPHEM_TYPE=VECTORS  TIME_TYPE=TDB
+STEP_SIZE=1 m  VEC_TABLE=2     VEC_CORR=NONE       VEC_LABELS=NO
+REF_PLANE=FRAME  REF_SYSTEM=ICRF  OUT_UNITS=KM-S   CSV_FORMAT=YES
+```
+
+| File, with moon in lowercase | COMMAND | CENTER |
+| --- | --- | --- |
+| `{moon}-ship.txt` | −82 (ASCII `-82`) | `500@618` or `500@635` |
+| `{moon}-orbit.txt` | 618 or 635 | `500@699` |
+| `{moon}-sun.txt` | 10 | `500@618` or `500@635` |
+
+For the optional independent midpoint check, move the start 30 seconds later and the stop 30 seconds earlier. Retain the one-minute step. Save these six additional responses with `-half` before the file extension.
+
+```sh
+node catalog/saturn/build-moons.mjs INPUT_DIRECTORY
+node catalog/saturn/verify-midpoints.mjs INPUT_DIRECTORY
+node build.mjs --stamp
+node test/voyages.mjs
+```
+
+The 216 withheld vector comparisons have a maximum position residual of 2.63 mm for this Horizons solution. This measures interpolation error only. It says nothing about the absolute accuracy of the spacecraft trajectory or the image registration. A new Horizons solution may require review before updating the pinned digests.

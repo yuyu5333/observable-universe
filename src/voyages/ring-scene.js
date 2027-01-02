@@ -1,6 +1,11 @@
 'use strict';
 function ringCamera(s,p,w,h){
   const c=voyageBasis(p,w,h);
+  if(p.epoch){
+    const sun=p.epoch.sun;
+    return {...c,eye:p.eye,sun,az:Math.atan2(-sun[0],sun[2]),x:p.x,
+      body:{mesh:s.gap.mesh,center:p.center,range:p.range}};
+  }
   const north=.72*sin(26.73*RAD),q=sqrt(1-north*north);
   const sun=[-sin(p.az)*q,north,cos(p.az)*q];
   const eye=[0,p.h*.001,p.r];
@@ -25,15 +30,22 @@ function makeRingScene(profile){
 function drawRingScene(scene,p,s,ctx,w,h){
   const c=ringCamera(s,p,w,h);
   scene.sun=c.sun;scene.eye=c.eye;scene.az=c.az;
+  scene.body=c.body;scene.bodyRadius=p.epoch?.r;
+  scene.wake=c.body&&s.gap.waves?s.gap.wake:null;
   drawVoyageSky(ctx,c,scene.stars,.9);
   voyageSun(ctx,c,c.sun,.00049,1-ringShadow(c.eye,c.sun));
   gatherRingIce(scene.points,scene.groups,scene.profile,p,c,s.time);
   if(scene.gpu&&!scene.gpu.lost()){
-    scene.gpu.draw(ctx,c,!s.playing&&!s.keys.size);
-  }else{
-    softwareRings(ctx,c,scene,!s.playing&&!s.keys.size);
-    softwareIce(ctx,c,scene);
+    try{
+      scene.gpu.draw(ctx,c,!s.playing&&!s.keys.size);
+      return;
+    }catch(error){
+      console.warn('Switching the ring scene to software.',error);
+      scene.gpu.dispose();scene.gpu=null;
+    }
   }
+  softwareRings(ctx,c,scene,!s.playing&&!s.keys.size);
+  softwareIce(ctx,c,scene);
 }
 function softwareIce(ctx,c,scene){
   const [specks,stones,near]=scene.groups;

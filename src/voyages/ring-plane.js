@@ -40,7 +40,7 @@ function traceRing(eye,ray,out={}){
   out.radius=km;out.plane=d;out.disc=disc;
   return out;
 }
-function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
+function shadeRingPixel(scene,dx,dy,dz,pixel,out,i,inverseDepth=0){
   const {profile,gas,eye,sun}=scene;
   const dl=1/sqrt(dx*dx+dy*dy+dz*dz);
   const ray=scene.ray||=(new Float64Array(3));
@@ -48,7 +48,11 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
   const hit=traceRing(eye,ray,scene.intersection||={});
   const sx=sun[0],sy=sun[1],sz=sun[2];
   let r=0,g=0,b=0,a=0;
-  if(hit.planet!==null){
+  if(inverseDepth){
+    // Both moon encounters stay well in front of Saturn. Read the body
+    // color first and composite only a nearer portion of the ring plane.
+    r=out[i];g=out[i+1];b=out[i+2];a=1;
+  }else if(hit.planet!==null){
     const d=hit.planet;
     const x=eye[0]+dx*d,y=eye[1]+dy*d,z=eye[2]+dz*d;
     const ny=y*(1+oblate),n=1/sqrt(x*x+ny*ny+z*z);
@@ -72,13 +76,14 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
     b=gas.data[k+2]*intensity+glow*142*haze+9-5*daylight;
     a=1;
   }
-  if(hit.radius!==null){
+  if(hit.radius!==null&&hit.plane*inverseDepth*dl<1){
     const d=hit.plane,km=hit.radius;
     const x=eye[0]+dx*d,z=eye[2]+dz*d;
     const mu=max(.001,abs(dy));
     const slope=(dx*x+dz*z)/km;
     const width=pixel*d*sqrt(1+slope*slope/(mu*mu));
-    const alpha=sampleRingBin(profile,km,width);
+    const shift=scene.wake?gapDeflection(scene.wake,x,km-scene.bodyRadius):0;
+    const alpha=sampleRingBin(profile,km-shift,width);
     const edges=smooth(.5+min(km-ringMin,ringMax-km)/max(1,width));
     const coverage=(1-pow(1-alpha,1/max(.11,mu)))*edges;
     const center=x*sx+z*sz;
@@ -88,7 +93,8 @@ function shadeRingPixel(scene,dx,dy,dz,pixel,out,i){
     const blend=smooth((d-.025)/.29)*smooth(abs(eye[1])*200);
     const cover=coverage*blend;
     const ice=smooth((alpha-.08)/.58);
-    const bright=(.55+.46*sqrt(alpha))*(1-.905*eclipse)*(eye[1]*sy<0?.58:1);
+    const shade=scene.body?gapShade(scene,x,z):1;
+    const bright=(.55+.46*sqrt(alpha))*(1-.905*eclipse)*(eye[1]*sy<0?.58:1)*shade;
     const op=a+(1-a)*cover;
     const factor=op?cover/op:0;
     r=lerp(r,(197+54*ice)*bright,factor);
@@ -108,11 +114,17 @@ function softwareRings(ctx,c,scene,stillFrame){
   }
   const {right:r,up:u,forward:f}=c;
   const px=c.w/w/c.focal,py=c.h/h/c.focal,img=scene.buffer;
+  let depth=null;
+  if(c.body){
+    if(scene.bodyDepth?.length!==w*h)scene.bodyDepth=new Float32Array(w*h);
+    depth=scene.bodyDepth;
+    paintGapBody(c,w,h,img.data,depth);
+  }
   for(let j=0,i=0;j<h;j++){
     const y=c.cy/c.focal-(j+.5)*py,x=.5*px-c.cx/c.focal;
     let dx=f[0]+y*u[0]+x*r[0],dy=f[1]+y*u[1]+x*r[1],dz=f[2]+y*u[2]+x*r[2];
     for(let k=0;k<w;k++,i+=4){
-      shadeRingPixel(scene,dx,dy,dz,px,img.data,i);
+      shadeRingPixel(scene,dx,dy,dz,px,img.data,i,depth?depth[i/4]:0);
       dx+=r[0]*px;dy+=r[1]*px;dz+=r[2]*px;
     }
   }

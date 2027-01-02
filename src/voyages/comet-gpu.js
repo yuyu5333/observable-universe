@@ -236,7 +236,7 @@ function makeCometGPU(scene){
       gl.uniform1f(u.bend,bend);gl.uniform1f(u.power,strength);gl.uniform1f(u.time,p.time);
       gl.drawArrays(gl.TRIANGLES,0,3);
     }
-    const r=cometShadowFrame(p.sun),light=[...r.x,...r.y,...p.sun];
+    const r=bodyShadowFrame(p.sun),light=[...r.x,...r.y,...p.sun];
     gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
     sortBlocks(c);
     gl.useProgram(shade.id);gl.uniformMatrix3fv(shade.loc.solar,false,light);

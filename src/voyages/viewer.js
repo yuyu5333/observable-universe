@@ -94,18 +94,27 @@ function beginVoyage(s){
     '<h3>Controls</h3><p>Drag or use the arrow keys to look around. Scroll to move through the flight. Pinch or use + and − to zoom. Press R to reset the view, Space to pause and I to hide the interface. Pause to save the current view in the address bar.</p>';
   extra.hidden=!module.action;
   if(module.action)listen(extra,'click',()=>{module.action(s);s.refresh();view.focus({preventScroll:true})});
-  const chapters=module.chapters;
+  let chapters,tabs;
   rail.max=s.duration;
-  stops.replaceChildren();marks.replaceChildren();
-  const tabs=chapters.map(([t,name],i)=>{
-    const tab=document.createElement('button');set(tab,name);tab.value=t;
-    tab.title=clockText(t)+' · '+name;
-    listen(tab,'click',()=>{reset();seek(t,s.playing);view.focus({preventScroll:true})});
-    stops.append(tab);
-    if(i){
-      const mark=document.createElement('i');mark.style.left=(100*t/s.duration)+'%';marks.append(mark);
-    }
-    return tab;
+  s.guide=next=>{
+    chapters=next;chapter=-1;
+    stops.replaceChildren();marks.replaceChildren();
+    tabs=chapters.map(([t,name],i)=>{
+      const tab=document.createElement('button');set(tab,name);tab.value=t;
+      tab.title=clockText(t)+' · '+name;
+      stops.append(tab);
+      if(i){
+        const mark=document.createElement('i');mark.style.left=(100*t/s.duration)+'%';marks.append(mark);
+      }
+      return tab;
+    });
+    s.dirty=true;
+  };
+  s.guide(module.chapters);
+  listen(stops,'click',e=>{
+    const tab=e.target.closest('button');
+    if(!tab)return;
+    reset();seek(+tab.value,s.playing);view.focus({preventScroll:true});
   });
   set(rate,s.rate+'×');
   listen(rate,'click',()=>{
@@ -166,7 +175,8 @@ function beginVoyage(s){
   s.key=e=>{
     if(e.metaKey||e.ctrlKey||e.altKey)return;
     const k=e.key.toLowerCase();
-    if(k==='escape'||!notes.hidden)return;
+    if(k==='escape'){consumeVoyageEscape(s,e);return}
+    if(!notes.hidden)return;
     if(e.target.closest('input,select')&&['arrowleft','arrowright','arrowdown','arrowup','home','end','pageup','pagedown'].includes(k))return;
     if(k===' '&&e.target.closest('button'))return;
     if(k===' '){if(!e.repeat)toggle()}

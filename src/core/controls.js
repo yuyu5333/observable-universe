@@ -368,7 +368,11 @@ function approach(o,near){
   if(near)dismiss();else showDetail(o);
 }
 function selectObject(o,fromSearch=false){
-  if(voyageRoutes.includes(o))return requestVoyage(o);
+  if(voyageSearch.includes(o)){
+    if(!o.link)return requestVoyage(o);
+    const params=new URLSearchParams(o.link);
+    return requestVoyage(voyageLink(params),params);
+  }
   resetPilot();
   haltFlight({keepOrbit:fromSearch&&isEarthOrbit(o.id)});
   stopMove();stopTour();setSpin(false);closeSearch();closeOptions();showHover(null);
@@ -533,7 +537,7 @@ function suggestedObjects(){
   return [...new Set([...local,...standard])];
 }
 function searchSymbol(o){
-  if(voyageRoutes.includes(o))return icon('play');
+  if(voyageSearch.includes(o))return icon('play');
   if(isSkyReplay(o.id))return icon('dawn');
   if(o===walkEntry||o===roverEntry||expeditionNames.includes(o.id))return icon('walk');
   if(o===phobosVisit)return icon('orbit');
@@ -552,7 +556,7 @@ function listMatches(){
   const rating=o=>simplify(o.name)===q?-1:Math.min(...[o.name,o.en,o.id,...(o.aliases||[]),o.kind].map(v=>{
     const str=simplify(v);return str===q?0:str.startsWith(q)?1:str.includes(q)?2:3;
   }));
-  results=q?catalog.concat(flags.model?voyageRoutes:[]).filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):suggestedObjects();
+  results=q?catalog.concat(flags.model?voyageSearch:[]).filter(o=>rating(o)<3).sort((a,b)=>rating(a)-rating(b)):suggestedObjects();
   if(q){
     const survey=m31Search(q);
     results.push(...searchSources(search.value));

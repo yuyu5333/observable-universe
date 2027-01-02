@@ -1,0 +1,89 @@
+/* Ring moon controls stay in the ring instrument until a model is ready. */
+#ring-scan-tau{font-size:11px;line-height:1.15}
+#voyage #ring-open-moons,#voyage #ring-open-photo{
+  min-width:49px;padding:0 6px;gap:4px;font-size:12px;min-height:33px;
+  border-radius:8px;border-color:#9effeb35;color:var(--a);background:#73eadb0d
+}
+#voyage #ring-open-moons:is(:hover,[aria-expanded=true]){background:#73eadb24}
+#ring-moon-list{
+  display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px
+}
+#voyage #ring-moon-list button{
+  flex-direction:column;align-items:flex-start;gap:2px;
+  padding:6px 9px;min-height:45px;border-radius:9px;text-align:left;
+  font-size:13px;background:linear-gradient(135deg,#25384fbd,#122133bd)
+}
+#voyage #ring-moon-list button:hover{border-color:#9effeb62}
+#ring-moon-list strong{font-weight:550}
+#ring-moon-list span{color:#acbfd4;font-size:11px}
+#gap-wait{
+  display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;
+  position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);
+  width:max-content;max-width:calc(100% - 28px);font-size:14px;
+  z-index:1;pointer-events:auto;background:#081426f2
+}
+#gap-wait span{padding-left:5px}
+#gap-deck{
+  position:absolute;top:calc(var(--top) + 57px);left:var(--vp);
+  width:min(283px,100% - 2 * var(--vp));padding:6px;
+  background:linear-gradient(125deg,#081527dc,#0b1424ba);border-radius:15px
+}
+#gap-deck>div{
+  display:grid;grid-template-columns:1fr 1.12fr 1fr;align-items:center;gap:4px
+}
+#gap-deck>div+div{border-top:var(--edge);margin-top:5px;padding-top:5px}
+#voyage #gap-deck>div button{
+  padding:0 5px;min-height:35px;border-radius:9px;font-size:13px;gap:5px
+}
+#voyage #gap-deck>div button:not([aria-pressed=true],:hover){
+  color:#c7d7ea;background:#1320333b;border-color:transparent
+}
+#gap-image svg{width:16px;height:16px}
+#gap-capture{
+  pointer-events:auto;overscroll-behavior:contain;width:min(890px,100vw - 32px);margin:auto;
+  max-width:none;max-height:calc(100dvh - 24px);padding:14px 20px 18px;
+  color:#eff5ff;background:linear-gradient(145deg,#142137,#0a1121 70%);border-radius:18px
+}
+#gap-capture::backdrop{background:#010711c2;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+#gap-capture>div,#gap-capture figure div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#gap-capture h2{margin:0;font-weight:550;letter-spacing:-.03em;font-size:clamp(18px,2.5vw,26px)}
+#voyage #gap-close-image{padding:0}
+#gap-capture figure{margin:12px 0;display:grid;place-items:center;background:#02050a;border-radius:10px;overflow:hidden}
+#gap-capture img{display:block;max-width:100%;max-height:min(68dvh,100dvh - 205px);object-fit:contain}
+#gap-capture figure div{min-height:150px;font-size:14px}
+#gap-caption{font-size:14px;line-height:1.5;margin:8px 0;color:#d1dfed}
+#gap-capture a{display:inline-block;color:var(--a);font-size:13px;text-underline-offset:3px}
+@media(max-width:700px){
+  #gap-deck{top:calc(var(--top) + 54px)}
+  #gap-capture{width:calc(100vw - 16px);padding:10px 12px 14px}
+  #gap-caption,#gap-capture a{font-size:13px}
+  #gap-capture img{max-height:min(66dvh,100dvh - 250px)}
+  #gap-wait{font-size:12px;gap:6px;padding:7px}
+}
+@media(max-height:610px){
+  #voyage #ring-open-moons,#voyage #ring-open-photo{font-size:11px;padding:0 5px;min-width:43px;min-height:30px}
+  #ring-scan-tau{font-size:10px}
+  #gap-deck{width:233px;top:calc(var(--top) + 47px);padding:4px;border-radius:12px}
+  #voyage #gap-deck>div button{font-size:12px;min-height:31px;padding:0 3px;gap:2px}
+  #gap-image svg{display:none}
+  #gap-deck>div+div{margin-top:2px;padding-top:2px}
+  #gap-capture{width:calc(100vw - 16px);padding:7px 11px;max-height:calc(100dvh - 10px)}
+  #gap-capture figure{margin:5px 0}
+  #gap-capture img{max-height:max(125px,100dvh - 154px)}
+  #gap-caption,#gap-capture a{font-size:12px;line-height:1.35;margin:4px 0}
+}
+@media(max-height:530px) and (max-width:580px){
+  #voyage:has(#gap-deck:not([hidden])) #voyage-facts{font-size:11px}
+  #voyage:has(#gap-deck:not([hidden])) #voyage-scene{font-size:18px}
+}
+@media(pointer:coarse) and (min-height:611px){
+  #voyage #gap-deck>div button{min-height:41px}
+  #voyage #ring-open-moons,#voyage #ring-open-photo{min-height:38px}
+}
+
+@media(max-height:390px) and (min-width:475px) and (max-width:700px){
+  #gap-deck{width:min(424px,100% - 2 * var(--vp));display:flex}
+  #gap-deck>div{flex:1;gap:2px}
+  #gap-deck>div+div{border:0;margin:0 0 0 4px;padding:0}
+  #voyage #gap-deck>div button{font-size:11px;min-height:32px}
+}

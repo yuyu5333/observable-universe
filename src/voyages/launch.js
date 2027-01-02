@@ -3,7 +3,7 @@
 // connection fails before the optional renderer arrives.
 const voyageRoutes=[
   {id:'rings',name:'Saturn’s rings',kind:'Flight',en:'Dive into the ice · Cassini and Voyager 2',
-    aliases:['Saturn rings','Ring flight','Cassini Division','Encke Gap','Fly through the rings'],
+    aliases:['Saturn rings','Ring flight','Cassini Division','Fly through the rings'],
     back:'Saturn',destination:'visit=saturn',prepare:()=>window.saturnBandsJob(),
     ready:()=>typeof createRingFlight==='function',create:s=>createRingFlight(s)},
   {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
@@ -19,6 +19,14 @@ const voyageRoutes=[
     back:'Sgr A*',destination:'visit=sgr-a',prepare:()=>lensFieldJob(),
     ready:()=>typeof createInfallFlight==='function',create:s=>createInfallFlight(s)}
 ];
+// Optional destinations appear on a typed search without crowding the
+// four starting points. They reuse the same shareable URL as a flight.
+const voyageSearch=voyageRoutes.concat([
+  {id:'pan',name:'Pan',kind:'Moon',en:'Saturn · Encke Gap · Flyby',
+    aliases:['Encke Gap','Saturn XVIII','Saturn 18','Cassini Pan','Ring moon'],link:'flight=rings&flyby=pan'},
+  {id:'daphnis',name:'Daphnis',kind:'Moon',en:'Saturn · Keeler Gap · Flyby',
+    aliases:['Keeler Gap','Saturn XXXV','Saturn 35','Cassini Daphnis','Ring moon'],link:'flight=rings&flyby=daphnis'}
+]);
 let voyage=null;
 function voyageLink(h){
   if(h.has('v')||h.has('visit')||h.has('m31')||h.has('course'))return;
@@ -84,7 +92,7 @@ function requestVoyage(route,h=new URLSearchParams(),deep=false){
   $('#voyage-loading span').textContent='Preparing '+route.name+'…';
   $('#voyage-retry').hidden=$('#voyage-hud').hidden=$('#voyage-view').hidden=true;
   modal.className='preparing';
-  modal.oncancel=e=>{e.preventDefault();if(!s.escape?.())leaveVoyage()};
+  modal.oncancel=e=>{e.preventDefault();if(!e.cancelable||!s.escape?.())leaveVoyage()};
   modal.showModal();
   const modules=[needSurfaceScript('voyage',()=>typeof beginVoyage==='function'),
     needSurfaceScript(route.id,route.ready)];

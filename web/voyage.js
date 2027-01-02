@@ -43,6 +43,218 @@ function voyageRay(c,x,y){
   return norm(add(add(c.forward,c.right,(x-c.cx)/c.focal),c.up,(c.cy-y)/c.focal));
 }
 ;
+/* src/voyages/body-shape.js */
+/* Body-fixed positions are in km. The compressed mesh is decoded once
+   on demand. The edge prediction is inverted with integers. */
+'use strict';
+function decodeBodyShape(shape,isolated=0){
+  const {count,triangles,scale,data}=shape,bytes=atob(data);
+  const raw=new Int32Array(count*3),faces=new Uint16Array(triangles*3);
+  const stack=new Uint16Array(triangles*3+6);
+  let offset=0,n=0,j=0,top=0;
+  function read(){
+    let b,v=0,shift=0;
+    do{
+      if(offset>=bytes.length||shift>28)throw Error('Invalid shape bitstream');
+      b=bytes.charCodeAt(offset++);
+      v|=(b&127)<<shift;shift+=7;
+    }while(b&128);
+    return v;
+  }
+  function point(x,y,z){
+    if(n>=count)throw Error('Invalid vertex count');
+    for(let k=0;k<3;k++){
+      const d=read();
+      const prediction=x===undefined?0:raw[3*x+k]+raw[3*y+k]-raw[3*z+k];
+      raw[3*n+k]=prediction+((d>>>1)^-(d&1));
+    }
+    return n++;
+  }
+  function push(a,b,c){
+    if(top+3>stack.length)throw Error('Invalid edge stack');
+    stack[top++]=b;stack[top++]=a;stack[top++]=c;
+  }
+  point();point();point();
+  faces[j++]=0;faces[j++]=1;faces[j++]=2;
+  push(0,1,2);push(1,2,0);push(2,0,1);
+  while(top){
+    const z=stack[--top],y=stack[--top],x=stack[--top],code=read();
+    if(!code)continue;
+    const v=code===1?point(x,y,z):n+1-code;
+    if(v<0||v>=n||j>=faces.length)throw Error('Invalid shape triangle');
+    faces[j++]=x;faces[j++]=y;faces[j++]=v;
+    push(y,v,x);push(v,x,y);
+  }
+  for(let i=0;i<isolated;i++)point();
+  if(n!==count||j!==faces.length||offset!==bytes.length)throw Error('Incomplete shape model');
+  const points=new Float32Array(raw.length);
+  for(let i=0;i<points.length;i++)points[i]=raw[i]/scale;
+  return {points,faces};
+}
+;
+/* src/voyages/body-mesh.js */
+'use strict';
+function bodyVertices(mesh,unit=1){
+  const {points:v,faces:f}=mesh;
+  const out=mesh.vertices=new Float32Array(v.length/3*7);
+  const smooth=new Float32Array(v.length),count=new Uint16Array(v.length/3);
+  function normal(i,x,y,z){
+    const j=7*i;
+    out[j+3]+=x;out[j+4]+=y;out[j+5]+=z;
+  }
+  function neighbor(a,b,field){
+    for(let j=0;j<3;j++)smooth[a*3+j]+=field[b*3+j];
+  }
+  for(let i=0;i<f.length;i+=3){
+    const a=3*f[i],b=3*f[i+1],c=3*f[i+2];
+    const x=v[b]-v[a],y=v[b+1]-v[a+1],z=v[b+2]-v[a+2];
+    const u=v[c]-v[a],s=v[c+1]-v[a+1],t=v[c+2]-v[a+2];
+    for(let j=i;j<i+3;j++){
+      normal(f[j],y*t-z*s,z*u-x*t,x*s-y*u);count[f[j]]++;
+    }
+  }
+  for(let i=0;i<count.length;i++){
+    const j=7*i;
+    const len=hypot(out[j+3],out[j+4],out[j+5]);
+    for(let k=0;k<3;k++){
+      out[j+k]=v[i*3+k];
+      out[j+3+k]=len?out[j+3+k]/len:+(k===2);
+    }
+    out[j+6]=.915;
+  }
+  // Estimate concavity across multiple neighborhoods. Coordinates for
+  // rendering stay untouched. Only the ambient fill light uses this field.
+  const work=v.slice();
+  for(let pass=0;pass<6;pass++){
+    smooth.fill(0);
+    for(let i=0;i<f.length;i+=3){
+      neighbor(f[i],f[i+1],work);
+      neighbor(f[i+1],f[i+2],work);
+      neighbor(f[i+2],f[i],work);
+    }
+    for(let i=0;i<count.length;i++){
+      const j=i*7;
+      if(!count[i])continue;
+      let concavity=0;
+      for(let k=0;k<3;k++){
+        const a=i*3+k;
+        work[a]=.36*work[a]+.64*smooth[a]/count[i];
+        concavity+=(work[a]-v[a])*out[j+3+k];
+      }
+      if(pass===0||pass===5)out[j+6]=clamp(out[j+6]-concavity*(pass===0?20:10)/unit,.28,1);
+    }
+  }
+  return mesh;
+}
+function bodyShadowFrame(sun){
+  const x=norm(cross(abs(sun[2])<.94?[0,0,1]:[0,1,0],sun));
+  return {x,y:cross(sun,x)};
+}
+;
+/* src/voyages/body-software.js */
+'use strict';
+// A small depth buffer keeps the visible surfaces in the correct
+// order when WebGL2 is unavailable. The depth value is inverse distance.
+function bodyGravel(){
+  const out=new Float32Array(65536).fill(1),r=rng(732013);
+  for(let n=8;n<=256;n*=2){
+    const noise=Float32Array.from({length:n*n},()=>r()-.5);
+    for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+      const a=x*n/256,b=y*n/256,i=floor(a),j=floor(b);
+      const k=(i+1)%n,l=(j+1)%n;
+      const top=lerp(noise[j*n+i],noise[j*n+k],smooth(a-i));
+      const base=lerp(noise[l*n+i],noise[l*n+k],smooth(a-i));
+      out[256*y+x]+=(n===256?.22:.156)*lerp(top,base,smooth(b-j));
+    }
+  }
+  return out;
+}
+function paintBodySurface(mesh,p,c,w,h,pixels,depth){
+  const {vertices:v,faces:f}=mesh;
+  const data=mesh.screen||(mesh.screen=new Float64Array(v.length/7*4+8));
+  const [ex,ey,ez]=c.eye,r=c.right,u=c.up,b=c.forward,s=p.sun;
+  const W=w/c.w,H=h/c.h,near=.0012;
+  // Evaluate fixed body coordinates at each visible fragment, so the
+  // fine texture remains on the ground when the viewer turns.
+  const gravel=mesh.gravel||=bodyGravel();
+  const a1=[.93,.18,.32],a2=[-.15,.82,.55];
+  const A=dot(a1,c.eye),B=dot(a2,c.eye);
+  const xr=dot(a1,c.right)/c.focal,yr=dot(a2,c.right)/c.focal;
+  const xu=dot(a1,c.up)/c.focal,yu=dot(a2,c.up)/c.focal;
+  const xf=dot(a1,c.forward),yf=dot(a2,c.forward);
+  pixels.fill(0);depth.fill(0);
+  for(let i=0,j=0;i<v.length;i+=7,j+=4){
+    const x=v[i]-ex,y=v[i+1]-ey,z=v[i+2]-ez;
+    const distance=x*b[0]+y*b[1]+z*b[2];
+    const inv=distance>=near?1/distance:1;
+    data[j]=W*(c.cx*distance+c.focal*(r[0]*x+r[1]*y+r[2]*z))*inv;
+    data[j+1]=H*(c.cy*distance-c.focal*(u[0]*x+u[1]*y+u[2]*z))*inv;
+    // Behind the near plane retain homogeneous x,y and signed depth.
+    data[j+2]=distance>=near?inv:distance-near;
+    const nx=v[i+3],ny=v[i+4],nz=v[i+5],ao=v[i+6];
+    const sun=clamp(nx*s[0]+ny*s[1]+nz*s[2]);
+    const view=clamp(-(nx*x+ny*y+nz*z)/sqrt(x*x+y*y+z*z));
+    data[j+3]=ao*(.079+pow(sun,.62)*.69+.34*sun/(sun+view+.1)+.08*(1-view)*(1-view));
+  }
+  function boundary(i,j,k){
+    const vertex=data.length-8+4*k,zi=1/data[i+2],zj=data[j+2]+near;
+    const t=(zi-near)/(zi-zj);
+    data[vertex]=lerp(data[i]*zi,data[j],t)/near;
+    data[vertex+1]=lerp(data[i+1]*zi,data[j+1],t)/near;
+    data[vertex+2]=1/near;
+    data[vertex+3]=lerp(data[i+3],data[j+3],t);
+    return vertex;
+  }
+  let facet;
+  for(let i=0;i<f.length;i+=3){
+    let a=4*f[i],b=4*f[i+1],d=4*f[i+2];
+    facet=.955+.09*((i*1321%613)/613);
+    const visible=+(data[a+2]>0)+ +(data[b+2]>0)+ +(data[d+2]>0);
+    if(visible===3){triangle(a,b,d);continue}
+    if(!visible)continue;
+    if(visible===1){
+      if(data[a+2]<=0)[a,b,d]=data[b+2]>0?[b,d,a]:[d,a,b];
+      triangle(a,boundary(a,b,0),boundary(a,d,1));
+    }else{
+      if(data[d+2]>0)[a,b,d]=data[a+2]<=0?[b,d,a]:[d,a,b];
+      const right=boundary(b,d,0),left=boundary(a,d,1);
+      triangle(a,b,right);triangle(a,right,left);
+    }
+  }
+  function triangle(a,b,d){
+    const x=data[a],y=data[a+1],bx=data[b]-x,by=data[b+1]-y,dx=data[d]-x,dy=data[d+1]-y;
+    const det=bx*dy-by*dx;
+    if(det>=-.0001)return;
+    const x0=max(0,Math.ceil(x+min(0,bx,dx))),x1=min(w-1,floor(x+max(0,bx,dx)));
+    const y0=max(0,Math.ceil(y+min(0,by,dy))),y1=min(h-1,floor(y+max(0,by,dy)));
+    if(x0>x1||y0>y1)return;
+    const za=data[a+2],zb=data[b+2],zd=data[d+2];
+    const la=data[a+3],lb=data[b+3],ld=data[d+3];
+    for(let row=y0;row<=y1;row++){
+      const yrel=row-y;
+      for(let col=x0;col<=x1;col++){
+        const xrel=col-x;
+        const q=(xrel*dy-yrel*dx)/det,m=(bx*yrel-by*xrel)/det;
+        if(q<0||m<0||q+m>1)continue;
+        const j=row*w+col,iv=(1-q-m)*za+q*zb+m*zd;
+        if(iv<=depth[j])continue;
+        depth[j]=iv;
+        const albedo=facet*(la+(lb-la)*q+(ld-la)*m);
+        const sx=col/W-c.cx,sy=c.cy-row/H;
+        const gx=A+(xf+sx*xr+sy*xu)/iv,gy=B+(yf+sx*yr+sy*yu)/iv;
+        const coarse=gravel[(floor(gx*97)&255)+(floor(gy*97)&255)*256];
+        const fine=gravel[(floor(gy*569)&255)+(floor(gx*569)&255)*256];
+        const grain=coarse*(1+(fine-1)*min(1,.38*iv));
+        const light=albedo*(mesh.material==='icy'?1+(grain-1)*.31:grain);
+        pixels[j*4]=2+209*light;
+        pixels[j*4+1]=6+191*light;
+        pixels[j*4+2]=12+172*light;
+        pixels[j*4+3]=255;
+      }
+    }
+  }
+}
+;
 /* src/voyages/starlight.js */
 'use strict';
 // Bright HYG stars in a virtual sky. The dim point layer is illustrative.
@@ -261,6 +473,24 @@ async function prepareVoyageTexture(active,step){
     else await new Promise(resolve=>setTimeout(resolve,0));
   }
 }
+
+// Consume nested navigation at keydown. A rapid second browser cancel
+// can be non-cancelable, closing a dialog with its view still mounted.
+function consumeVoyageEscape(s,event){
+  if(!event.repeat&&!s.escape())return false;
+  event.preventDefault();
+  return true;
+}
+
+// An image dialog opened from a shared link can belong to the same
+// browser close group as the flight. Close only the image on Escape.
+function voyageDialogKey(modal,e){
+  e.stopPropagation();
+  if(e.key==='Escape'){
+    e.preventDefault();
+    if(!e.repeat)modal.close();
+  }
+}
 ;
 /* src/voyages/viewer.js */
 'use strict';
@@ -359,18 +589,27 @@ function beginVoyage(s){
     '<h3>Controls</h3><p>Drag or use the arrow keys to look around. Scroll to move through the flight. Pinch or use + and − to zoom. Press R to reset the view, Space to pause and I to hide the interface. Pause to save the current view in the address bar.</p>';
   extra.hidden=!module.action;
   if(module.action)listen(extra,'click',()=>{module.action(s);s.refresh();view.focus({preventScroll:true})});
-  const chapters=module.chapters;
+  let chapters,tabs;
   rail.max=s.duration;
-  stops.replaceChildren();marks.replaceChildren();
-  const tabs=chapters.map(([t,name],i)=>{
-    const tab=document.createElement('button');set(tab,name);tab.value=t;
-    tab.title=clockText(t)+' · '+name;
-    listen(tab,'click',()=>{reset();seek(t,s.playing);view.focus({preventScroll:true})});
-    stops.append(tab);
-    if(i){
-      const mark=document.createElement('i');mark.style.left=(100*t/s.duration)+'%';marks.append(mark);
-    }
-    return tab;
+  s.guide=next=>{
+    chapters=next;chapter=-1;
+    stops.replaceChildren();marks.replaceChildren();
+    tabs=chapters.map(([t,name],i)=>{
+      const tab=document.createElement('button');set(tab,name);tab.value=t;
+      tab.title=clockText(t)+' · '+name;
+      stops.append(tab);
+      if(i){
+        const mark=document.createElement('i');mark.style.left=(100*t/s.duration)+'%';marks.append(mark);
+      }
+      return tab;
+    });
+    s.dirty=true;
+  };
+  s.guide(module.chapters);
+  listen(stops,'click',e=>{
+    const tab=e.target.closest('button');
+    if(!tab)return;
+    reset();seek(+tab.value,s.playing);view.focus({preventScroll:true});
   });
   set(rate,s.rate+'×');
   listen(rate,'click',()=>{
@@ -431,7 +670,8 @@ function beginVoyage(s){
   s.key=e=>{
     if(e.metaKey||e.ctrlKey||e.altKey)return;
     const k=e.key.toLowerCase();
-    if(k==='escape'||!notes.hidden)return;
+    if(k==='escape'){consumeVoyageEscape(s,e);return}
+    if(!notes.hidden)return;
     if(e.target.closest('input,select')&&['arrowleft','arrowright','arrowdown','arrowup','home','end','pageup','pagedown'].includes(k))return;
     if(k===' '&&e.target.closest('button'))return;
     if(k===' '){if(!e.repeat)toggle()}
