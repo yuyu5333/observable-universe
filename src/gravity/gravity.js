@@ -72,6 +72,7 @@ function lensHud(model,panel){
     }else{
       option('3D model',!observed,()=>setObservation(false)).disabled=!flags.model;
       option('EHT image',observed,()=>setObservation(true));
+      if(flags.model)option('Fall in',false,()=>launchInfall(model));
       setVisitPlaying(visit.playing);
     }
     $('#orbit-note').hidden=false;

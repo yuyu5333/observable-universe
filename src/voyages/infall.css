@@ -1,0 +1,55 @@
+#infall-deck{
+  position:absolute;left:var(--vp);top:calc(var(--top) + 55px);
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+#infall-deck [role=group]{
+  display:flex;gap:2px;padding:4px;border:var(--edge);border-radius:15px;
+  background:#061122c9;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+#voyage #infall-deck button{font-size:13px;min-height:37px;padding:0 11px;border-radius:11px}
+#voyage #infall-deck button:not([aria-pressed=true]):not(:hover){background:none;border-color:transparent}
+#infall-metric{
+  position:absolute;top:calc(100% + 9px);left:5px;color:#d7e0ee;font-size:13px;
+  text-shadow:0 0 8px #030812,0 1px 5px #030812;
+}
+#infall-clock{
+  position:absolute;top:calc(var(--top) + 55px);right:var(--vp);
+  padding:15px 17px;border-radius:14px;background:#08121ee0;
+  border:var(--edge);width:248px;
+}
+#infall-clock h3{margin:0 0 12px;font-size:15px;font-weight:550}
+#infall-clock div{display:flex;justify-content:space-between;gap:11px;font-size:13px;color:#c1d1e7;margin-top:7px}
+#infall-clock b{font-weight:500;color:#fff1d3}
+#infall-clock #infall-meter{height:3px;background:#e0f5ff24;margin-top:12px;border-radius:4px}
+#infall-meter i{display:block;width:100%;height:100%;background:#ffbc87;transform-origin:left center;border-radius:4px}
+@media(max-width:780px),(max-height:530px){
+  #infall-deck{top:calc(var(--top) + 49px);gap:6px}
+  #voyage #infall-deck button{font-size:12px;padding:0 7px;min-height:38px}
+  #infall-metric{font-size:12px;top:calc(100% + 8px)}
+  #infall-clock{width:223px;padding:10px 13px}
+  #infall-clock h3{display:none}
+  #infall-clock div{font-size:12px;margin-top:4px}
+  #infall-clock #infall-meter{margin-top:7px}
+}
+@media(max-width:650px){
+  #infall-clock{
+    top:calc(var(--top) + 101px);left:var(--vp);width:auto;padding:7px 11px;
+    display:grid;grid-template-columns:repeat(3,1fr);text-align:center;
+  }
+  #voyage #infall-clock div{flex-direction:column;font-size:11px;gap:3px;margin-top:0}
+  #voyage #infall-clock #infall-meter{grid-column:1/-1;margin-top:6px;height:2px}
+  #voyage-tools:has(#infall-clock:not([hidden])) #infall-metric{display:none}
+  #voyage.voyage-infall #voyage-stops button{padding:0 1px}
+  #voyage.voyage-infall #voyage-stops button:nth-child(5){flex:1.2}
+}
+@media(max-width:361px){
+  #voyage.voyage-infall #voyage-title{font-size:12px}
+  #infall-deck{gap:4px}
+  #infall-deck [role=group]{padding:3px;gap:1px}
+  #voyage #infall-deck button{padding:0 5px;font-size:11px}
+}
+@media(max-height:530px){
+  #infall-deck{top:calc(var(--top) + 43px)}
+  #voyage #infall-deck button{min-height:30px}
+  #infall-clock{right:var(--vp);left:auto;top:calc(var(--top) + 44px)}
+}

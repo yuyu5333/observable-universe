@@ -14,6 +14,8 @@ Choose **Journeys** on the Milky Way screen. You can also switch journeys using 
 
 [Witness a star’s life](https://yuyu5333.github.io/observable-universe/#flight=star) from formation to a stellar remnant. Change the initial mass, inspect **Core**, or tap a [Gaia source on the H–R diagram](https://yuyu5333.github.io/observable-universe/#flight=star&view=hr&t=30&play=0). The [15 M☉ finale](https://yuyu5333.github.io/observable-universe/#flight=star&mass=15&t=76&play=1) illustrates a possible explosion after the [MIST track](catalog/stellar/README.md) ends.
 
+[Fall into a black hole](https://yuyu5333.github.io/observable-universe/#flight=infall) or choose **Fall in** at Sagittarius A* or M87*. Open [Signals at the horizon](https://yuyu5333.github.io/observable-universe/#flight=infall&t=72&play=0&signals=1) to compare the two clocks. [Model notes](catalog/eht/README.md#black-hole-plunge) explain the free-fall geometry and what is simulated.
+
 Choose **Explore** beside the search box to browse black holes, the hypothetical wormhole and multiple star systems. The information button beside each name opens the measurements, assumptions and sources.
 
 | Destination | Try this |

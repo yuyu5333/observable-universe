@@ -23,7 +23,8 @@ export const bundles={
     'src/voyages/voyage.css',
     'src/voyages/rings.css',
     'src/voyages/comet.css',
-    'src/voyages/star.css'
+    'src/voyages/star.css',
+    'src/voyages/infall.css'
   ],
   'web/sky.js':[
     'catalog/landmarks/landmarks.js',
@@ -211,6 +212,15 @@ export const bundles={
     'src/voyages/star-gpu.js',
     'src/voyages/star-software.js',
     'src/voyages/star-deck.js'
+  ],
+  'web/infall.js':[
+    'src/voyages/infall-time.js',
+    'src/voyages/infall-rays.js',
+    'src/voyages/infall-camera.js',
+    'src/voyages/infall-software.js',
+    'src/voyages/infall-gpu.js',
+    'src/voyages/infall-scene.js',
+    'src/voyages/infall-deck.js'
   ],
   'web/rings.js':[
     'catalog/saturn/vims.js',

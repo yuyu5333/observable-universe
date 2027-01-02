@@ -10,8 +10,8 @@
 <link rel="preload" as="script" href="web/sky.js?v=0ccc359f100d">
 <link rel="preload" as="script" href="web/moon.js?v=8571233032c4">
 <link rel="preload" as="script" href="web/missions.js?v=93c060b5ae32">
-<link rel="preload" as="script" href="web/explore.js?v=2ce820d2df76">
-<link rel="stylesheet" href="web/atlas.css?v=e299fcf3f1e6">
+<link rel="preload" as="script" href="web/explore.js?v=00ad90916352">
+<link rel="stylesheet" href="web/atlas.css?v=0ded3385e4e5">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -979,6 +979,11 @@
       <span><b>A star’s life</b><small>Change its mass and see its fate.</small></span>
       <em><i data-icon="play"></i>1:44</em>
     </button>
+    <button data-voyage="infall" aria-label="Fall into a black hole">
+      <img alt="" data-map="catalog/voyages/infall-12db44366eb0.jpg" width="524" height="262" decoding="async">
+      <span><b>Black hole plunge</b><small>Cross the horizon and look back.</small></span>
+      <em><i data-icon="play"></i>1:44</em>
+    </button>
   </div>
 </dialog>
 <dialog id="voyage" aria-labelledby="voyage-title">
@@ -1122,7 +1127,7 @@
     <p>On Proxima b, press <b>T</b> to look for the star and <b>L</b> to try a simulated flare. Find our Sun from the night side at Polar ice.</p>
     <p>Open <b>Moon map</b> with <b>N</b> and pick any point on the Moon. Choose <b>Fly there</b> for a guided trip. Steer to take control, adjust speed with <b>+ / −</b> and press <b>G</b> to land or take off.</p>
     <p>Play the orbit of <b>Sirius</b>, or try <b>Alpha Centauri</b>. Choose AB for the close pair, then C and Planets to follow Proxima Centauri to its two modeled planets. Local clocks show elapsed model time.</p>
-    <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. For a separate thought experiment, open <b>Wormhole</b> from <b>Explore</b> and choose Cross throat.</p>
+    <p>Open <b>Sagittarius A*</b> or <b>M87*</b>. Rotate the disk and compare the simulation with the EHT image. Choose <b>Fall in</b> to cross a model horizon. Compare two mass scales, tap <b>Look back</b> to see the outer sky and choose <b>Signals</b> for the two clocks. For a separate thought experiment, open <b>Wormhole</b> from <b>Explore</b> and choose Cross throat.</p>
     <p>Most local views allow up to 3.25× magnification. Ganymede and Callisto allow 22× and Europa allows 72×. Fly out to undo magnification and rejoin the atlas, or choose Back to overview.</p>
     <dl class="keys">
       <dt>Hide or restore interface</dt><dd>I · Esc to restore</dd>
@@ -1474,9 +1479,10 @@
 <script defer src="web/sky.js?v=0ccc359f100d"></script>
 <script defer src="web/moon.js?v=8571233032c4"></script>
 <script defer src="web/missions.js?v=93c060b5ae32"></script>
-<script defer src="web/explore.js?v=2ce820d2df76"></script>
+<script defer src="web/explore.js?v=00ad90916352"></script>
 <script data-terrain="web/voyage.js?v=fb79a8266bba"></script>
 <script data-terrain="web/rings.js?v=003472cbc102"></script>
+<script data-terrain="web/infall.js?v=7c120aa089b0"></script>
 <script data-terrain="web/star.js?v=16bec8a84b05"></script>
 <script data-terrain="web/comet.js?v=8811aab82d0d"></script>
 <script data-terrain="web/landings.js?v=17e18670f05a"></script>

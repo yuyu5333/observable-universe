@@ -15,7 +15,11 @@ const voyageRoutes=[
   {id:'star',name:'A star’s life',kind:'Flight',en:'From birth to a white dwarf or supernova',
     aliases:['Supernova','Stellar evolution','Life cycle','Neutron star','Red giant','White dwarf','H–R diagram','MIST'],
     back:'Sun',destination:'visit=sun',entry:'Life cycle',action:'Witness the life of a star',
-    ready:()=>typeof createStarFlight==='function',create:s=>createStarFlight(s)}
+    ready:()=>typeof createStarFlight==='function',create:s=>createStarFlight(s)},
+  {id:'infall',name:'Black hole plunge',kind:'Flight',en:'Fall through the horizon · Sgr A* or M87*',
+    aliases:['Fall into a black hole','Plunge','Event horizon','Black hole flight','Photon sphere','Schwarzschild'],
+    back:'Sgr A*',destination:'visit=sgr-a',
+    ready:()=>typeof createInfallFlight==='function',create:s=>createInfallFlight(s)}
 ];
 let voyage=null;
 function voyageLink(h){
@@ -24,6 +28,9 @@ function voyageLink(h){
 }
 function launchRings(){
   return requestVoyage(voyageRoutes[0],new URLSearchParams(visit.ring?'ring='+visit.ring:''));
+}
+function launchInfall(hole){
+  return requestVoyage(voyageRoutes.find(o=>o.id==='infall'),new URLSearchParams({hole:hole.id}));
 }
 function initVoyagePicker(){
   const panel=$('#voyage-picker');
@@ -111,7 +118,7 @@ function leaveVoyage(restoreView=true){
   if(!restoreView)return;
   if(s.deep){
     const target=s.route.id==='rings'&&s.target?'&ring='+s.target:'';
-    history.replaceState(null,'','#'+s.route.destination+target+'&layers='+Object.values(flags).map(Number).join(''));
+    history.replaceState(null,'','#'+(s.destination||s.route.destination)+target+'&layers='+Object.values(flags).map(Number).join(''));
     restore();resize();
   }else if(visitHost()===saturn&&s.target)readRing(s.target);
   resumeAtlasSurveys();
@@ -958,6 +965,7 @@ function lensHud(model,panel){
     }else{
       option('3D model',!observed,()=>setObservation(false)).disabled=!flags.model;
       option('EHT image',observed,()=>setObservation(true));
+      if(flags.model)option('Fall in',false,()=>launchInfall(model));
       setVisitPlaying(visit.playing);
     }
     $('#orbit-note').hidden=false;

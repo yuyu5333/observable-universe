@@ -915,3 +915,278 @@ load('catalog/saturn/profile.js');
     softwareGasImage(fuzz,168,{...c,pitch:-.2},late);assert.notDeepEqual(fuzz,original);
   }`);
 }
+
+{
+  assert(existsSync(file('src/voyages/infall-time.js')),'Radial free fall, finite horizon crossing and the last distant signal');
+  load('src/voyages/infall-time.js');
+  run(`{
+    const s=infallTarget('sgr-a'),m=infallTarget('m87-star');
+    assert.equal(infallTarget('wormhole').id,'sgr-a');
+    assert.equal(s.mass,4e6);
+    assert.equal(m.mass,6.5e9);
+    assert(abs(s.unit-19.70196)<.0001);
+    assert(abs(s.length-5906500)<50);
+    const start=infallMoment(s,0);
+    assert(start.r===42&&start.local===0&&start.remote===0);
+    const crossing=infallMoment(s,72);
+    assert.equal(crossing.r,2);
+    assert.equal(crossing.remote,null);
+    assert.equal(crossing.signal,0);
+    assert(abs(crossing.left-26.26928)<.0002);
+    assert(abs(infallMoment(m,72).left/crossing.left-1625)<1e-8);
+    assert(abs(infallMoment(s,57).r-3)<1e-8);
+    assert(abs(infallMoment(s,42).r-6)<1e-8);
+    const inside=infallMoment(s,88);
+    assert(inside.r<2&&inside.left>0&&inside.remote===null);
+    assert.equal(infallMoment(s,infallDuration).r,.28);
+    let prior=start;
+    for(let i=1;i<=infallDuration*20;i++){
+      const p=infallMoment(s,i/20);
+      assert(p.r<prior.r&&p.r>0);
+      assert(p.local>prior.local&&p.left<prior.left);
+      assert(abs(p.local+p.left-start.left)<1e-7);
+      if(p.r>2){
+        assert(p.remote>p.local&&p.remote>prior.remote);
+        assert(p.signal<prior.signal&&p.signal>0);
+        assert(abs((p.local-prior.local)/(p.remote-prior.remote)-p.signal)<.003);
+      }else assert.equal(p.remote,null);
+      prior=p;
+    }
+    assert(infallMoment(s,71.9999).remote>infallMoment(s,71).remote+500);
+    assert.equal(infallClock(1.1),'1.1 s');
+    assert(!infallClock(null).includes('0'));
+  }`);
+  console.log('Proper time, redshift of outgoing pulses and arrival-time divergence passed.');
+}
+
+{
+  assert(existsSync(file('src/voyages/infall-rays.js')),'Trace the sky from a freely falling camera on both sides of r=2');
+  load('src/voyages/infall-rays.js');
+  run(`{
+    assert(abs(infallShadow(2)/RAD-42.10344887)<.00001);
+    assert(abs(infallShadow(3)/RAD-35.26438968)<.00001);
+    assert(abs(infallShadow(42)/RAD-5.557656)<.00001);
+    const board=createInfallTable(513,64);
+    let last=0;
+    for(const r of [42,24,12,6,3.02,3,2.2,2,1.99999,1.1,.28]){
+      const cone=infallShadow(r);
+      assert(cone>last&&cone<PI*.5);
+      last=cone;
+      const rim=infallRay(r,cone);
+      assert(abs(rim.impact-3*sqrt(3))<1e-8);
+      for(const a of [.1*cone,.94*cone,cone+.012,1.6,2.34,PI-.01]){
+        const b=infallRay(r,a);
+        assert(abs(b.slope*b.slope+b.u*b.u*(1-2*b.u)-(b.energy/b.L)**2)<1e-7);
+        assert(abs(b.u*r-1)<1e-9);
+      }
+      const copy=board.data;
+      buildInfallTable(board,r);
+      assert.equal(copy,board.data);
+      assert(board.data.every(Number.isFinite));
+      assert.equal(infallExit(board,cone-.0001),null);
+      assert(abs(infallExit(board,PI))<.00001);
+      assert(infallExit(board,cone+.0004)>3);
+      for(let j=0;j<=10;j++){
+        const step=infallAngle(board,j*(board.width-1)/10);
+        assert(abs(infallColumn(board,step)-j*(board.width-1)/10)<.001);
+      }
+      // Independent RK4 solution with a much smaller angular step.
+      for(const a of [cone+.002,cone+.08,cone+.5,2.18,2.56]){
+        const {u:initial,slope}=infallRay(r,a);
+        let u=initial,d=slope,phi=0;
+        const h=.0005,f=x=>3*x*x-x;
+        let deviation=0;
+        while(phi<15&&u>0){
+          const k1=f(u),u2=u+d*h/2,k2=f(u2),d2=d+k1*h/2;
+          const u3=u+d2*h/2,k3=f(u3),d3=d+k2*h/2;
+          const u4=u+d3*h,k4=f(u4),d4=d+k3*h;
+          const next=u+h/6*(d+2*d2+2*d3+d4);
+          if(next<=0){phi+=h*u/(u-next);break}
+          d+=h/6*(k1+2*k2+2*k3+k4);u=next;phi+=h;
+          if(u>1/35&&u<1/6&&abs(phi-3.2*round(phi/3.2))<.002){
+            deviation=max(deviation,abs(infallInverse(board,a,phi)-u));
+          }
+        }
+        const map=infallExit(board,a);
+        assert(map>0&&abs(map-phi)<.011,JSON.stringify({r,a,map,phi}));
+        assert(deviation<.001,JSON.stringify({r,a,deviation}));
+      }
+    }
+    assert(board.data.byteLength<550000);
+  }`);
+  console.log('Infall shadow angle, free-fall null constraint, ray table and precision reference passed.');
+}
+
+{
+  assert(existsSync(file('src/voyages/infall-camera.js')),'Give the observer a stable, steerable full-sky projection');
+  load('src/voyages/infall-camera.js');
+  run(`{
+    const target=infallTarget('sgr-a');
+    for(const [w,h] of [[1280,720],[390,844],[320,568],[844,390]]){
+      let prior;
+      for(let t=0;t<=infallDuration;t+=.25){
+        const s={target,yaw:0,pitch:0,zoom:1,facing:'in'};
+        const p=infallMoment(target,t);
+        const c=infallFrame(s,p,w,h),axis=infallSight(c,c.cx,c.cy);
+        assert(abs(axis[2]+1)<1e-7);
+        assert(c.cx>w*.35&&c.cx<w*.65&&c.cy>h*.35&&c.cy<h*.58);
+        const size=2*c.focal*Math.tan(infallShadow(p.r)*.5);
+        assert(size>min(w,h)*.103&&size<min(w,h)*.445);
+        assert(abs(Math.acos(-infallSight(c,c.cx+size,c.cy)[2])-infallShadow(p.r))<1e-6);
+        if(prior)assert(abs(c.focal/prior-1)<.012);
+        prior=c.focal;
+        s.facing='out';
+        const outward=infallFrame(s,p,w,h);
+        assert(infallSight(outward,c.cx,c.cy)[2]>.9999);
+        s.facing='rim';
+        const side=infallFrame(s,p,w,h);
+        const aim=infallSight(side,c.cx,c.cy);
+        assert(abs(Math.acos(-aim[2])-infallShadow(p.r))<.11);
+        assert(abs(dot(aim,aim)-1)<1e-7);
+      }
+    }
+    for(let t of [0,18,42,57,72,86,99,104]){
+      const p=infallMoment(target,t);
+      for(const tangent of [[0,-1],[0,1],[.6,.8],[-.6,.8],[1,0]]){
+        const [x,y]=tangent;
+        const a=infallDiskPlane(x,y);
+        assert(a.phi>0&&a.phi<PI);
+        const onPlane=cos(a.phi)*sin(infallTilt)+sin(a.phi)*y*cos(infallTilt);
+        assert(abs(onPlane)<1e-6);
+        if(y===-1)assert(abs(a.phi-infallTilt)<1e-8);
+      }
+      const u=1/8,psi=infallShadow(p.r)+.1;
+      const ray=infallRay(p.r,psi);
+      assert(infallDiskShift(u,ray.energy,-ray.L*.4)>infallDiskShift(u,ray.energy,ray.L*.4));
+    }
+    assert(abs(infallDiskShift(1/12,1,0)-sqrt(.75))<1e-8);
+    assert(infallDiskLight(1/5.9)===0&&infallDiskLight(1/35)===0);
+    assert(infallDiskLight(1/8)>infallDiskLight(1/19));
+  }`);
+  console.log('Stereographic viewing angles, ray–plane intersections and disk shifts passed.');
+}
+
+{
+  assert(existsSync(file('src/voyages/infall-software.js')),'Project the accretion disk and lensed sky even without WebGL 2');
+  load('src/voyages/infall-software.js');
+  run(`{
+    const dummy={w:128,h:64,pixels:voyageGrain(128,743)};
+    dummy.pixels=new Uint8Array([...dummy.pixels,...dummy.pixels]);
+    const field=infallField(dummy,[{dir:[0,0,1],mag:1,color:'#fff'}]);
+    assert.equal(field.pixels[4*(32*128+64)+3],255);
+    assert.notEqual(dummy.pixels[4*(32*128+64)+3],255,'Preserve the other black hole views');
+    const w=110,h=74,image=new Uint8ClampedArray(w*h*4);
+    const s={target:infallTarget('sgr-a'),zoom:1,pitch:0,yaw:0};
+    const tab=createInfallTable(257,44);
+    for(const t of [0,18,42,57,71.99,72,72.01,86,104]){
+      const p=infallMoment(s.target,t);
+      buildInfallTable(tab,p.r);
+      for(const facing of ['in','out','rim']){
+        s.facing=facing;
+        const c=infallFrame(s,p,w,h);
+        softwareInfall(image,w,h,c,p,tab,field,true);
+        let total=0,lit=0,shadow=0;
+        for(let i=0;i<image.length;i+=4){
+          assert.equal(image[i+3],255);
+          total+=image[i]+image[i+1]+image[i+2];
+          if(image[i]+image[i+1]+image[i+2]>190)lit++;
+          if(image[i]+image[i+1]+image[i+2]<13)shadow++;
+        }
+        assert(total>42000,JSON.stringify({facing,t,total}));
+        if(facing==='in'){
+          assert(shadow>h*2&&lit>25,JSON.stringify({t,shadow,lit}));
+          const center=4*(floor(c.cy)*w+floor(c.cx));
+          assert(image[center]<5&&image[center+1]<5&&image[center+2]<8);
+        }
+      }
+    }
+    assert.equal(infallDiskShift(1/9,1,0),sqrt(1-3/9));
+  }`);
+  console.log('Visible disk, clear central shadow and returning sky across the horizon passed.');
+}
+
+{
+  assert(existsSync(file('src/voyages/infall-gpu.js')),'Bend actual sight lines and layer disk images in WebGL 2');
+  load('src/voyages/infall-gpu.js');
+  run(`{
+    for(const [w,h] of [[393,852],[1280,720],[2560,1440],[7680,4320]]){
+      const live=infallPixelRatio(w,h,3,false);
+      const paused=infallPixelRatio(w,h,3,true);
+      assert(live>0&&live<=paused&&paused<=1.81);
+      assert(w*h*live*live<1380000);
+      assert(w*h*paused*paused<2550000);
+    }
+    const tab=createInfallTable(1025,64);
+    assert(tab.data.byteLength<800000);
+    assert(infallLensShader.includes('texelFetch')&&infallLensShader.includes('rayTable'));
+    assert(infallBloomShader.includes('textureLod'));
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/infall-deck.js')),'Compare inferred masses, radial signals and camera directions on one clock');
+  load('src/voyages/infall-deck.js');
+  run(`{
+    const s={h:new URLSearchParams('hole=m87-star&view=out&signals=1')};
+    const deck=createInfallFlight(s);
+    assert.equal(s.hole.id,'m87-star');
+    assert.equal(s.facing,'out');
+    assert(s.signals);
+    assert.equal(deck.duration,104);
+    assert.equal(deck.hash(),'&hole=m87-star&view=out&signals=1');
+    assert.equal(s.destination,'visit=m87-star');
+    const fallback={h:new URLSearchParams('hole=wormhole&view=Sun&signals=on')};
+    assert.equal(createInfallFlight(fallback).hash(),'');
+    assert.equal(fallback.hole.id,'sgr-a');
+    for(const term of ['EHT','Schwarzschild','horizon','Simulated','outward','nonrotating','signal','inferred']){
+      assert(deck.notes.toLowerCase().includes(term.toLowerCase()),term);
+    }
+    assert(infallStage(infallMoment(s.hole,72)).toLowerCase().includes('horizon'));
+    assert(infallStage(infallMoment(s.hole,57)).toLowerCase().includes('photon'));
+    assert(infallStage(infallMoment(s.hole,95)).toLowerCase().includes('inside'));
+    const outer=infallSignal(infallMoment(s.hole,35));
+    const inner=infallSignal(infallMoment(s.hole,75));
+    assert(outer.received.includes('d')&&outer.strength.includes('%'));
+    assert(inner.received.includes('No arrival')&&!inner.strength.includes('%'));
+    assert(!JSON.stringify(inner).includes('NaN'));
+  }`);
+}
+
+{
+  const {bundles}=await import('../web/entries.mjs');
+  const html=read('index.html');
+  assert(bundles['web/infall.js']?.includes('src/voyages/infall-rays.js'),'Load ray tracing only for the plunge');
+  assert(html.includes('data-terrain="web/infall.js?')&&!html.includes('src="web/infall.js?'));
+  assert(read('src/gravity/gravity.js').includes('Fall in'),'Start from the selected EHT target');
+  run(`{
+    const route=voyageLink(new URLSearchParams('flight=infall'));
+    assert(route&&route.ready()&&route.aliases.includes('Fall into a black hole'));
+    assert.equal(route.destination,'visit=sgr-a');
+    assert.equal(route.create({h:new URLSearchParams('hole=m87-star')}).hash(),'&hole=m87-star');
+  }`);
+  console.log('Independent infall route, aperture directions and EHT destination passed.');
+}
+
+{
+  run(`{
+    const hole=infallTarget('sgr-a');
+    for(const t of [0,47,72,100])for(const facing of ['rim','in','out']){
+      const p=infallMoment(hole,t);
+      const from=infallFrame({pitch:.72,yaw:-1.3,zoom:2.14,facing:'rim'},p,970,665);
+      const turn=infallTurn(from,facing,p.r);
+      const settings={facing,pitch:0,yaw:0,zoom:1,turn};
+      const begin=infallFrame(settings,p,970,665);
+      assert(dot(from.forward,begin.forward)>.999999&&abs(from.focal-begin.focal)<1e-5);
+      let prior=from;
+      for(let i=0;i<=100;i++){
+        turn.t=i*.01;
+        const c=infallFrame(settings,p,970,665);
+        assert(dot(c.forward,prior.forward)>.997);
+        prior=c;
+      }
+      const dest=infallFrame({...settings,turn:null},p,970,665);
+      assert(dot(prior.forward,dest.forward)>.999999&&abs(prior.focal-dest.focal)<1e-5);
+    }
+    assert(infallLensShader.includes('textureGrad(atlas'),'Filter periodic longitude at the disk seam');
+  }`);
+}

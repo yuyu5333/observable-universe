@@ -21,6 +21,30 @@ The renderer uses units of GM/c². It integrates null geodesics of a non-spinnin
 
 For background, see [Gralla, Holz and Wald on shadows and rings](https://arxiv.org/abs/1906.00873) and [NASA’s explanation of an accretion disk](https://science.nasa.gov/svs/black-hole-with-accretion-disk-visualization/).
 
+## Black hole plunge
+
+Choose **Fall in** on either black hole or open **Journeys → Black hole plunge**. [Cross the Sgr A* horizon](https://yuyu5333.github.io/observable-universe/#flight=infall&t=72&play=0&signals=1), [look back inside M87*](https://yuyu5333.github.io/observable-universe/#flight=infall&hole=m87-star&view=out&t=86&play=0), or drag to inspect any direction. **Rim** aims near the angular edge of the shadow. **Signals** compares your clock with the arrival of outward light pulses at a distant receiver.
+
+### Measurements and assumptions
+
+The inferred masses above set the scales of length and time. The EHT images remain separate observations. The plunge is a theoretical simulation with the same radial path at either mass. We use the [IAU nominal solar mass parameter](https://www.iau.org/common/Uploaded%20files/IAUGA2015-Resolution-B3-recommended-nominal-conversion.pdf) of 1.3271244 × 10¹¹ km³/s² and the [speed of light](https://naif.jpl.nasa.gov/pub/naif/toolkit_docs/C/cspice/clight_c.html) of 299,792.458 km/s.
+
+The idealized spacetime has zero spin and no charge. The camera follows a radial geodesic with specific energy 1 (rest at infinity). The film starts at 21 horizon radii. The gas orbits in a thin plane tilted by 0.246 radians to the radial line. Its inner edge is at 3 horizon radii. The photon sphere is at 1.5. The camera stops at 0.14 before reaching the singularity. The model does not describe survival or predict what a real instrument would transmit from inside.
+
+### Clocks
+
+Write distances in GM/c² and time in GM/c³. In these units the Schwarzschild radius Rₛ is 2. The inward radial derivative with respect to camera proper time is −√(2/r). The remaining proper time to the classical singularity is √2 r^(3/2) / 3. At the horizon this is 4/3 in model units, or approximately 26.3 seconds for the smaller mass and 11 hours 51 minutes for the larger one.
+
+For outgoing radial pulses, put x = √(r/2). At r > 2 the received frequency divided by the emitted frequency is 1 − 1/x. The elapsed arrival time at infinity is the difference F(x_start) − F(x), where F(x) = 4(x³/3 + x²/2 + x + ln(x − 1)). Both clocks use the first displayed pulse as their origin. The receiver’s time diverges as r approaches 2 from outside. At and inside the horizon there is no arrival. Incoming light from outside can still reach the falling camera.
+
+### Lensing and rendering
+
+Let θ be the angle from the inward radial direction in the camera’s orthonormal frame. For a past-directed unit ray the initial inverse radius is u = 1/r and its angular derivative is (cos θ − √(2/r)) / (r sin θ). Integrate u″ = 3u² − u by fourth-order Runge–Kutta. No stationary observer at the horizon is required. The critical impact parameter √27 gives an apparent angular shadow radius of about 42.1° at crossing. The chosen field of view varies so the shadow stays in frame.
+
+The renderer recomputes a fan of 1,025 directions with cubic spacing near the shadow edge. The same table feeds WebGL 2 and software projection. Each ray can intersect the disk up to three times. The model includes frequency shifts for circular emitters. Disk emission, color mapping, star brightness, opacity, glare, rotation, speed of playback and the sky orientation are illustrative. Bright HYG directions are mixed with synthetic faint stars and dust. This sky is a visual reference. It does not reconstruct views from either galaxy.
+
+For background see [Hamilton & Polhemus on interior visualization](https://arxiv.org/abs/0903.4717), [Riazuelo on ray tracing](https://arxiv.org/abs/1511.06025), [Chang & Zhu on freely falling observers](https://arxiv.org/abs/1911.02190) and [NASA’s black hole simulation](https://science.nasa.gov/universe/new-nasa-black-hole-visualization-takes-viewers-beyond-the-brink/). Run `node test/voyages.mjs` to check the two clocks, null constraint, angular shadow, a smaller-step reference solution, repeated disk images and camera turns.
+
 ## Separate hypothetical demonstration
 
 [Wormholes](https://www.einstein-online.info/en/explandict/Wormhole/) remain hypothetical. No position, distance or catalog identifier is assigned to the demonstration. It links two synthetic skies with a static, spherically symmetric Ellis geometry. In units of the throat radius, the area of a sphere at signed radial coordinate ℓ is 4π(1 + ℓ²). A ray arriving at local angle θ has impact parameter b = √(1 + ℓ²) sin θ. A ray directed inward reaches the other sky when b < 1.
