@@ -1,0 +1,78 @@
+#inspect-phobos{
+  position:absolute;right:var(--pad);top:max(16px,env(safe-area-inset-top));z-index:18;
+  padding:0 16px;min-height:42px;gap:8px;color:#bbfff3;border:1px solid #87d9cb6b;
+  border-radius:28px;background:#0c1b29e8;font-size:14px
+}
+#inspect-phobos:hover{background:#174148}
+main.immersive #inspect-phobos{display:none}
+#phobos-study{position:absolute;inset:0;z-index:19;--room:max(13px,var(--pad));color:#f5f8ff}
+#study-view{position:absolute;inset:0;cursor:grab;touch-action:none}
+#study-view:active{cursor:grabbing}
+#study-view:focus-visible{outline:1px solid #9dffed99;outline-offset:-4px}
+.study-head,.study-foot{position:absolute;left:var(--room);right:var(--room);pointer-events:none;text-shadow:0 2px 7px #020615}
+#phobos-study button{
+  pointer-events:auto;border-radius:24px;padding:10px 16px;font-size:14px;min-height:39px;
+  color:#d7e4f5;gap:7px;white-space:nowrap
+}
+#phobos-study button:hover{background:#2d41568c;color:#cefffa}
+#phobos-study [aria-pressed=true]{background:#214445;color:#b0ffef;box-shadow:inset 0 0 0 1px #81dfd540}
+#phobos-study button:disabled{opacity:.53}
+#phobos-study :is(#study-in,#study-out){min-width:40px;padding:6px;font-size:20px;line-height:1}
+.study-head{top:max(21px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between}
+.study-head small{color:var(--a);text-transform:uppercase;letter-spacing:2.6px;font-size:11px}
+#study-name{font-weight:580;letter-spacing:-.03em;font-size:clamp(21px,3vw,34px);line-height:1.2;margin:2px 0 0}
+#study-back svg{width:16px;height:16px}
+#study-pin{position:absolute;pointer-events:none;width:19px;height:19px;transform:translate(-50%,-50%);border:1.4px solid #d9fff5;border-radius:50%;box-shadow:0 0 0 1px #041921a1,inset 0 0 0 1px #04192169}
+#study-pin:after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;transform:translate(-50%,-50%);border-radius:50%;background:#b8fff5;box-shadow:0 0 2px 1px #061e28}
+.study-foot{bottom:max(21px,env(safe-area-inset-bottom));display:grid;justify-items:center;text-align:center;gap:10px}
+.study-readout{display:flex;align-items:center;gap:12px;color:#eaf0ff;font-size:14px;font-variant-numeric:tabular-nums}
+#study-target{font-weight:600}
+#study-radius{border-left:1px solid #a5cbca5a;padding-left:12px;color:#b1f8e9}
+.study-settings{display:flex;gap:13px}
+#phobos-study [role=group]{display:flex;align-items:center;padding:3px;border:1px solid var(--stroke);border-radius:26px;background:#0a1322ef;pointer-events:auto}
+#study-source,.study-help{margin:0;color:#cad7ec;font-size:13px;line-height:1.35}
+.study-help{font-size:12px;color:#9daec6}
+#study-key{display:flex;align-items:center;gap:9px;color:#dae4f1;font-size:12px}
+#study-key i{width:140px;height:6px;border-radius:8px;background:linear-gradient(to right,#26224c,#357a9b,#71cfc4,#ebc67c,#e97754)}
+@media(max-width:600px),(max-height:520px){
+  #phobos-study{--room:13px}
+  .study-foot{bottom:max(13px,env(safe-area-inset-bottom));gap:8px}
+  .study-head{top:max(11px,env(safe-area-inset-top))}
+  #phobos-study button{min-height:36px;font-size:13px;padding:8px 11px}
+  .study-readout{font-size:13px}
+  .study-settings{gap:7px}
+  #study-source,.study-help{font-size:12px}
+}
+@media(max-width:438px){
+  .study-settings{flex-direction:column;align-items:center;gap:6px}
+  #phobos-study button{padding:8px 14px}
+  #phobos-study :is(#study-out,#study-in){min-width:49px}
+  .study-readout{font-size:12px;gap:7px}
+  #study-radius{padding-left:7px}
+  .study-help{display:none}
+}
+@media(max-height:575px) and (min-width:520px){
+  .study-head{left:auto;width:var(--study-width);display:grid;gap:11px;top:8%;justify-items:center;justify-content:center;text-align:center}
+  .study-head small,.study-help{display:none}
+  .study-foot{left:auto;width:var(--study-width);gap:6px;bottom:6%}
+  .study-settings{display:grid;gap:5px;justify-items:center}
+  .study-readout{display:grid;gap:3px}
+  #study-radius{border:none;padding:0}
+  #study-source{max-width:220px}
+  #phobos-study button{min-height:32px;font-size:12px;padding:6px 10px}
+  #phobos-study :is(#study-in,#study-out){font-size:18px}
+  #study-key i{width:84px}
+  #inspect-phobos{top:10px;min-height:34px;font-size:12px}
+}
+@media(max-height:364px) and (min-width:520px){
+  .study-head{top:3%;gap:6px}
+  #study-name{font-size:19px}
+  .study-foot{bottom:3%}
+}
+@media(max-height:513px) and (max-width:519px){
+  .study-help,.study-head small,#study-key{display:none}
+  .study-settings{flex-direction:row;gap:2px}
+  #phobos-study button{padding:5px 7px;font-size:11px;min-height:30px}
+  #phobos-study :is(#study-out,#study-in){min-width:31px;font-size:15px}
+  .study-foot{gap:5px}
+}

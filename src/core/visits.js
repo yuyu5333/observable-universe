@@ -193,6 +193,9 @@ function restoreVisit(h){
 }
 function openVisit(body,observed=false,localZoom){
   if(body===pointDescent.id){beginDescent();return}
+  if(body===phobosVisit.id){
+    requestLandingFlight('mars',visitParams('#visit=phobos'));return;
+  }
   if(expeditionNames.includes(body)){requestExpedition(body);return}
   if(body===lunarAtlas.id){openMoonAtlas();return}
   if(isSkyReplay(body)){openSkyReplay(body);return}

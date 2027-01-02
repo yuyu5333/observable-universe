@@ -59,6 +59,7 @@ function moonLift(s){
   if(s.restoring||s.drop||s.info)return;
   if(s.retryPosition){moonRestoreLink(s,s.retryPosition);return}
   if(s.pending){s.pending=null;dirty=true;return}
+  if(s.flight?.ascent){endWalk();return}
   if(s.flight){
     if(s.flight.mode==='survey')moonDirect(s,s.flight.sweep.center);
     else if(s.flight.mode==='down')moonBrake(s);
@@ -77,7 +78,7 @@ function moonLift(s){
 function moonPause(s){
   const f=s.flight;
   if(!f)return;
-  if(f.mode==='route'||f.mode==='survey')f.paused=!f.paused;
+  if(f.mode==='route'||f.mode==='survey'||f.mode==='ascent')f.paused=!f.paused;
   else if(f.mode==='free')f.cruise=!f.cruise;
   else moonBrake(s);
   dirty=true;save();
@@ -94,7 +95,7 @@ function moonFlightKey(s,e,k){
   if(k==='+'||k==='='||k==='-'||k==='['||k===']'){
     e.preventDefault();
     const sign=k==='-'||k==='['?-1:1;
-    if(f.mode==='route'||f.mode==='survey')f.rate=clamp(f.rate*2**sign,.5,4);
+    if(f.mode==='route'||f.mode==='survey'||f.mode==='ascent')f.rate=clamp(f.rate*2**sign,.5,4);
     else moonPower(s,sign);
     dirty=true;save();return true;
   }
@@ -168,7 +169,7 @@ function moonAdjustAltitude(s,dir){
 }
 function moonVelocity(speed){return moonRange(speed)+'/s'}
 function moonFlightReadout(s){
-  const f=s.flight,auto=f.mode==='route'||f.mode==='survey',free=f.mode==='free';
+  const f=s.flight,auto=f.mode==='route'||f.mode==='survey'||f.mode==='ascent',free=f.mode==='free';
   const height=f.approach&&f.height>0&&f.height<5?(f.height<.05?'<0.1':f.height.toFixed(1))+' m':moonRange(f.height);
   $('#moon-height').textContent=height+' up';
   $('#moon-speed').title=f.approach?'Vertical speed':'Ground speed';
@@ -188,7 +189,11 @@ function moonFlightReadout(s){
     $('#moon-pace').textContent=moonVelocity(moonSpeeds[f.step]);
     $('#moon-cruise').textContent=f.cruise?'Hover':'Cruise';
     $('#moon-cruise').setAttribute('aria-pressed',f.cruise);
-    if(s.planet){label.textContent=expeditionCoords(s);return}
+    if(s.planet){
+      const km=s.planet.satellite?flybyRange(s):Infinity;
+      label.textContent=km<300?'Phobos center · '+km.toFixed(1)+' km':expeditionCoords(s);
+      return;
+    }
     const waiting=!moonField.grid&&(s.edge||f.height>=160&&f.riseTo>160);
     label.textContent=waiting?(moonField.failed?'Retry in Moon map':moonLoadingLabel()):moonCoords(s.world.point);
   }else{
@@ -197,6 +202,7 @@ function moonFlightReadout(s){
     $('#moon-pause').textContent=f.paused?'Resume':'Pause';
     $('#moon-rate').textContent=f.rate+'×';
     if(s.planet){label.textContent=tripReadout(f);return}
+    if(f.ascent){label.textContent='Return to orbit';return}
     const target=moonPinTitle(s.world.selected);
     if(f.mode==='survey'){label.textContent=target+' · Flyover';return}
     const d=moonLeg(s.world.point,f.leg.q).length;
@@ -224,7 +230,7 @@ function moonHud(s,c,p){
   if(s.info==='moon')moonPlanHud(s);
   if(!open)return;
   if(s.world?.outside||f)moonCaption(s);
-  $('#moon-lift span').textContent=f?f.mode==='down'?'Hover':f.mode==='survey'?'Land at target':'Land here':
+  $('#moon-lift span').textContent=f?.ascent?'Return now':f?f.mode==='down'?'Hover':f.mode==='survey'?'Land at target':'Land here':
     s.retryPosition?'Retry location':s.pending?'Cancel':s.mapError?'Retry':'Take off';
   $('#moon-lift').classList.toggle('land',!!f&&f.mode!=='down');
   if(s.mapError&&!s.retryPosition&&!moonField.failed)s.mapError=false;

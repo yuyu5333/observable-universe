@@ -185,6 +185,15 @@ function save(){
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
     if(visit.walk?.lifting||visit.walk?.retryPosition||visit.walk?.restoring||visit.loadingWalk)return;
+    if(journey.active&&landingRoute(journey.route)){
+      if(journey.chart)return;
+      const destination=journey.route==='moon'?'&site='+journey.landing.key:
+        journey.route==='mars'?phobosStudyHash(journey.study):flightDestinationHash(journey.legs.zone);
+      const hash='#flight='+journey.route+'&t='+Number(journey.time.toFixed(3))+'&play=0'+
+        destination+'&orbit='+Number(journey.launch.orbit.toFixed(6))+'&layers='+Object.values(flags).map(Number).join('');
+      try{history.replaceState(null,'',hash)}catch{}
+      return;
+    }
     if(visit.walk?.reel){
       try{history.replaceState(null,'','#'+skyReelHash(visit.walk))}catch{}
       return;
@@ -198,7 +207,7 @@ function save(){
   },200);
 }
 function restore(){
-  const h=new URLSearchParams(location.hash.slice(1)),n=(h.get('v')||'').split(',').map(Number);
+  const h=visitParams(),n=(h.get('v')||'').split(',').map(Number);
   resetPilot();setRate(1);
   if(m31.active)m31Frame(false);
   variableType=['cep','rr'].includes(h.get('type'))?h.get('type'):'all';
@@ -483,6 +492,7 @@ for(const [button,d] of [[$('#plus'),-1],[$('#minus'),1]]){
 }
 $('main').addEventListener('wheel',e=>{
   if(visit.walk||visit.loadingWalk)return;
+  if(journey.chart){e.preventDefault();return}
   if(e.target.closest('.panel,header,nav'))return;
   e.preventDefault();zoom(clamp(e.deltaY*(e.deltaMode===1?.095:e.ctrlKey?.021:.0045),-.81,.81));
 },{passive:false});
@@ -511,6 +521,7 @@ function suggestedObjects(){
 function searchSymbol(o){
   if(isSkyReplay(o.id))return icon('dawn');
   if(o===walkEntry||o===roverEntry||expeditionNames.includes(o.id))return icon('walk');
+  if(o===phobosVisit)return icon('orbit');
   if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
@@ -678,6 +689,7 @@ function pick(x,y,aim=false){
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
   if(e.button!==0&&e.button!==2)return;
+  if(journey.active&&journey.route==='proxima'&&flightChartDown(e))return;
   const target=visitHost()===earth&&pick(e.clientX,e.clientY);
   const spacecraft=orbiter(target?.id);
   if(!pilot.free)haltFlight({keepOrbit:true});
@@ -692,6 +704,7 @@ canvas.onpointerdown=e=>{
   if(pointers.size===2){start.moved=true;start.divider=null;lastPinch=pinch()}
 };
 canvas.onpointermove=e=>{
+  if(journey.chart){flightChartMove(e);return}
   const prev=pointers.get(e.pointerId),x=e.clientX,y=e.clientY;
   if(!prev){if(!visit.cupola&&!immersive&&e.pointerType!=='touch')showHover(pick(x,y));return}
   pointers.set(e.pointerId,{x,y});
@@ -722,6 +735,7 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerleave=()=>showHover(null);
 canvas.onpointercancel=canvas.onpointerup=e=>{
+  if(journey.chart){flightChartUp(e);return}
   if(!pointers.has(e.pointerId))return;
   pointers.delete(e.pointerId);
   if(!pointers.size){
@@ -750,6 +764,22 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
 window.addEventListener('keydown',e=>{
   if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(journey.study){studyKeys(e,k);return}
+  if(journey.chart){flightChartKey(e,k);return}
+  if(visit.walk&&journey.active){
+    if(k==='p'&&journey.route==='mars'&&!$('#inspect-phobos').hidden&&!immersive){
+      e.preventDefault();if(!e.repeat)openPhobosStudy();return;
+    }
+    if(k===' '){
+      if(!e.target.closest('button')){e.preventDefault();if(!e.repeat)toggleJourney()}
+      return;
+    }
+    if(k==='i'&&!e.repeat){setImmersive(!immersive);return}
+    if(k==='escape'){e.preventDefault();endJourney();return}
+    if(e.target===$('#journey-seek')&&(k.startsWith('arrow')||['home','end','pageup','pagedown'].includes(k)))return;
+    if(!['w','a','s','d','q','e','g','n','b','h','p','arrowleft','arrowright','arrowup','arrowdown'].includes(k))return;
+    endJourney();
+  }
   if(visit.walk||visit.loadingWalk){walkKey(e,k);return}
   if(visit.cupola){cupolaKey(e,k);return}
   if(anim?.enterCupola){
@@ -760,6 +790,8 @@ window.addEventListener('keydown',e=>{
   }
   if(k.startsWith('arrow')&&(e.target===$('#orbit-phase')||e.target===$('#ring-range')||e.target===$('#opal-range')))return;
   if(journey.active){
+    if(k==='l'&&journey.route==='earth'&&!$('#journey-land').hidden&&!immersive){e.preventDefault();continueToMoon();return}
+    if(k==='l'&&journey.route==='proxima'&&!$('#journey-site').hidden&&!immersive){e.preventDefault();openFlightChart();return}
     if(k===' '&&!e.repeat&&!e.target.closest('button')){e.preventDefault();toggleJourney();return}
     if(e.target===$('#journey-seek')&&k.startsWith('arrow'))return;
     if(k==='/'&&immersive)setImmersive(false);
@@ -797,7 +829,7 @@ window.addEventListener('keyup',e=>{
   straight=e.shiftKey;
 });
 function suspendFlight(){
-  if(visit.walk){releaseWalk(visit.walk);save();return}
+  if(visit.walk){if(journey.active)pauseJourney(true);releaseWalk(visit.walk);save();return}
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   else haltFlight();
@@ -821,7 +853,8 @@ let last=0,lastSave=0,lastOrbit=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
   if(visit.walk){
-    if(!document.hidden)advanceWalk(visit.walk,dt);
+    if(journey.active)advanceJourney(dt);
+    else if(!document.hidden)advanceWalk(visit.walk,dt);
     if(dirty)render();
     requestAnimationFrame(tick);
     return;
@@ -946,9 +979,10 @@ motionQuery.addEventListener?.('change',e=>{
 });
 let atlasStarted=false,deferDisks=false;
 function followFlightLink(){
-  const p=new URLSearchParams(location.hash.slice(1)),route=p.get('flight');
+  const p=visitParams(),route=p.get('flight');
   if(p.has('visit')||p.has('m31')||p.has('v'))return;
   if(p.has('course')){loadCourse(p.get('course'));return}
+  if(landingRoute(route)){if(earlyLandingFlight(p))requestLandingFlight(route,p);return}
   if(route==='earth'||route==='andromeda'||route==='jupiter')startJourney(route);
 }
 function launchAtlas(){
@@ -1011,7 +1045,8 @@ function scheduleSurveyLoads(files,load){
   pump();
   return jobs;
 }
-function resumeAtlasSurveys(){
+function resumeAtlasSurveys(force=false){
+  if(!force&&journey.active&&landingRoute(journey.route))return;
   const resume=surveys.deferred;
   if(!resume)return;
   surveys.deferred=null;
@@ -1019,10 +1054,10 @@ function resumeAtlasSurveys(){
 }
 window.addEventListener('hashchange',()=>{
   if(!atlasStarted){launchLocalVisit();return}
-  const h=new URLSearchParams(location.hash.slice(1));
+  const h=visitParams();
   const destination=h.get('visit')||h.get('body');
   const lunar=moonView(destination)||isSkyReplay(destination)||[lunarAtlas.id,'moonwalk','yutu-2'].includes(destination);
-  if(!lunar||h.has('m31')||linkCatalogs(h).missing)resumeAtlasSurveys();
+  if(!lunar||h.has('m31')||linkCatalogs(h).missing)resumeAtlasSurveys(true);
   const pending=!surveys.andromeda&&h.has('m31')?'andromeda':
     !surveys.loaded&&linkCatalogs(h).missing?'catalog':null;
   if(pending){
@@ -1069,7 +1104,7 @@ function finishSurveys(){
 // Wait for the terrain descriptors at the end of the document first.
 function launchLocalVisit(){
   if(atlasStarted)return;
-  const h=new URLSearchParams(location.hash.slice(1));
+  const h=visitParams();
   if(h.has('m31'))return;
   const catalogs=linkCatalogs(h);
   if(catalogs.missing)return;
@@ -1077,7 +1112,7 @@ function launchLocalVisit(){
   const local=id?expeditionNames.includes(id)||isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
-  if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
+  if(local||nucleus||catalogs.stars||catalogs.galaxies||earlyLandingFlight(h)||h.get('flight')==='sunrise'&&!host){
     $('#survey-state').hidden=false;launchAtlas();
   }
 }
@@ -1103,7 +1138,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     };
     document.head.append(script);
   });
-  const local=moonView(visit.body)||visit.walk||visit.loadingWalk;
+  const flight=visit.loadingWalk?.flight||(journey.active&&journey.route);
+  const interstellar=flight==='proxima';
+  const local=interstellar||moonView(visit.body)||visit.walk||visit.loadingWalk;
   const first=files.map(()=>null);
   const stars=()=>files.forEach((file,i)=>{
     if(linkSource(file)==='star'&&!first[i])first[i]=load(file);
@@ -1119,9 +1156,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('#survey-state').hidden=true;
     surveys.deferred=rest;
     const brief=$('script[data-terrain*="/stars/moon-stars.js"]')?.dataset?.terrain;
-    if(visit.body==='proxima-b'){
+    if(interstellar||visit.body==='proxima-b'){
       surveys.wakeStars=stars;stars();
-    }else if(visit.body==='mars'||visitHost()===mars){
+    }else if(flight==='mars'||visit.body==='mars'||visitHost()===mars){
       // Reserve bandwidth for elevations on the ground. The brief
       // catalog is enough for high-altitude flights over Mars.
       surveys.wakeStars=null;

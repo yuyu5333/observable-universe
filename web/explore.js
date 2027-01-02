@@ -292,10 +292,10 @@ function bOrbitPoint(v,frame=bOrbitFrame()){
   const lon=Math.atan2(x,z)/RAD;
   return {lat,lon:(lon+360)%360};
 }
-function bOrbitNormal(c,x,y){
+function bOrbitNormal(c,x,y,r=bEyeDistance){
   const t=x*x+y*y;
   if(t>1)return null;
-  const r=bEyeDistance,k=r*r-1,z=(r*t+k*sqrt(max(0,1-t)))/(k+t);
+  const k=r*r-1,z=(r*t+k*sqrt(max(0,1-t)))/(k+t);
   return add(mul(c.back,z),add(mul(c.right,x),c.up,y),(r-z)/sqrt(k));
 }
 function centerProxima(x,y){
@@ -1572,6 +1572,9 @@ function restoreVisit(h){
 }
 function openVisit(body,observed=false,localZoom){
   if(body===pointDescent.id){beginDescent();return}
+  if(body===phobosVisit.id){
+    requestLandingFlight('mars',visitParams('#visit=phobos'));return;
+  }
   if(expeditionNames.includes(body)){requestExpedition(body);return}
   if(body===lunarAtlas.id){openMoonAtlas();return}
   if(isSkyReplay(body)){openSkyReplay(body);return}
@@ -2004,7 +2007,7 @@ function earthFlightCaption(chapter){
         'The July 2004 surface mosaic is visible. The other layers are still loading.');
     }
   }
-  if(chapter.key==='moon'||chapter.key==='apollo-11'){
+  if(chapter.key==='moon'||siteById(chapter.key)){
     if(!lunarMaps.color&&lunarMaps.preview)return fallback('Moon preview · Simulated light',
       lunarMaps.lrocFailed?'The full mosaic is unavailable. The Moon uses a low-resolution LROC brightness grid.':
         'The Moon uses a low-resolution LROC brightness grid while the color mosaic loads.');
@@ -2032,12 +2035,16 @@ function earthFlightPose(time,path){
   // Compute these fields from absolute time, so a seek never integrates
   // the spin twice or leaves the landing marker on an earlier chapter.
   visit.time=path.direct?path.phase:day*.164/moon.period;
+  if(path.sitePhase!=null&&descent>0){
+    const turn=shortAngle((path.sitePhase-visit.time)*TAU)/TAU;
+    visit.time=(1+visit.time+turn*descent)%1;
+  }
   visit.leg=across+descent;
   const portrait=path.direct?0:smooth((1.63-W/H)/.68);
   visit.mag=path.direct?lerp(1,path.mag,inward):1+(.37-.25*portrait)*day*(1-across)+(.18-.12*portrait)*descent;
   visit.body=targetBody!==earth||isEarthOrbit(path.body)?path.body:descent>0?landing.key:across>.5?'moon':'earth';
   const step=(a,b,t)=>a+shortAngle(b-a)*t;
-  const spinning=visitPose(targetBody===earth&&!isEarthOrbit(path.body)?'earth':path.body);
+  const spinning=path.destination||visitPose(targetBody===earth&&!isEarthOrbit(path.body)?'earth':path.body);
   const lunar=lunarPose(visit.time),site=lunarPose(visit.time,siteById(landing?.key));
   for(const key of ['yaw','pitch','orbit']){
     let v=step(from[key],solarView[key],depart);
@@ -2752,7 +2759,15 @@ function walkGrain(){
 function walkShadows(s){
   const sun=moonGroundVector(s,s.sun);
   const side=norm(cross([0,1,0],sun)),up=cross(sun,side);
-  const p=walkCenter(s),x=round(p.x/24)*24,z=round(p.z/24)*24;
+  const p=walkCenter(s);
+  let x=round(p.x/24)*24,z=round(p.z/24)*24;
+  if(s.flight&&!s.planet&&!s.wild&&s.tilt<-.08){
+    // The shadow map normally follows the observer. On a steep descent
+    // the lander stays in the center of the view hundreds of meters
+    // ahead of that point. Keep the hardware inside the map's lit core.
+    const reach=(s.flight.height+1.66)/Math.tan(-s.tilt);
+    if(hypot(p.x+reach*sin(s.yaw),p.z-reach*cos(s.yaw))<26)x=z=0;
+  }
   const close=s.info==='sample';
   const frame=close?tubeFrame(s,depotTarget(s)):null;
   const center=frame?frame.center:[x,walkFloor(s.mesh,x,z),z];
@@ -2783,7 +2798,7 @@ function makeWalkLight(canvas){
   }
   // An orbital view only needs the sphere pass. Allocate the shadow
   // maps and link the suit and terrain shaders on the first low view.
-  let terrain,planetFly;
+  let terrain,planetFly,moonFly;
   return function cameraPass(s,c,high=false){
     if(gl.isContextLost())return false;
     if(high&&s.planet){
@@ -2791,7 +2806,16 @@ function makeWalkLight(canvas){
         try{planetFly=makePlanetCruise(gl,program)}
         catch(error){console.warn('Using software planet flight',error);planetFly=()=>false}
       }
-      return planetFly(s,c);
+      if(!planetFly(s,c))return false;
+      if(c.satellite){
+        if(moonFly===undefined){
+          try{moonFly=makePhobosLight(gl,program)}
+          catch(error){console.warn('Using software Phobos',error);moonFly=null}
+        }
+        if(!moonFly)return false;
+        moonFly(c,c.satellite);
+      }
+      return true;
     }
     if(terrain===undefined){
       try{terrain=makeWalkTerrain(canvas,gl,program)}
@@ -2873,7 +2897,7 @@ function makeWalkTerrain(canvas,gl,program){
     uniform vec4 roverBase;
     uniform bool pressureSuit;
     out vec4 color;
-    `+common+beamSpace+beamMaterial+suitSurfaceShader+expeditionShader+suitVisorShader+`
+    `+common+lunarSoilLight+beamSpace+beamMaterial+suitSurfaceShader+expeditionShader+suitVisorShader+`
     float direct(vec3 n){
       vec3 p=shadowPoint(world+n*(shadowSpan*.024));
       float edge=max(abs(p.x),abs(p.y));
@@ -2915,14 +2939,8 @@ function makeWalkTerrain(canvas,gl,program){
       vec3 m=normalize(n+vec3(noise.x,0.,noise.y));
       float grainLight=dot(vec4(fine.z,sand.z,dust.z,bed.z)-.5,vec4(.44,.34,.24,.155));
       float albedo=clamp(1.+grainLight+(broad.z-.5)*.26,.42,1.48);
-      float incidence=max(0.,dot(m,sun));
-      float grazing=max(.045,dot(m,view));
-      float light=incidence/(.65+incidence+.43*grazing);
-      float back=pow(max(0.,dot(view,sun)),15.);
-      float crater=clamp(.65+1.6*incidence,0.,1.);
       float cover=1.-.73*exp(-dot(p,p)*.42);
-      vec3 ambient=vec3(.105,.114,.132)*(.44+.56*crater)*cover;
-      vec3 soilColor=ambient+vec3(.99,.945,.89)*sqrt(light)*shadowing*(1.+.36*back);
+      vec3 soilColor=regolith(max(0.,dot(m,sun)),dot(m,view),dot(view,sun),shadowing,cover);
       sampleSoil=LampSoil(vec3(.388,.383,.371)*albedo,m);
       return soilColor*albedo*contact(p);
     }
@@ -3126,7 +3144,7 @@ function makeWalkTerrain(canvas,gl,program){
   const vehicle=['bodyBasis','spinBasis[0]','pivots[0]'];
   const main=program(vert,frag,['eye','right','up','forward','lens','dustLens','shadow','grain','exposure','roverBase',
     'lamp','beamAxes','lampDepth','toneWeights','orbitFrame','crop0','crop1','crop2','orbit0','orbit1','orbit2',
-    'visorScene','skyline','reflectedGear','footLevel','bootA','bootB','environment','solar','groundVehicle','worldFrame','nearPhase','widePhase','pressureSuit','rockFocus',...vehicle]);
+    'visorScene','skyline','auroraMap','auroraBearing','reflectedGear','footLevel','bootA','bootB','environment','solar','groundVehicle','worldFrame','nearPhase','widePhase','pressureSuit','rockFocus',...vehicle]);
   const depth=program(depthVert,depthFrag,['lamp','beamAxes','rockFocus',...vehicle]);
   const mirror=suitMirror(gl,program,rig,vehicle);
   const res=min(gl.getParameter(gl.MAX_TEXTURE_SIZE),2048);
@@ -3227,7 +3245,7 @@ function makeWalkTerrain(canvas,gl,program){
   const soil=buffer(true),rock=buffer(),lander=buffer(),tracks=buffer(),suit=buffer();
   const rover=buffer(),apparel=buffer(false,true),stones=buffer();
   const treads=buffer();
-  let grains;
+  let grains,curtains;
   let loadedSuit=false,fingerLift=0,patch,visitor,prints;
   let mesh,shadowKey,version,revision,currentRover;
   let fly,airframe,aircraft;
@@ -3357,7 +3375,22 @@ function makeWalkTerrain(canvas,gl,program){
     });
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
+    const lights=s.planet?.lights;
+    if(lights){
+      lights.gain=auroraStrength(s);
+      if(lights.gain>0){
+        if(curtains===undefined){
+          try{curtains=makeAurora(gl,program)}
+          catch(error){console.warn('Using software aurora',error);curtains=null}
+        }
+        lights.software=!curtains;
+        if(curtains)curtains(s,c,lights.gain);
+        else lights.gain=0;
+      }
+    }
     prepare(main);
+    gl.uniform1i(main.auroraMap,lights?.gain?8:0);
+    gl.uniform1f(main.auroraBearing,groundTwist(s));
     setBeam(main,beam);
     gl.uniform1i(main.lampDepth,beam?7:1);
     if(beam){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(texture,spot.map)}
@@ -3565,10 +3598,25 @@ function moonKeepBackdrop(s,w,h){
   return !moonPatchNear(stream,old.seen,p,horizon+1);
 }
 function renderWalk(s){
+  if(journey.active){
+    const [w,h,full]=journey.lens;
+    if(w!==W||h!==H||full!==immersive){
+      if(journey.route==='moon')syncLunarFlight(s,journey.time);
+      else if(journey.route==='mars')syncMarsFlyby(s,journey.time);
+      else syncInterstellarEntry(s,journey.time);
+    }
+  }
+  if(s.flight?.ascent){
+    const [w,h,full]=s.flight.ascent.lens;
+    if(w!==W||h!==H||full!==immersive)advanceLunarReturn(s,0);
+  }
+  if(s.navcam){renderNavcam(s);return}
   const dpr=min(DPR,1.65,sqrt(2400000/(W*H)));
   const c=walkCamera(s,W,H);
+  if(s.planet?.satellite&&s.flight?.height>=fieldOrbit)c.satellite=phobosProjection(s,c);
   const sky=walkCanvas('#walk-sky',W,H,dpr).getContext('2d');
   const world=walkCanvas('#walk-world',W,H,dpr);
+  if(s.planet?.lights)prepareWalkDevice(world);
   const ink=walkCanvas('#walk-glass',W,H,min(2,DPR)).getContext('2d');
   sky.setTransform(dpr,0,0,dpr,0,0);
   if(s.reel&&(s.reel.waiting||s.reel.error||s.reel.remote)){
@@ -3580,7 +3628,12 @@ function renderWalk(s){
   }
   ink.setTransform(min(2,DPR),0,0,min(2,DPR),0,0);
   ink.clearRect(0,0,W,H);
-  if(s.flight?.chart)marsDepartureMap(s,c,ink);
+  if(s.flight?.moonChart)lunarEntryMap(s,ink);
+  else if(s.flight?.chart)marsDepartureMap(s,c,ink);
+  if(journey.active){
+    if(journey.route==='moon')updateJourneyCaption();
+    return;
+  }
   if(s.transit||s.sunWatch)shadePhobos(s.transit||s.sunWatch,ink);
   if(s.drop>.82&&s.transition){
     const a=(1-s.drop)/.18,k=exp(2.08*a);
@@ -3948,7 +4001,15 @@ function walkRaster(s,c,w,h,photo=false,target){
           }
           grit=grain[4*((floor(sx)&255)+((floor(sy)&255)<<8))+2];
           bed=grain[4*((floor(wx*18)&255)+((floor(wz*18)&255)<<8))+2];
-          bright*=.39+.00291*grit+.00155*bed;
+          if(!field&&s.flight){
+            // Suppress subpixel grain during a flyover, where a single
+            // pixel can cover hundreds of the tiny surface texels.
+            const pitch=distance/lens;
+            const fine=(grit-125)/(1+3200*pitch*pitch);
+            const mid=(bed-125)/(1+100*pitch*pitch);
+            const broad=grain[4*((floor(wx*1.8)&255)+((floor(wz*1.8)&255)<<8))+2];
+            bright*=.9475+.00291*fine+.00155*mid+.00114*(broad-125)*smooth(pitch*22);
+          }else bright*=.39+.00291*grit+.00155*bed;
           if(base&&abs(wx-base[0])<=1.3&&abs(wz-base[1])<=1.3)bright*=yutuContact(base,wx,wz);
           if(boots&&abs(wx-s.x)<1&&abs(wz-s.z)<1)bright*=suitBootShade(boots[0],wx,wz)*suitBootShade(boots[1],wx,wz);
           if(terrain&&!field){
@@ -4315,6 +4376,15 @@ function save(){
   clearTimeout(saveTimer);saveTimer=setTimeout(()=>{
     if(homeMotion&&!location.hash)return; // A fresh landing URL should reopen in motion.
     if(visit.walk?.lifting||visit.walk?.retryPosition||visit.walk?.restoring||visit.loadingWalk)return;
+    if(journey.active&&landingRoute(journey.route)){
+      if(journey.chart)return;
+      const destination=journey.route==='moon'?'&site='+journey.landing.key:
+        journey.route==='mars'?phobosStudyHash(journey.study):flightDestinationHash(journey.legs.zone);
+      const hash='#flight='+journey.route+'&t='+Number(journey.time.toFixed(3))+'&play=0'+
+        destination+'&orbit='+Number(journey.launch.orbit.toFixed(6))+'&layers='+Object.values(flags).map(Number).join('');
+      try{history.replaceState(null,'',hash)}catch{}
+      return;
+    }
     if(visit.walk?.reel){
       try{history.replaceState(null,'','#'+skyReelHash(visit.walk))}catch{}
       return;
@@ -4328,7 +4398,7 @@ function save(){
   },200);
 }
 function restore(){
-  const h=new URLSearchParams(location.hash.slice(1)),n=(h.get('v')||'').split(',').map(Number);
+  const h=visitParams(),n=(h.get('v')||'').split(',').map(Number);
   resetPilot();setRate(1);
   if(m31.active)m31Frame(false);
   variableType=['cep','rr'].includes(h.get('type'))?h.get('type'):'all';
@@ -4613,6 +4683,7 @@ for(const [button,d] of [[$('#plus'),-1],[$('#minus'),1]]){
 }
 $('main').addEventListener('wheel',e=>{
   if(visit.walk||visit.loadingWalk)return;
+  if(journey.chart){e.preventDefault();return}
   if(e.target.closest('.panel,header,nav'))return;
   e.preventDefault();zoom(clamp(e.deltaY*(e.deltaMode===1?.095:e.ctrlKey?.021:.0045),-.81,.81));
 },{passive:false});
@@ -4641,6 +4712,7 @@ function suggestedObjects(){
 function searchSymbol(o){
   if(isSkyReplay(o.id))return icon('dawn');
   if(o===walkEntry||o===roverEntry||expeditionNames.includes(o.id))return icon('walk');
+  if(o===phobosVisit)return icon('orbit');
   if(o===cupolaEntry)return icon('dawn');
   if(isEarthOrbit(o.id))return icon('satellite');
   const glyph=o===tripleTransit?'transit':o===redSpot||o===jupiter?'storm':
@@ -4808,6 +4880,7 @@ function pick(x,y,aim=false){
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
   if(e.button!==0&&e.button!==2)return;
+  if(journey.active&&journey.route==='proxima'&&flightChartDown(e))return;
   const target=visitHost()===earth&&pick(e.clientX,e.clientY);
   const spacecraft=orbiter(target?.id);
   if(!pilot.free)haltFlight({keepOrbit:true});
@@ -4822,6 +4895,7 @@ canvas.onpointerdown=e=>{
   if(pointers.size===2){start.moved=true;start.divider=null;lastPinch=pinch()}
 };
 canvas.onpointermove=e=>{
+  if(journey.chart){flightChartMove(e);return}
   const prev=pointers.get(e.pointerId),x=e.clientX,y=e.clientY;
   if(!prev){if(!visit.cupola&&!immersive&&e.pointerType!=='touch')showHover(pick(x,y));return}
   pointers.set(e.pointerId,{x,y});
@@ -4852,6 +4926,7 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerleave=()=>showHover(null);
 canvas.onpointercancel=canvas.onpointerup=e=>{
+  if(journey.chart){flightChartUp(e);return}
   if(!pointers.has(e.pointerId))return;
   pointers.delete(e.pointerId);
   if(!pointers.size){
@@ -4880,6 +4955,22 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
 window.addEventListener('keydown',e=>{
   if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(journey.study){studyKeys(e,k);return}
+  if(journey.chart){flightChartKey(e,k);return}
+  if(visit.walk&&journey.active){
+    if(k==='p'&&journey.route==='mars'&&!$('#inspect-phobos').hidden&&!immersive){
+      e.preventDefault();if(!e.repeat)openPhobosStudy();return;
+    }
+    if(k===' '){
+      if(!e.target.closest('button')){e.preventDefault();if(!e.repeat)toggleJourney()}
+      return;
+    }
+    if(k==='i'&&!e.repeat){setImmersive(!immersive);return}
+    if(k==='escape'){e.preventDefault();endJourney();return}
+    if(e.target===$('#journey-seek')&&(k.startsWith('arrow')||['home','end','pageup','pagedown'].includes(k)))return;
+    if(!['w','a','s','d','q','e','g','n','b','h','p','arrowleft','arrowright','arrowup','arrowdown'].includes(k))return;
+    endJourney();
+  }
   if(visit.walk||visit.loadingWalk){walkKey(e,k);return}
   if(visit.cupola){cupolaKey(e,k);return}
   if(anim?.enterCupola){
@@ -4890,6 +4981,8 @@ window.addEventListener('keydown',e=>{
   }
   if(k.startsWith('arrow')&&(e.target===$('#orbit-phase')||e.target===$('#ring-range')||e.target===$('#opal-range')))return;
   if(journey.active){
+    if(k==='l'&&journey.route==='earth'&&!$('#journey-land').hidden&&!immersive){e.preventDefault();continueToMoon();return}
+    if(k==='l'&&journey.route==='proxima'&&!$('#journey-site').hidden&&!immersive){e.preventDefault();openFlightChart();return}
     if(k===' '&&!e.repeat&&!e.target.closest('button')){e.preventDefault();toggleJourney();return}
     if(e.target===$('#journey-seek')&&k.startsWith('arrow'))return;
     if(k==='/'&&immersive)setImmersive(false);
@@ -4927,7 +5020,7 @@ window.addEventListener('keyup',e=>{
   straight=e.shiftKey;
 });
 function suspendFlight(){
-  if(visit.walk){releaseWalk(visit.walk);save();return}
+  if(visit.walk){if(journey.active)pauseJourney(true);releaseWalk(visit.walk);save();return}
   if(anim?.enterCupola)pauseTransfer(true);
   if(journey.active)pauseJourney(true);
   else haltFlight();
@@ -4951,7 +5044,8 @@ let last=0,lastSave=0,lastOrbit=0;
 function tick(now){
   const dt=clamp((now-last)*.001,0,.09);last=now;
   if(visit.walk){
-    if(!document.hidden)advanceWalk(visit.walk,dt);
+    if(journey.active)advanceJourney(dt);
+    else if(!document.hidden)advanceWalk(visit.walk,dt);
     if(dirty)render();
     requestAnimationFrame(tick);
     return;
@@ -5076,9 +5170,10 @@ motionQuery.addEventListener?.('change',e=>{
 });
 let atlasStarted=false,deferDisks=false;
 function followFlightLink(){
-  const p=new URLSearchParams(location.hash.slice(1)),route=p.get('flight');
+  const p=visitParams(),route=p.get('flight');
   if(p.has('visit')||p.has('m31')||p.has('v'))return;
   if(p.has('course')){loadCourse(p.get('course'));return}
+  if(landingRoute(route)){if(earlyLandingFlight(p))requestLandingFlight(route,p);return}
   if(route==='earth'||route==='andromeda'||route==='jupiter')startJourney(route);
 }
 function launchAtlas(){
@@ -5141,7 +5236,8 @@ function scheduleSurveyLoads(files,load){
   pump();
   return jobs;
 }
-function resumeAtlasSurveys(){
+function resumeAtlasSurveys(force=false){
+  if(!force&&journey.active&&landingRoute(journey.route))return;
   const resume=surveys.deferred;
   if(!resume)return;
   surveys.deferred=null;
@@ -5149,10 +5245,10 @@ function resumeAtlasSurveys(){
 }
 window.addEventListener('hashchange',()=>{
   if(!atlasStarted){launchLocalVisit();return}
-  const h=new URLSearchParams(location.hash.slice(1));
+  const h=visitParams();
   const destination=h.get('visit')||h.get('body');
   const lunar=moonView(destination)||isSkyReplay(destination)||[lunarAtlas.id,'moonwalk','yutu-2'].includes(destination);
-  if(!lunar||h.has('m31')||linkCatalogs(h).missing)resumeAtlasSurveys();
+  if(!lunar||h.has('m31')||linkCatalogs(h).missing)resumeAtlasSurveys(true);
   const pending=!surveys.andromeda&&h.has('m31')?'andromeda':
     !surveys.loaded&&linkCatalogs(h).missing?'catalog':null;
   if(pending){
@@ -5199,7 +5295,7 @@ function finishSurveys(){
 // Wait for the terrain descriptors at the end of the document first.
 function launchLocalVisit(){
   if(atlasStarted)return;
-  const h=new URLSearchParams(location.hash.slice(1));
+  const h=visitParams();
   if(h.has('m31'))return;
   const catalogs=linkCatalogs(h);
   if(catalogs.missing)return;
@@ -5207,7 +5303,7 @@ function launchLocalVisit(){
   const local=id?expeditionNames.includes(id)||isSkyReplay(id)||id===lunarAtlas.id||id==='cupola'||id==='moonwalk'||id==='yutu-2'||Object.values(visitHosts).some(ids=>ids.includes(id)):
     host&&Object.hasOwn(visitHosts,host)&&visitHosts[host].includes(h.get('body'));
   const nucleus=nucleusOf(byId(id||host))||blackHoles.some(o=>o.id===course);
-  if(local||nucleus||catalogs.stars||catalogs.galaxies||h.get('flight')==='sunrise'&&!host){
+  if(local||nucleus||catalogs.stars||catalogs.galaxies||earlyLandingFlight(h)||h.get('flight')==='sunrise'&&!host){
     $('#survey-state').hidden=false;launchAtlas();
   }
 }
@@ -5233,7 +5329,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     };
     document.head.append(script);
   });
-  const local=moonView(visit.body)||visit.walk||visit.loadingWalk;
+  const flight=visit.loadingWalk?.flight||(journey.active&&journey.route);
+  const interstellar=flight==='proxima';
+  const local=interstellar||moonView(visit.body)||visit.walk||visit.loadingWalk;
   const first=files.map(()=>null);
   const stars=()=>files.forEach((file,i)=>{
     if(linkSource(file)==='star'&&!first[i])first[i]=load(file);
@@ -5249,9 +5347,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     $('#survey-state').hidden=true;
     surveys.deferred=rest;
     const brief=$('script[data-terrain*="/stars/moon-stars.js"]')?.dataset?.terrain;
-    if(visit.body==='proxima-b'){
+    if(interstellar||visit.body==='proxima-b'){
       surveys.wakeStars=stars;stars();
-    }else if(visit.body==='mars'||visitHost()===mars){
+    }else if(flight==='mars'||visit.body==='mars'||visitHost()===mars){
       // Reserve bandwidth for elevations on the ground. The brief
       // catalog is enough for high-altitude flights over Mars.
       surveys.wakeStars=null;

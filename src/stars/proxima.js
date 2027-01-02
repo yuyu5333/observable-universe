@@ -78,10 +78,10 @@ function bOrbitPoint(v,frame=bOrbitFrame()){
   const lon=Math.atan2(x,z)/RAD;
   return {lat,lon:(lon+360)%360};
 }
-function bOrbitNormal(c,x,y){
+function bOrbitNormal(c,x,y,r=bEyeDistance){
   const t=x*x+y*y;
   if(t>1)return null;
-  const r=bEyeDistance,k=r*r-1,z=(r*t+k*sqrt(max(0,1-t)))/(k+t);
+  const k=r*r-1,z=(r*t+k*sqrt(max(0,1-t)))/(k+t);
   return add(mul(c.back,z),add(mul(c.right,x),c.up,y),(r-z)/sqrt(k));
 }
 function centerProxima(x,y){

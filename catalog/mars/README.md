@@ -66,7 +66,9 @@ The [USGS Mars 2020 HiRISE terrain mosaic](https://doi.org/10.5066/P9REJ9JN) by 
 
 The converter reads rows 8192 through 16383 of the GeoTIFF. It stores elevations relative to −2,400 m in 5 cm increments. Missing blocks keep a separate sentinel. This is an encoding choice. Survey accuracy depends on the input imagery, registration and interpolation. The web renderer blends overlap margins and interpolates between cell centers. When a fine grid is missing it uses the best available coarser surface. At the boundary the label names the dominant grid. A summit can differ substantially from the average height in its surrounding 1° cell.
 
-The first rover stop and Ingenuity’s first flight share a [compact arrival file](build-approach.mjs). The Phobos transit and Three Forks each have their own file. These files include the same basin and MOLA samples used by the initial terrain mesh, along with a 128 m square of the registered brightness field. The Three Forks file covers the ten different starting points. The full one-meter window loads with it. A wider flight requests the complete maps. If the camera outruns those downloads, a sparser grid can fill the view. The elevation readout uses only available survey cells at the stated spacing. The offline build uses the complete fields from the start.
+[Arrival files](build-approach.mjs) contain the exact basin and regional MOLA samples used by the first terrain mesh and a 128 m square of the registered brightness field. The normal sol 13 arrival also includes the one-meter samples needed around the visitor. The same grid supports an immediate touchdown during the guided descent. The flight starts with the Viking mosaic and the one-degree MOLA overview. It fetches the full landing windows during the approach. Walking away from the rover or taking off also requests the full grids.
+
+Ingenuity’s first flight, the Phobos transit and Three Forks each load a corresponding set of surrounding samples alongside the full one-meter window. The Three Forks file covers the ten different starting points. If the camera outruns those downloads, a sparser grid can fill the view. The elevation readout uses only available survey cells at the stated spacing. The offline build uses the complete fields from the start.
 
 The high-altitude view projects the Viking mosaic onto a sphere. The shader shades MOLA slopes at the available grid spacings, blending the edges of each coverage area. The atmospheric rim uses the spherical horizon. The high-altitude disk does not displace the silhouette by terrain height. The 3D ground mesh takes over during descent. Both passes use the same geographic viewpoint and camera axes. The flight heading follows a great circle. The altitude profile, duration and apparent speed are artistic choices.
 
@@ -81,6 +83,62 @@ One stored sample averages the valid digital numbers in each 4 × 4 block, round
 For the two opening locations, the arrival file also includes a 128 × 128 sample patch copied from the local one-meter field. The shader blends the wider field in over 0.58 seconds unless the viewer requests reduced motion.
 
 Brightness includes the lighting of the orbital images. It is used to vary the simulated soil material. Surface color, fine grain and local sunlight remain illustrative. The elevation readouts always use the terrain grids.
+
+## Perseverance Navcam on sol 13
+
+The left navigation camera recorded the foreground on 4 March 2021 at site 3, drive 28, pose 4. Credit goes to NASA/JPL-Caltech. This view covers part of the panorama at that stop. Most of the distant horizon has no matching stereo positions.
+
+| PDS4 label | Contents |
+| --- | --- |
+| [RZS, revision 03](https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_navcam_ops_mosaic/data/sol/00013/ids/rdr/mosaic/N_LRGB_0013_RZS_0030028_CYL_L_AUTOGENJ03.xml) | Three bands of scaled spectral radiance |
+| [IDX, revision 03](https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_navcam_ops_mosaic/data/sol/00013/ids/rdr/mosaic/N_LRGB_0013_IDX_0030028_CYL_L_AUTOGENJ03.xml) | Source frame index per output pixel |
+| [XYZ, revision 01](https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_navcam_ops_mosaic/data/sol/00013/ids/rdr/mosaic/N_LRGB_0013_XYZ_0030028_CYL_L_AUTOGENJ01.xml) | Filtered stereo coordinates in the site frame, in meters |
+
+**Registration.** The three cylindrical products have 4,345 samples across and 1,226 lines. The first sample points at 57.2975° clockwise from north. Level falls on line 159.469 with one-based numbering. Both axes use 12.9066 pixels per degree. Source indices 1 and 2 match the stereo inputs with acquisition identifiers `NLF_0013_0668101876_305` and `NLF_0013_0668101832_912`. The converter checks all 1,637,281 nonzero XYZ triples against these source indices. The site and local level frames here have zero translation and an identity rotation.
+
+**Photo.** The view uses the upper left 2,816 × 1,024 samples where these two inputs supply the image. The display applies `255 × (1 − exp(−(DN / 1430)^1.24))` to each channel. It stores `(R + 2G + B) / 4` as brightness plus the average red and blue differences from green for each 4 × 4 block. The first view averages brightness in 2 × 2 blocks. A full brightness plane follows unless data saving is enabled. Missing samples stay outside the display footprint. These display colors depend on the transfer curve.
+
+**Stereo.** Starting at column 0 and row 120 in zero-based coordinates, a 928 × 288 grid retains every third sample in each direction. Valid samples require color and a range of 1.8 to 16 m. The result contains 167,429 points. A blank cell does not imply level ground. The packed file stores north, east and down as signed millimeters. Rendering converts these axes to east, up and south. Storage precision does not describe stereo accuracy.
+
+**Ruler.** A single pick gives range from the mosaic projection origin at (−1.05183, 0.264098, −1.87699) m in north, east, down. The second gives the Euclidean distance between two actual stereo positions. In the photo each pick uses one retained pixel. In the cloud it snaps to a nearby projected sample. Height uses the negative down component. The color scale saturates below 0 cm and above 20 cm relative to the site datum. The ruler uses the full coordinates. The example gives about 0.59 m separation and a rise of about 5 cm. Distances are estimates. Range, image texture, frame seams, sparse sampling and the selected pixel can all affect a reading.
+
+**Simulation.** Compare keeps the same field of view and bearing in the Jezero terrain. It places the projection origin relative to the rover marker on the terrain model. The registration is approximate. Small rocks, light and sky on the simulated side are illustrative. All ruler values come from the stereo array.
+
+**Rebuild.** Download the three matching `.IMG` files from the [sol 13 archive](https://planetarydata.jpl.nasa.gov/img/data/mars2020/mars2020_navcam_ops_mosaic/data/sol/00013/ids/rdr/mosaic/) into a separate directory. Keep their original names. From the repository root, run the following commands. The converter checks byte counts and SHA-256 hashes before generating the three fields.
+
+```sh
+node catalog/mars/build-navcam.mjs /path/to/sol-13
+node build.mjs --stamp
+node test.mjs
+```
+
+## Phobos flyby
+
+The [flight to Mars](../../README.md#explore-phobos-on-the-way-to-mars) passes Phobos before descending into Jezero. Open the inspector to compare three layers at a fixed viewing angle. A click traces a ray into the radial grid and centers the first crossing. Coordinates are planetocentric. Distance is measured from the center of Phobos.
+
+### Shape and brightness
+
+- **Radius.** The [DLR shape model archived by JPL NAIF](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/dsk/satellites/phobos_2014_09_22.cmt) by Willner, Shi and Oberst supplies 137,439 vertices and 274,874 triangular plates in the `IAU_PHOBOS` frame. The transit uses the same [plate reader](phobos-shape.mjs). We intersect radial rays with the plates at half-degree intervals and store radii in whole meters on a 720 × 361 grid. The color scale spans 8 to 14 km. The radius includes the large-scale shape of the moon. A difference between two radii alone cannot establish crater depth.
+- **HRSC.** The [Mars Express High Resolution Stereo Camera collection](https://ode.rsl.wustl.edu/mars/pagehelp/Content/Missions_Instruments/MEX/HRSC/PHOBOS.htm) includes a global nadir mosaic from ESA, DLR and the HRSC team at Freie Universität Berlin. The [collection DOI](https://doi.org/10.5270/esa-sin3ov8) identifies the source. The image label gives `MEX-MSA-HRSC-5-REFDR-PHOBOS-MAPS-V1.0`. Each quarter-degree cell averages positive digital numbers from a 4 × 4 block of the 5,760 × 2,880 image. Of the 1,036,800 cells, 28,914 have no positive sample. The HRSC view marks those gaps in blue. Brightness includes shadows and changes in illumination across the mosaic.
+- **Sunlit.** Local brightness contrast from the mosaic adds detail under simulated sunlight. Where brightness data are missing, only the underlying shape contributes relief. The WebGL renderer casts shadows from the terrain. The software renderer uses a coarser mesh and local shading. This treatment cannot recover true surface color or calibrated reflectance.
+
+The radius grid includes both poles and wraps at 180°. The mosaic uses a zero-degree central meridian and west longitude decreases to the right. The default view aims near [Stickney](https://planetarynames.wr.usgs.gov/Feature/5707), a crater [about 9 km across](https://science.nasa.gov/resource/mars-moon-phobos/). Its catalog coordinates, 1° N and 49° W, are planetographic. We use those angles as an approximate viewing direction in the planetocentric frame.
+
+### Flight model
+
+[JPL’s MAR099 mean elements](https://ssd.jpl.nasa.gov/sats/elem/) give a semimajor axis of 9,375 km and a period of 0.3187 days. The flyby uses that distance in an idealized circular equatorial orbit with synchronous rotation. The moon is held over 56.2° E during the sequence. The phase, lighting, time compression and flight path are illustrative. For a dated observation with an ephemeris, see the [transit on sol 397](#phobos-transit).
+
+The camera starts in the atlas, enters the local Mars frame at 22.4 seconds and approaches the leading side of Phobos. At 37.65 seconds it is 33 km from the center. At 45.5 seconds it joins the Jezero descent. The inspector pauses this route while you rotate the model. Manual flight keeps the observer at least 18 km from the center of Phobos. The landing destination is Mars.
+
+### Rebuild the flyby
+
+Place the [NAIF shape kernel](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/dsk/satellites/phobos_2014_09_22.bds) and [PDS mosaic](https://pds-geosciences.wustl.edu/mex/mex-msa-hrsc-5-refdr-phobos-maps-v1/mexhrs_5001/data/mosaic/hrsc_mos_nd5_equ_00n_000w.img) together in the input directory. Use the lowercase filenames in the links. From the repository root, run the following command.
+
+```sh
+node catalog/mars/build-flyby.mjs "$DATA"
+```
+
+The converter checks both input hashes. At the source vertices and plate centroids, the radial differences from the bilinear grid have a root mean square of about 1.36 m, a 99th percentile of 5.05 m and a maximum of about 84 m. These figures describe resampling error relative to the source mesh. They do not estimate the accuracy of the underlying observations.
 
 ## Phobos transit
 

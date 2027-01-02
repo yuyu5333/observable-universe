@@ -160,3 +160,51 @@ main.guided .shade{background:linear-gradient(to bottom,#030710b3,transparent 15
   #journey-bar{height:55px}
 }
 @media(prefers-reduced-motion:reduce){.flight-card canvas{transition:none}}
+/* Choose the approach point on the globe without leaving the flight. */
+#journey-land{position:absolute;z-index:5;top:calc(var(--pad) + 58px + env(safe-area-inset-top));right:var(--pad);color:#a0f7e9;background:#0b1d2ee8;border:1px solid #70f4e059;border-radius:24px;font-size:14px;gap:7px;padding:10px 16px;min-height:42px}
+#journey-land:not(:disabled):hover{background:#12353c}
+#journey-land svg{width:14px;height:14px}
+main.immersive #journey-land{display:none}
+@media(max-height:450px),(max-width:600px){#journey-land{font-size:13px;top:calc(65px + env(safe-area-inset-top));min-height:38px;padding:7px 12px}}
+#journey-site{position:absolute;z-index:5;top:max(18px,env(safe-area-inset-top));right:var(--pad);gap:8px;color:#b2fff1;border:1px solid #70f4e059;padding:10px 17px;border-radius:26px;font-size:14px;background:#091321a6}
+#journey-site:hover{background:#12353c}
+#journey-site svg{width:17px;height:17px}
+main.immersive #journey-site{display:none}
+#flight-chart{position:absolute;inset:0;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:clamp(18px,4vh,52px) 8px max(clamp(17px,3.8vh,47px),env(safe-area-inset-bottom));text-align:center;text-shadow:0 2px 8px #030715}
+.chart-top small{font-size:12px;text-transform:uppercase;letter-spacing:2.4px;color:#ffd09d}
+#chart-title{margin:5px 0;font-size:clamp(21px,3.6vh,31px);letter-spacing:-.035em;font-weight:600;line-height:1.15}
+.chart-top p{margin:0;color:#becde0;font-size:14px}
+.chart-bottom{display:grid;gap:13px;justify-items:center}
+#chart-point{display:grid;gap:1px;font-size:16px}
+#chart-selection{font-weight:600}
+#chart-coords{white-space:pre;color:#a6d7db;font:13px/1.4 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#chart-zones,.chart-actions{display:flex;justify-content:center;gap:8px;align-items:center}
+#flight-chart button{pointer-events:auto;font-size:14px;border:1px solid var(--stroke);border-radius:30px;padding:8px 18px;color:#cbd8ea;background:#101d2b9c}
+#flight-chart button:hover,#flight-chart button[aria-pressed=true]{background:#16373f;color:#b0fff1;border-color:#7df6eb75}
+#flight-chart .chart-actions button{min-width:119px;min-height:44px}
+#flight-chart #chart-confirm{background:var(--a);color:#082032;gap:8px;font-weight:600}
+#flight-chart #chart-confirm:hover{background:#aafff5}
+#chart-confirm svg{width:17px;height:17px}
+@media(max-width:560px),(max-height:610px){
+  #journey-site{font-size:13px;min-height:40px}
+  .chart-top small{font-size:10.5px;letter-spacing:1.9px}
+  .chart-top p{font-size:12px}
+  #flight-chart{padding-top:max(9px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  #flight-chart button{font-size:13px;padding:8px 12px}
+  #chart-zones{gap:5px}
+  .chart-bottom{gap:10px}
+  #chart-point{font-size:15px}
+}
+@media(max-width:370px),(max-height:480px){
+  #flight-chart #chart-zones button{padding:8px 9px;font-size:12px}
+  .chart-bottom{gap:7px}
+  #chart-coords{font-size:12px}
+}
+@media(max-height:470px) and (min-aspect-ratio:122/100){
+  #flight-chart{inset:0 0 0 auto;width:clamp(246px,38.4vw,340px);justify-content:center;gap:13px;padding:6px max(7px,env(safe-area-inset-right)) 6px 5px;background:linear-gradient(90deg,transparent,#050b19cc)}
+  #chart-zones{flex-wrap:wrap;gap:4px}
+  #flight-chart #chart-zones button{padding:5px 9px}
+  #chart-title{font-size:19px}
+  #flight-chart .chart-actions button{min-width:90px;padding:5px 10px;min-height:37px}
+  #journey-site{top:9px;min-height:34px;padding:7px 13px}
+}

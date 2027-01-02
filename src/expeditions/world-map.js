@@ -1,9 +1,12 @@
 'use strict';
 function bLongitude(lon){return (lon%360+540)%360-180}
 function bAltitude(q){return Math.asin(clamp(q.n[2],-1,1))/RAD}
+function bIllumination(angle){
+  return angle>10?'Day side':angle<-10?'Night side':'Twilight';
+}
 function bSide(q){
   const angle=bAltitude(q);
-  return (angle>10?'Day side':angle<-10?'Night side':'Twilight')+' · '+(angle>0?'+':'')+angle.toFixed(1)+'°';
+  return bIllumination(angle)+' · '+(angle>0?'+':'')+angle.toFixed(1)+'°';
 }
 function alienGuide(s,field,detail){
   const observer=expeditionPoint(s);
@@ -13,6 +16,7 @@ function alienGuide(s,field,detail){
     detail.innerHTML='<b>A view from 4.25 light-years away</b><p>Drag to look. Use WASD or the stick to walk. B changes the suit view. P switches the helmet light on or off. Press C for a photo, G to fly, Q or E for altitude, + or − for speed, Space for cruise. M opens the map. Choose Fly here for a time-compressed trip. Press Space to pause or steer to take over. R resets the landing.</p>'+
       '<p><b>Choose a landing site</b> · Orbit takes you above your current location. Tap the globe to center a point, then choose Descend. Pause with Space or steer to take over.</p>'+
       '<p><b>Find the light</b> · T faces the red dwarf. At Polar ice, look for our Sun instead. The <a target="_blank" rel="noopener" href="https://github.com/astronexus/HYG-Database">HYG sky</a> is shifted to Proxima for one assumed orientation.</p>'+
+      '<p><b>Aurora · L</b> · At Polar ice, pause or resume the simulated lights. Their motion also stops while you frame a photo. The curtains are imagined.</p>'+
       '<p><b>Measured and inferred</b> · Radial velocities give a fitted <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2507.21751#page=14">11.18-day orbit</a>. The stellar disk spans about '+(2*proximaRadius()/RAD).toFixed(2)+'° using a <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2610.33373">0.162 solar radius fit</a>.</p>'+
       '<p><b>Flare · L</b> · On <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/1804.02001#page=2">18 March 2016</a>, Evryscope recorded 38× the usual g′ flux over two minutes. The fitted peak was about 68×. This short lighting effect is an illustration.</p>'+
       '<p><b>Simulated</b> · We assume synchronous rotation, zero axial tilt, Earth’s radius and gravity. The terrain, ice, sky colors and aurora are imagined. No surface map exists here.</p>';

@@ -95,7 +95,7 @@ function alienLanding(h){
   const yaw=shortAngle(lookHome?Math.atan2(sun[0],-sun[2])-.245:bearing-.246);
   const tilt=light[1]<0?.108:light[1]<.31?.033:.129;
   const view=bArrivalView(home,yaw,tilt);
-  return {id:'proxima-b',site,origin,home,gravity:9.81,...view,burst:0};
+  return {id:'proxima-b',site,origin,home,gravity:9.81,...view,burst:0,lights:polarClock(h)};
 }
 function alienGround(origin){
   const {radius,n,e,s}=origin;

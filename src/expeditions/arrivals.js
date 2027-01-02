@@ -8,10 +8,12 @@ function expeditionHash(s,pack){
   if(s.flight?.show&&s.flight.mode==='route')return '&view=surface&pass='+s.flight.show+'&t='+Number(s.flight.time.toFixed(4))+'&play=0';
   const pair=q=>[+q.lat.toFixed(9),+q.lon.toFixed(9)].join(',');
   if(s.flight?.mode==='rotor')return '&view=surface'+sortieHash(s,pack);
+  const orbit=p.satellite&&s.flight?.height>=fieldOrbit?'&phobos=orbit':'';
   const agl=s.flight?'&agl='+pack([s.flight.height,s.flight.step]):'';
   const suit=s.instrument?inspectionLink(s,pack):s.exterior?'&camera=suit&pose='+pack([s.exterior.face,s.exterior.tilt,s.exterior.zoom]):'';
   return '&view=surface&at='+pair(a)+(o!==a?'&origin='+pair(o):'')+(p.sol?'&sol='+p.sol:'')+
-    '&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,0])+agl+suit+greetingHash(s)+(s.sortie?sortieHash(s,pack):s.depot?depotHash(s):'');
+    '&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,0])+agl+orbit+suit+greetingHash(s)+(s.sortie?sortieHash(s,pack):s.depot?depotHash(s):'')+
+    polarHash(s)+(s.navcam?navShare(s.navcam):'');
 }
 function marsRegionalFiles(point){
   const r=marsWindow(point);
@@ -45,7 +47,8 @@ function loadGlobalMars(){
 function enterExpedition(h,arrival=!atlasStarted){
   if(!flags.model||visit.walk||visit.loadingWalk)return;
   visit.playing=false;
-  const local=h&&earlyMarsTiles(h).find(id=>id.startsWith('jezero-rings'));
+  const opening=h?earlyMarsTiles(h):[];
+  const local=opening.find(id=>id.startsWith('jezero-rings'));
   const event=wantsPhobos(h)?phobosPlan(h):null;
   if(event)h=event.params;
   const depot=wantsDepot(h)?depotPlan(h):null;
@@ -82,7 +85,9 @@ function enterExpedition(h,arrival=!atlasStarted){
     else if(show)startPassage(s,show);
     else if(depot)startDepot(s,depot);
     else if(h?.get('descent')==='1')startDescent(s,h);
-    else tripLink(s,h);
+    else if(navcamLink(h)){
+      s.drop=0;requestNavcam(s,h);
+    }else tripLink(s,h);
     save();
   }
   const busy=label=>{
@@ -113,9 +118,14 @@ function enterExpedition(h,arrival=!atlasStarted){
       if(embedded)requests.push(loadGlobalMars());
       Promise.allSettled(requests).then(()=>enter(p));
     };
-    if(local&&files[0]===jezeroTiles[approachWindows[local].index]&&files.length===3&&!embedded&&
-        need.includes(jezeroBasin)&&need.includes(marsWindows[0])&&$('#field-'+local)?.dataset?.map){
-      Promise.all([loadSurfaceTile(files[0]),loadApproach(local)]).then(([,data])=>enter(p,data),()=>{
+    const fresh=files.length===3&&!embedded&&need.includes(jezeroBasin)&&need.includes(marsWindows[0]);
+    if(fresh&&local&&files[0]===jezeroTiles[approachWindows[local].index]&&$('#field-'+local)?.dataset?.map){
+      const fields=[loadApproach(local)];
+      if(opening.includes(marsPreview.id)){
+        loadMarsMaps(false,true);
+        fields.push(loadSurfaceTile(marsPreview));
+      }else if(!approachWindows[local].fine)fields.push(loadSurfaceTile(files[0]));
+      Promise.all(fields).then(([data])=>enter(p,data),()=>{
         if(current())normal();
       });
     }else normal();
@@ -132,7 +142,9 @@ function enterExpedition(h,arrival=!atlasStarted){
 }
 function expeditionStream(s){
   const p=s.planet;
-  if(s.ground.approach&&hypot(s.x,s.z)<96&&(!s.flight||s.flight.mode==='rotor'))return;
+  const patch=s.ground.approach;
+  if(patch&&hypot(s.x,s.z)<(patch.fine?32:96)&&
+      (!s.flight||s.flight.mode==='rotor'||s.flight.approach?.lock&&s.flight.height===0))return;
   if(p.busy){p.recheck=true;return}
   const q=expeditionPoint(s);
   const {files,embedded}=marsRegionList(q,s.flight?.height||0);

@@ -113,7 +113,15 @@ function walkRaster(s,c,w,h,photo=false,target){
           }
           grit=grain[4*((floor(sx)&255)+((floor(sy)&255)<<8))+2];
           bed=grain[4*((floor(wx*18)&255)+((floor(wz*18)&255)<<8))+2];
-          bright*=.39+.00291*grit+.00155*bed;
+          if(!field&&s.flight){
+            // Suppress subpixel grain during a flyover, where a single
+            // pixel can cover hundreds of the tiny surface texels.
+            const pitch=distance/lens;
+            const fine=(grit-125)/(1+3200*pitch*pitch);
+            const mid=(bed-125)/(1+100*pitch*pitch);
+            const broad=grain[4*((floor(wx*1.8)&255)+((floor(wz*1.8)&255)<<8))+2];
+            bright*=.9475+.00291*fine+.00155*mid+.00114*(broad-125)*smooth(pitch*22);
+          }else bright*=.39+.00291*grit+.00155*bed;
           if(base&&abs(wx-base[0])<=1.3&&abs(wz-base[1])<=1.3)bright*=yutuContact(base,wx,wz);
           if(boots&&abs(wx-s.x)<1&&abs(wz-s.z)<1)bright*=suitBootShade(boots[0],wx,wz)*suitBootShade(boots[1],wx,wz);
           if(terrain&&!field){

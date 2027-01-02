@@ -18,10 +18,13 @@ function marsGround(origin,approach=null){
   const medium=surroundings&&surfaceRegions.get(surroundings.id);
   const full=site&&surfaceRegions.get(surfaceFile(site));
   const chartBasin=region===marsWindows[0]&&surfaceRegions.get('jezero-basin');
-  if(region!==marsWindows[0]||full&&chartBasin)approach=null;
+  if(region!==marsWindows[0]||full&&chartBasin&&(!approach?.fine||surfaceRegions.has('jezero-0')))approach=null;
   const coarse=full||approach?.coarse;
   const basin=chartBasin||approach?.basin;
   const tiles=region===marsWindows[0]?jezeroTiles.map(t=>({...t,data:surfaceRegions.get(surfaceFile(t))})).filter(t=>t.data):[];
+  if(approach?.fine&&!surfaceRegions.has('jezero-0')){
+    tiles.unshift({...jezeroTiles[0],data:approach.fine,backup:approach.inner});
+  }
   const lon0=origin.lon*RAD,lat0=origin.lat*RAD,ct=cos(lat0),st=sin(lat0);
   let fallback=0;
   function sample(x,z,record){
@@ -71,7 +74,7 @@ function marsGround(origin,approach=null){
       for(const t of tiles){
         const edge=min(u-t.left,v-t.top,t.left+1024-u,t.top+1024-v);
         if(edge<=0)continue;
-        const area=jezeroSample(t,t.data,u,v);
+        const area=jezeroSample(t,t.data,u,v,!record&&t.backup);
         if(area==null)continue;
         const weight=smooth(edge/32);
         h=lerp(h,area,weight);if(weight>.5)res=1;

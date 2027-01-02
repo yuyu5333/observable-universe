@@ -754,7 +754,7 @@ function drawMars(c,p){
   const power=fadeLog(detailPower(),1.6,17);
   p.size=lerp(p.size,R*.768,power);
   if(p.size<12)return false;
-  loadMarsMaps();
+  loadMarsMaps(false,journey.active&&journey.route==='mars');
   const layer=marsDisplay();
   if(!layer||marsRaster.failed)return false;
   const frame=marsFrame(visit.time);
@@ -850,16 +850,22 @@ function marsHud(panel){
 const marsWalk={id:'jezero',host:'mars',name:'Jezero Crater',stage:0,kind:'Surface',
   en:'Mars · Walk with Perseverance',aliases:['Land on Mars','Mars landing','Mars walk','Mars 2020','Perseverance rover','Jezero delta']};
 catalog.push(marsWalk);
+const navcamSite={id:'navcam',host:'mars',name:'Perseverance Navcam',stage:0,kind:'Surface',
+  en:'Measure Mars in stereo · Sol 13',aliases:['Mars rocks','Jezero stereo','Navcam measurements','3D points']};
+catalog.push(navcamSite);
 const flightArchive={id:'ingenuity',host:'mars',name:'Ingenuity',stage:0,kind:'Surface',
   en:'Mars · Replay 72 helicopter flights',aliases:['Mars helicopter','Wright Brothers Field','Ingenuity flight log','Rotorcraft']};
 catalog.push(flightArchive);
 const depotWalk={id:'three-forks',host:'mars',name:'Three Forks',stage:0,kind:'Surface',
   en:'Mars · Inspect 10 sample tubes',aliases:['Sample depot','Mars samples','Perseverance sample tubes','WATSON','Roubion','Malay']};
 catalog.push(depotWalk);
+const phobosVisit={id:'phobos',host:'mars',name:'Phobos',stage:0,kind:'Moon',
+  en:'Mars I · Explore the 3D surface',aliases:['Stickney','Martian moon','Phobos flyby','Mars Express','Mars I']};
+catalog.push(phobosVisit);
 const phobosEvent={id:'phobos-transit',host:'mars',name:'Phobos transit',stage:0,kind:'Surface',
   en:'Jezero · Solar eclipse on Mars',aliases:['Phobos','Solar eclipse on Mars','Martian eclipse','Mastcam-Z','Jezero eclipse','Martian moon']};
 catalog.push(phobosEvent);
-const expeditionNames=['jezero','perseverance','proxima-landing',flightArchive.id,depotWalk.id,phobosEvent.id];
+const expeditionNames=[navcamSite.id,'jezero','perseverance','proxima-landing',flightArchive.id,depotWalk.id,phobosEvent.id];
 const bWalk={id:'proxima-landing',host:'proxima',name:'Land on Proxima b',stage:1,kind:'Surface',
   en:'Proxima Centauri b · Simulated world',aliases:['Proxima b landing','Land on Proxima Centauri b','Red dwarf surface','Twilight ridge','Stellar flare','Alien world']};
 catalog.push(bWalk);
@@ -917,6 +923,7 @@ function initPassages(){
 }
 function initExpeditions(){
   initPassages();
+  $('#walk-navcam').onclick=()=>requestNavcam(visit.walk);
   $('#walk-depot').onclick=()=>{if(visit.walk?.planet)joinDepot(visit.walk)};
   $('#walk-rotor').onclick=()=>{if(visit.walk?.planet)visitIngenuity(visit.walk)};
   $('#planet-land').onclick=()=>requestExpedition(visitHost()===mars?'jezero':'proxima-landing');
@@ -948,6 +955,25 @@ function needSurfaceScript(name,available){
   document.head.appendChild(js);
   return load;
 }
+function canEnterNavcam(s){
+  return s?.planet?.id==='mars'&&s.planet.sol===13&&s.planet.marker&&!s.flight&&!s.sortie&&!s.transit&&
+    !s.sunWatch&&!s.depot&&!s.info&&!s.air&&!s.vy&&!s.lifting&&rigAvailable(s);
+}
+function requestNavcam(s,h=s?.navRetry||new URLSearchParams()){
+  if(!canEnterNavcam(s)||s.navLoading||s.navcam)return;
+  s.navRetry=null;
+  if(typeof enterNavcam==='function'){enterNavcam(s,h);return}
+  const token=s.navLoading={};
+  $('#walk-navcam').disabled=true;dirty=true;
+  needSurfaceScript('navcam',()=>typeof enterNavcam==='function').then(finish,finish);
+  function finish(){
+    if(visit.walk!==s||s.navLoading!==token)return;
+    s.navLoading=null;dirty=true;
+    $('#walk-navcam').disabled=false;
+    if(typeof enterNavcam==='function'&&canEnterNavcam(s))enterNavcam(s,h);
+    else if(typeof enterNavcam!=='function')s.navRetry=h;
+  }
+}
 function wantsPhobos(h){
   return visitHost()===mars&&(h?.get('visit')===phobosEvent.id||h?.get('transit')==='phobos');
 }
@@ -963,10 +989,16 @@ function wantsDepot(h){
 function depotAsset(){
   return needSurfaceScript('depot',()=>typeof depotPlan==='function');
 }
+function flybyAssets(){
+  return needSurfaceScript('mars-flight',()=>typeof loadFlybyGrid==='function');
+}
 function startExpedition(h,arrival=!atlasStarted){
   if(!flags.model||visit.walk||visit.loadingWalk)return;
   const eclipse=wantsPhobos(h),rotor=!eclipse&&wantsRotor(h),depot=!eclipse&&wantsDepot(h);
-  if(typeof enterExpedition==='function'&&(!eclipse||typeof phobosPlan==='function')&&
+  const camera=navcamLink(h)&&visitHost()===mars;
+  const orbital=visitHost()===mars&&savedFlyby(h);
+  if(typeof enterExpedition==='function'&&(!orbital||typeof phobosSurvey!=='undefined'&&phobosSurvey.radii)&&
+    (!eclipse||typeof phobosPlan==='function')&&
     (!depot||typeof depotPlan==='function')&&
     (!rotor||typeof sortiePlan==='function'&&surfaceModels.has('ingenuity'))){
     if(!inspectionBound){initInspection();inspectionBound=true}
@@ -978,7 +1010,7 @@ function startExpedition(h,arrival=!atlasStarted){
   const pane=$('#walk-load');
   pane.hidden=false;
   pane.classList.toggle('arrival',token.arrival);
-  $('#walk-load span').textContent=eclipse?'Finding Phobos over Jezero…':rotor?'Reading Ingenuity flights…':depot?'Locating Three Forks…':'Preparing landing…';
+  $('#walk-load span').textContent=camera?'Opening Perseverance Navcam…':eclipse?'Finding Phobos over Jezero…':rotor?'Reading Ingenuity flights…':depot?'Locating Three Forks…':'Preparing landing…';
   $('#walk-approach').hidden=true;
   function complete(ready){
     if(visit.loadingWalk!==token)return;
@@ -994,11 +1026,22 @@ function startExpedition(h,arrival=!atlasStarted){
   }
   const load=needSurfaceScript('landings',()=>typeof enterExpedition==='function');
   const tasks=[load];
+  if(orbital)tasks.push(flybyAssets());
   if(eclipse)tasks.push(needSurfaceScript('phobos',()=>typeof phobosPlan==='function'));
   else if(rotor)tasks.push(...rotorAssets());
   else if(depot)tasks.push(depotAsset());
+  // If this optional module fails, the visitor can still walk. The
+  // normal Navcam entry retries it once from the landing site.
+  else if(camera)tasks.push(needSurfaceScript('navcam',()=>typeof enterNavcam==='function').catch(()=>{}));
   const ready=tasks.length===1?load:Promise.all(tasks);
-  ready.then(()=>complete(true),()=>complete(false));
+  // The radius image uses readSurfacePNG from the terrain module.
+  // Either script can finish first, even when both are preloaded.
+  const prepared=orbital?ready.then(()=>{
+    if(visit.loadingWalk!==token)return;
+    loadPhobosImage();
+    return loadFlybyGrid();
+  }):ready;
+  prepared.then(()=>complete(true),()=>complete(false));
 }
 ;
 /* src/expeditions/models.js */
@@ -1119,7 +1162,16 @@ function fieldAxes(q){
   const phase=size=>q.n.map(v=>v*q.radius-size*round(v*q.radius/size));
   return {fine:phase(4096),wide:phase(262144),frame:[...q.e,...q.n,...q.s]};
 }
-const expeditionShader=`
+const polarShader=`
+  uniform sampler2D auroraMap;
+  uniform float auroraBearing;
+  vec3 polarSample(vec3 ray,float level){
+    float yaw=atan(ray.x,-ray.z)+auroraBearing;
+    vec2 st=vec2(.5+yaw*.159154943,asin(clamp(ray.y,0.,1.))*.636619772);
+    return textureLod(auroraMap,st,level).rgb;
+  }
+`;
+const expeditionShader=polarShader+`
   uniform vec4 environment;
   uniform vec2 solar;
   uniform vec4 groundVehicle;
@@ -1226,9 +1278,11 @@ const expeditionShader=`
     float streak=pow(max(0.,dot(view.xz/max(.001,length(view.xz)),-normalize(sun.xz))),32.);
     vec3 tide=mix(vec3(.292,.115,.136),vec3(.041,.207,.238),ice);
     float glitter=pow(reflected,94.)+pow(reflected,1446.)*1.7;
-    float arch=sin(17.*view.x-5.5*view.z+.45*glass)*.5+.5;
-    float veil=pow(arch,5.)*clamp(-3.*view.y+.55,0.,1.);
-    vec3 aurora=vec3(.013,.12,.124)*veil*ice;
+    vec3 aurora=vec3(0.);
+    if(groundVehicle.w>0.&&plain>.01&&sheenAngle>.008){
+      vec3 reflectedSky=reflect(-view,film);
+      aurora=polarSample(reflectedSky,3.5-.9*glass)*groundVehicle.w*.86;
+    }
     rgb+=plain*sheenAngle*(tide+aurora+reflection*(.257*streak+glitter)*lit)*gain;
     rgb=mix(rgb,rgb*vec3(.651,.765,.817),ice*(.55+.45*plain));
     return alienMist(rgb,view);
@@ -1418,7 +1472,7 @@ function setExpeditionUniforms(gl,u,s){
   const study=s.solar?(s.solar.altitude<.174?2:0):s.light;
   if(p?.beacon)gl.uniform4f(u.environment,2,p.beacon[1],s.flight?.height||0,p.burst);
   else gl.uniform4f(u.environment,p?1:0,study,s.flight?.height||0,s.ground?.ref||0);
-  if(p?.beacon)gl.uniform4f(u.groundVehicle,s.ground.ref,p.daylight,bRidgeLight(s),0);
+  if(p?.beacon)gl.uniform4f(u.groundVehicle,s.ground.ref,p.daylight,bRidgeLight(s),p.lights?.gain||0);
   else if(o)gl.uniform4f(u.groundVehicle,o.x,o.z,cos(p.heading),sin(p.heading));
   else gl.uniform4f(u.groundVehicle,0,0,0,0);
 }
@@ -7073,8 +7127,8 @@ const suitVisorShader=`
       float ice=environment.x>1.5?alienIce():0.;
       if(environment.x>1.5){
         vec3 dusk=mix(vec3(.092,.032,.084),vec3(.97,.43,.174),rim);
-        vec3 aurora=vec3(.06,.45,.434)*pow(.5+.5*sin(29.*azimuth+ray.y*3.),4.);
-        vec3 night=vec3(.014,.049,.11)+rim*vec3(.037,.138,.22)+aurora*rim;
+        vec3 aurora=groundVehicle.w>0.?polarSample(ray,1.8)*groundVehicle.w:vec3(0.);
+        vec3 night=vec3(.014,.049,.11)+rim*vec3(.037,.138,.22)+aurora;
         sky=mix(dusk,night,ice)+environment.w*vec3(.62,.74,.89)*rim;
       }else if(environment.x>.5){
         float horizonDust=pow(1.-max(0.,ray.y),2.);

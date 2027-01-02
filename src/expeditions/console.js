@@ -1,4 +1,9 @@
 'use strict';
+function expeditionLightIcon(name){
+  const badge=$('#walk-light i');
+  if(badge.getAttribute('data-icon')===name)return;
+  badge.setAttribute('data-icon',name);badge.innerHTML=icon(name);
+}
 function expeditionControls(s){
   const active=!!s,alien=s?.planet.id==='proxima-b';
   const word=alien?'Proxima b':active?'Mars':'Moon';
@@ -15,9 +20,11 @@ function expeditionControls(s){
   $('#air-console').hidden=$('#walk-rotor').hidden=true;
   $('#walk-depot').hidden=$('#depot-guide').hidden=$('#tube-view').hidden=true;
   $('#phobos-view').hidden=$('#walk-watch').hidden=$('#watch-play').hidden=true;
+  $('#walk-navcam').hidden=true;$('#walk-navcam').disabled=false;
   $('#walk-depot').disabled=false;
   $('#expedition-panel').hidden=$('#rig-panel').hidden=true;
   const light=$('#walk-light');
+  expeditionLightIcon('dawn');
   light.hidden=false;
   light.removeAttribute('aria-expanded');
   light.removeAttribute('aria-pressed');
@@ -31,6 +38,7 @@ function expeditionControls(s){
   }
 }
 function leaveExpedition(s,back){
+  if(s.navcam)exitNavcam(s,false);
   $('#walk-load span').textContent='Reading lunar terrain…';
   expeditionControls(null);
   if(s&&back&&s.planet.id==='proxima-b'){
@@ -132,7 +140,8 @@ function expeditionHud(s,c,pen){
   $('#walk-site b').textContent=compact?place.replace(' · ','\n'):place;
   const alien=p.id==='proxima-b';
   const subtitle=$('#walk-site small');
-  subtitle.textContent=alien?(p.flare?'Simulated flare':'Simulated world'):(passLabel(s)||(W<=520?'':'Mars · ')+source);
+  const polar=alien&&polarControl(s);
+  subtitle.textContent=alien?(p.flare?'Simulated flare':polar?'Simulated aurora':'Simulated world'):(passLabel(s)||(W<=520?'':'Mars · ')+source);
   if(f?.show==='descent')subtitle.textContent=W<=520?'Simulated flight':'Simulated · Time compressed';
   $('#moon-go').hidden=!open;
   $('#moon-deck').hidden=!open||!f;
@@ -144,19 +153,30 @@ function expeditionHud(s,c,pen){
     const light=$('#walk-light');
     light.title=s.solar?'Globe lighting · Simulated solar altitude '+(s.solar.altitude/RAD).toFixed(1)+'° · L':'Change simulated sunlight · L';
   }
-  $('#walk-light span').textContent=alien?(p.flare?'Stop flare':'Flare'):marsLightLabel(s);
+  const toggle=polar?(p.lights.paused?'Play aurora':'Pause aurora'):'';
+  $('#walk-light span').textContent=toggle||(alien?(p.flare?'Stop flare':'Flare'):marsLightLabel(s));
   if(alien){
     const button=$('#walk-light');
-    button.hidden=p.altitude+passDepression(s)<=-proximaRadius()&&!p.flare;
-    button.setAttribute('aria-label',p.flare?'Stop the flare':'Simulate a stellar flare');
-    button.setAttribute('aria-pressed',!!p.flare);
-    button.title=p.flare?'Stop the flare · L':'Simulate a stellar flare · L';
+    button.hidden=polar?still:p.altitude+passDepression(s)<=-proximaRadius()&&!p.flare;
+    const action=toggle||(p.flare?'Stop the flare':'Simulate a stellar flare');
+    expeditionLightIcon(polar?(p.lights.paused?'play':'pause'):'dawn');
+    button.setAttribute('aria-label',action);
+    if(polar)button.removeAttribute('aria-pressed');
+    else button.setAttribute('aria-pressed',!!p.flare);
+    button.title=action+' · L';
   }
   const replay=f?.mode==='rotor',entry=$('#walk-rotor');
   $('#air-console').hidden=!open||!s.sortie||!!s.instrument;
   const watch=!!s.sunWatch;
   $('#walk-watch').hidden=$('#watch-play').hidden=!watch||!open||!!s.instrument;
   if(watch)watchButtons(s);
+  const cam=$('#walk-navcam');
+  cam.hidden=!open||!!s.exterior||!!s.instrument||!canEnterNavcam(s);
+  if(!cam.hidden&&(s.navRetry||s.navLoading)){
+    const live=$('#walk-live');
+    live.hidden=false;
+    live.textContent=s.navRetry?'Select Navcam to retry':'Opening Navcam…';
+  }
   $('#walk-depot').hidden=watch||alien||!!s.sortie||!!f||!!s.instrument||!!s.exterior||!open||!place.startsWith('Jezero');
   $('#walk-depot').textContent=s.depot?'Tube log':'Samples';
   $('#walk-depot').title=s.depot?'Choose a tube or check the sources':'Travel to the Three Forks sample depot';
@@ -245,6 +265,7 @@ function expeditionPanel(s,panel){
       '<p>Press G to lift off or land. Q and E control altitude. Use + and − to set speed. Space toggles cruise. N opens the Mars map. Choose Fly here for a time-compressed flight or land instantly. Press Space to pause a flight and steer to take over. R returns to your landing point.</p>'+
       '<p><b>From orbit</b> · Tap a point on the Mars globe and choose Descend. Orbital light uses the simulated Sun from the globe. The model clock stays fixed during exploration. Use L to change the light and P to see nearby terrain at night.</p>'+
       '<p><b>Surveyed terrain</b> · <a href="https://doi.org/10.5066/P9REJ9JN" target="_blank" rel="noopener">USGS HiRISE</a> at Jezero and <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html" target="_blank" rel="noopener">MGS MOLA</a> beyond. Grid spacing differs from measurement accuracy.</p>'+
+      '<p><b>Perseverance Navcam</b> · Select Navcam or press X by the rover on sol 13. Tap two rocks in a real image to estimate their separation. Choose 3D points to orbit the stereo samples. D shows height. Escape returns to your walk.</p>'+
       '<p><b>Three Forks</b> · Choose Samples at Jezero to visit ten sealed sample tubes. Press E nearby to inspect a model and open the real WATSON photos. Tube positions are estimated from rover data.</p>'+
       '<p><b>Ingenuity</b> · Press Y near Jezero to follow the Mars helicopter. The flight log includes 72 routes. At Jezero the soil also uses <a href="https://astrogeology.usgs.gov/search/map/Mars/Mars2020/JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first" target="_blank" rel="noopener">orbital brightness</a> where available.</p>'+
       '<p><b>Simulation</b> · Color, rocks, fine relief, sky, light, hardware, walkers and flight. L changes the light. Gravity is modeled at 3.71 m/s².</p>';

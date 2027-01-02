@@ -154,10 +154,25 @@ function moonKeepBackdrop(s,w,h){
   return !moonPatchNear(stream,old.seen,p,horizon+1);
 }
 function renderWalk(s){
+  if(journey.active){
+    const [w,h,full]=journey.lens;
+    if(w!==W||h!==H||full!==immersive){
+      if(journey.route==='moon')syncLunarFlight(s,journey.time);
+      else if(journey.route==='mars')syncMarsFlyby(s,journey.time);
+      else syncInterstellarEntry(s,journey.time);
+    }
+  }
+  if(s.flight?.ascent){
+    const [w,h,full]=s.flight.ascent.lens;
+    if(w!==W||h!==H||full!==immersive)advanceLunarReturn(s,0);
+  }
+  if(s.navcam){renderNavcam(s);return}
   const dpr=min(DPR,1.65,sqrt(2400000/(W*H)));
   const c=walkCamera(s,W,H);
+  if(s.planet?.satellite&&s.flight?.height>=fieldOrbit)c.satellite=phobosProjection(s,c);
   const sky=walkCanvas('#walk-sky',W,H,dpr).getContext('2d');
   const world=walkCanvas('#walk-world',W,H,dpr);
+  if(s.planet?.lights)prepareWalkDevice(world);
   const ink=walkCanvas('#walk-glass',W,H,min(2,DPR)).getContext('2d');
   sky.setTransform(dpr,0,0,dpr,0,0);
   if(s.reel&&(s.reel.waiting||s.reel.error||s.reel.remote)){
@@ -169,7 +184,12 @@ function renderWalk(s){
   }
   ink.setTransform(min(2,DPR),0,0,min(2,DPR),0,0);
   ink.clearRect(0,0,W,H);
-  if(s.flight?.chart)marsDepartureMap(s,c,ink);
+  if(s.flight?.moonChart)lunarEntryMap(s,ink);
+  else if(s.flight?.chart)marsDepartureMap(s,c,ink);
+  if(journey.active){
+    if(journey.route==='moon')updateJourneyCaption();
+    return;
+  }
   if(s.transit||s.sunWatch)shadePhobos(s.transit||s.sunWatch,ink);
   if(s.drop>.82&&s.transition){
     const a=(1-s.drop)/.18,k=exp(2.08*a);

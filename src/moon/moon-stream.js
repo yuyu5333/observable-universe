@@ -264,7 +264,7 @@ async function prepareMoonStream(){
 function moonDetailNote(q){
   const layer=moonActiveInset();
   if(layer&&moonInsetAt(q)===layer.def){
-    const label=layer.def.pole?'LOLA · 80 m grid':'SLDEM2015 · 256/°';
+    const label=layer.def.pole?'LOLA · 80 m grid':'SLDEM2015 · '+(layer.def.ppd||256)+'/°';
     return label+' · Simulated flight';
   }
   const state=moonStreaming();

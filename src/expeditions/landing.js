@@ -73,7 +73,7 @@ function expeditionLight(s,index){
   s.sun=[sin(a)*cos(b),sin(b),-cos(a)*cos(b)];
 }
 function expeditionPoint(s){
-  return surfacePosition(s.planet.origin,s.x,s.z);
+  return s.flight?.encounter?.anchor||surfacePosition(s.planet.origin,s.x,s.z);
 }
 function expeditionFit(s){
   const p=s.planet;
@@ -125,6 +125,9 @@ function expeditionModel(p,h,approach){
     const air=readLandingNumbers(h,'agl',2);
     s.x=saved[0];s.z=saved[1];s.yaw=shortAngle(saved[2]);s.light=clamp(round(saved[5]),0,remote?2:3);
     if(air)expeditionAir(s,air[0],air[1]);
+    if(!remote&&savedFlyby(h)&&s.flight?.height>=fieldOrbit&&typeof phobosSurvey!=='undefined'&&phobosSurvey.radii){
+      p.satellite=true;protectFlyby(s);
+    }
     s.tilt=walkPitch(s,saved[3]);s.zoom=clamp(saved[4],air?.24:1,air?8:7);
   }else{
     s.drop=still||h?.get('start')==='ground'?0:1;

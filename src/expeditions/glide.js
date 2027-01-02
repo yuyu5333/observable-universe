@@ -54,7 +54,11 @@ function expeditionFollow(s){
   }
   const returned=p.high&&!high;p.high=high;
   const rotated=expeditionTwist(p.origin,point);
-  const shifted=returned||hypot(s.x,s.z)>4096||p.id==='mars'&&
+  // An instant landing uses the same surveyed grid as a walk from
+  // the rover. Keep its origin fixed while bringing in wider maps.
+  const anchored=returned&&s.flight?.approach?.lock&&p.origin===p.home;
+  if(anchored)s.ground=expeditionGround(p,s.ground.approach);
+  const shifted=returned&&!anchored||hypot(s.x,s.z)>4096||p.id==='mars'&&
     (marsWindow(point)!==s.ground.region||marsSwath(point)!==s.ground.swath||marsDistrict(point)!==s.ground.district);
   if(shifted){
     const before=p.origin,after=point;
@@ -69,7 +73,7 @@ function expeditionFollow(s){
   }
   const twist=shifted?0:rotated,nearPole=abs(twist-(p.twist||0))>.00006;
   p.twist=twist;
-  if(shifted||climbing||nearPole||p.lastX==null||hypot(s.x-p.lastX,s.z-p.lastZ)>12){
+  if(returned||shifted||climbing||nearPole||p.lastX==null||hypot(s.x-p.lastX,s.z-p.lastZ)>12){
     p.lastX=s.x;p.lastZ=s.z;
     if(p.id==='mars'){
       if(s.solar)marsSunAt(s,point);
@@ -82,6 +86,10 @@ function expeditionFollow(s){
 function expeditionFly(s,dt){
   if(s.flight.mode==='route'){followPlanetTrip(s,dt);return}
   const f=s.flight,held=k=>Number(s.keys.has(k));
+  if(f.leveling){
+    if((f.leveling.t+=dt/.96)>=1)f.leveling=null;
+    dirty=true;
+  }
   if(f.recenter){
     const shift=f.recenter,t=clamp((shift.t+=dt)/.34);
     const u=1-smooth(t);
@@ -104,7 +112,8 @@ function expeditionFly(s,dt){
     }
   }else{
     if(climb||pitch)f.lift=null;
-    if(climb)f.riseTo=clamp(f.height+dt*climb*max(5,f.height*.95,moonSpeeds[f.step]*.45),2,expeditionCeiling);
+    const limit=s.planet.satellite?flybyRate(s):Infinity;
+    if(climb)f.riseTo=clamp(f.height+dt*climb*min(limit,max(5,f.height*.95,moonSpeeds[f.step]*.45)),2,expeditionCeiling);
     const wanted=abs(f.height-f.riseTo);
     if(wanted<.001&&!right&&!forward&&!climb&&!pitch&&!turn&&!f.speed&&!s.look)return;
     if(wanted){
@@ -119,15 +128,21 @@ function expeditionFly(s,dt){
     const d=hypot(right,forward);
     f.step=min(f.step,flightGear(f.height));
     const speed=moonSpeeds[f.step]*(held('shift')?3:1);
-    f.speed=min(1,d)*speed;
+    f.speed=min(1,d)*min(speed,limit/(1+f.height/s.planet.origin.radius));
     if(d){
       const step=dt*f.speed/d;
       expeditionAdvance(s,right*step,forward*step);
     }
+    if(s.planet.satellite)protectFlyby(s);
   }
   expeditionFollow(s);dirty=true;save();
 }
 function expeditionKey(s,e,k){
+  if(s.navcam){navKey(s,e,k);return true}
+  if(k==='x'&&!s.drop&&canEnterNavcam(s)){
+    if(!e.repeat)requestNavcam(s);
+    return true;
+  }
   if(s.transit)return phobosKey(s,e,k);
   if(s.depot&&depotKey(s,e,k))return true;
   if(s.flight?.show&&e.target===$('#pass-timeline')&&['arrowleft','arrowright','arrowup','arrowdown','home','end','pageup','pagedown'].includes(k))return true;

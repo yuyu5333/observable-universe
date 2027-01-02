@@ -3,14 +3,22 @@
 // The planet's pole and orbital phase are unknown. Choose one rotation
 // of the whole celestial sphere, including the Sun, for this scenario.
 const neighborSolarFrame=moonFrame(-5,158);
+const proximaOrigin=sky(proxima.ra,proxima.dec,proxima.ly);
+const sunward=mul(norm(proximaOrigin),-1);
+const proximaEast=norm(cross([0,1,0],sunward));
+const proximaSouth=cross(proximaEast,sunward);
+function rotateSky(v){
+  const frame=neighborSolarFrame;
+  return add(add(mul(frame.e,dot(v,proximaEast)),frame.n,dot(v,sunward)),frame.s,dot(v,proximaSouth));
+}
+function neighborTint(bv){
+  return bv<.11?'#bbd8ff':bv<.5?'#e4f1ff':bv<1.08?'#ffefd7':'#ffc396';
+}
 let neighborRows;
 function neighborStars(){
-  const data=window.STARS;
+  const data=window.STARS||window.FLIGHT_STARS;
   if(neighborRows&&neighborRows.data===data)return neighborRows.rows;
-  const observer=sky(proxima.ra,proxima.dec,proxima.ly);
-  const home=mul(norm(observer),-1);
-  const east=norm(cross([0,1,0],home)),south=cross(east,home);
-  const frame=neighborSolarFrame;
+  const observer=proximaOrigin,frame=neighborSolarFrame;
   const rows=[];
   // Willmer (2018), M_V = 4.81 in the Vega system.
   const sunV=4.81+5*Math.log10(proxima.ly/32.61563777);
@@ -23,8 +31,8 @@ function neighborStars(){
       if(range<.05)continue; // Proxima's own HYG entry
       const mag=data[i+3]+5*Math.log10(range/d);
       if(mag>6.55)continue;
-      const v=norm(add(add(mul(frame.e,dot(a,east)),frame.n,dot(a,home)),frame.s,dot(a,south)));
-      const tint=bv<.11?'#bbd8ff':bv<.5?'#e4f1ff':bv<1.08?'#ffefd7':'#ffc396';
+      const v=norm(rotateSky(a));
+      const tint=neighborTint(bv);
       rows.push({v,tint,mag});
     }
   }
@@ -59,6 +67,18 @@ function neighborVault(s,c,ctx){
   const upper=airClear(s),red=p.id==='mars';
   const frame=expeditionPoint(s),brightness=red?lerp(.84*(s.solar?.night||0),1,upper):lerp(1-.97*p.day,.98,upper)*(1-p.burst*.91);
   if(brightness<.08)return;
+  if(red&&!window.STARS&&!window.LUNAR_STARS){
+    p.waitingForStars=true;
+    return;
+  }
+  let exposure=1;
+  if(p.waitingForStars&&!still){
+    const now=performance.now();
+    p.starStart??=now;
+    exposure=smooth((now-p.starStart)/520);
+    if(exposure<1)dirty=true;
+    else p.waitingForStars=false;
+  }
   const globe=s.solar&&marsFrame(visit.time);
   const global=d=>{
     const a=add(add(mul(frame.e,d[0]),frame.n,d[1]),frame.s,d[2]);
@@ -75,7 +95,7 @@ function neighborVault(s,c,ctx){
     if(x< -7||x>c.w+7||y< -7||y>c.h+7)continue;
     const fade=red?lerp(smooth((dot(v,zenith)-.034)/.245),1,upper):lerp(smooth((dot(v,frame.n)-.042)/(.39-.252*p.night)),1,upper);
     if(!fade)continue;
-    const gain=clamp((6.8-mag)/6.6,0,1.38),a=brightness*(.23+.77*sqrt(gain))*fade;
+    const gain=clamp((6.8-mag)/6.6,0,1.38),a=brightness*exposure*(.23+.77*sqrt(gain))*fade;
     const radius=.36+gain*gain*.91;
     if(gain>.38){
       ctx.globalAlpha=clamp(a*gain*.63);
@@ -88,14 +108,14 @@ function neighborVault(s,c,ctx){
 }
 function neighborLabel(s,c,ctx){
   const home=neighborBearing(expeditionPoint(s));
-  if(!s.planet.findSun||home[1]<=0||s.info||!flags.stars||s.clean)return;
+  if(!s.planet.findSun||s.exterior||home[1]<=0||s.info||!flags.stars||s.clean)return;
   const t=c.project(add(c.eye,home));
   if(t.depth<.35||t.x<0||t.y<0||t.x>c.w||t.y>c.h)return;
   ctx.save();
   ctx.strokeStyle='#fff0c6cd';ctx.lineWidth=1.2;
   ctx.beginPath();ctx.arc(t.x,t.y,9,0,TAU);ctx.stroke();
   const x=clamp(t.x,83,c.w-83);
-  const y=t.y>104?t.y-39:t.y+38;
+  const y=t.y>156?t.y-39:t.y+38;
   ctx.textAlign='center';ctx.font='600 13px system-ui';
   ctx.fillStyle='#080e20df';ctx.beginPath();
   ctx.roundRect(x-69,y-16,138,32,12);ctx.fill();

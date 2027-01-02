@@ -37,23 +37,6 @@ const dawnPath=[
   [15.9,.415,871000],[18.5,.776,510000],[21.6,.986,65200],
   [23.5,.9992,4100],[25,.99997,262],[27,.999999,12],[28.4,1,0]
 ];
-// Shape-preserving Hermite interpolation. Height varies logarithmically
-// to keep the last few meters of the approach under control.
-function passageCurve(path,time,key){
-  let j=0;
-  while(j<path.length-2&&path[j+1][0]<time)j++;
-  const value=i=>key===2?Math.log1p(path[i][key]):path[i][key];
-  const slope=i=>(value(i+1)-value(i))/(path[i+1][0]-path[i][0]);
-  const derivative=i=>{
-    if(i===0||i===path.length-1)return 0;
-    const left=slope(i-1),right=slope(i);
-    return left*right<=0?0:2*left*right/(left+right);
-  };
-  const dt=path[j+1][0]-path[j][0],u=clamp((time-path[j][0])/dt);
-  const y=lerp(value(j),value(j+1),smooth(u))+
-    dt*u*(1-u)*((1-u)*derivative(j)-u*derivative(j+1));
-  return key===2?Math.expm1(y):y;
-}
 function startPassage(s,plan){
   startPlanetTrip(s,plan.end);
   const f=s.flight;

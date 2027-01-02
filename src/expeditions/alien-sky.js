@@ -1,16 +1,17 @@
 'use strict';
 // A thin, hypothetical haze and high curtains of light. These layers
-// have no measured counterpart on b. Angles stay fixed while looking.
+// have no measured counterpart on b. This is the software fallback.
 function neighborCurtains(c,ctx,p,opacity=1){
   if(p.night<.11)return;
+  const motion=(p.lights?.time||0)*TAU/120;
   const map=(a,h)=>c.project(add(c.eye,[sin(a)*cos(h),sin(h),-cos(a)*cos(h)]));
   const center=Math.atan2(c.forward[0],-c.forward[2]);
   const step=clamp(.989/c.focal,.00043,.009),fov=min(PI,Math.atan(.57*c.w/c.focal)+abs(c.forward[1])*2);
   ctx.save();ctx.globalCompositeOperation='lighter';
   for(let band=0;band<2;band++){
-    const seed=band+4;
+    const seed=band+4+.31*sin(motion*3+band);
     for(let i=floor((center-fov)/step);i<=(center+fov)/step;i++){
-      const a=i*step;
+      const a=i*step+.023*sin(i*step*7+motion*4);
       const t=sin(a*4+seed)*.97+.37*sin(a*7+1.4)+.11*cos(29*a+seed);
       const line=.29+.19*band+.108*t+.055*sin(a*2-1);
       const power=clamp(.45+.35*cos(a*3+seed)+.38*walkNoise(24*cos(a),41*sin(a)+seed));
@@ -102,7 +103,7 @@ function paintAlienSky(s,c,ctx){
   ctx.save();
   expeditionGradient(c,ctx,base);
   neighborVault(s,c,ctx);
-  if(upper<1)neighborCurtains(c,ctx,p,1-upper);
+  if(upper<1&&(!walkDevice||p.lights?.software))neighborCurtains(c,ctx,p,auroraStrength(s));
   alienPhotosphere(s,c,ctx);
   ctx.globalAlpha=1-upper;
   if(upper<1)alienStrata(c,ctx,p);

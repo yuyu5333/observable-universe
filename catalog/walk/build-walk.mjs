@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {packMoonSamples} from '../moon/pack.mjs';
+import {packMoonSamples,packMoonRegion} from '../moon/pack.mjs';
 const raw=process.argv[2];
 assert(raw,'Pass the directory containing the original PDS IMG files.');
 const rad=Math.PI/180;
@@ -54,4 +54,24 @@ for(const [id,lat,lon,name,hash] of sources){
     "window.LUNAR_NAC ||= {};\nwindow.LUNAR_NAC['"+id+"']={..."+meta+",packing:1,data:\n"+parts+"};\n";
   writeFileSync(new URL(id+'.js',import.meta.url),code);
   console.log(id,meta,height(half,half));
+  approach(id,file,width,rows,x,z,step,base);
+}
+
+// A wider landing approach. Keep the native NAC pixel centers, thinning
+// Apollo by two to cover the ship's approach without shipping a full DTM.
+// Apollo is near the east edge of the product, so shift that crop west.
+function approach(id,file,width,rows,x,z,step,base){
+  const n=768,skip=step===2?2:1,west=step===2?128:0;
+  const left=Math.round(x)-skip*(n/2+west),top=Math.round(z)-skip*n/2;
+  assert(left>=0&&top>=0&&left+n*skip<=width&&top+n*skip<=rows);
+  const data=Buffer.alloc(n*n*2);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const v=file.readFloatLE(4*((1+top+j*skip)*width+left+i*skip));
+    assert(Number.isFinite(v)&&Math.abs(v-base)<1800,'missing or invalid NAC height');
+    data.writeInt16LE(Math.round((v-base)*16),2*(i+j*n));
+  }
+  const hash=b=>createHash('sha256').update(b).digest('hex');
+  const png=packMoonRegion(data,n),name='nac-'+id+'-'+hash(png).slice(0,12)+'.png';
+  writeFileSync(new URL('../lunar-places/'+name,import.meta.url),png);
+  console.log(name,png.length,png.readUInt32BE(20),hash(data));
 }

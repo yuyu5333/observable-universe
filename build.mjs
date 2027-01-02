@@ -22,7 +22,7 @@ if(process.argv.includes('--stamp')){
 const html = source
   .replace(/<link rel="preload" as="script" href="web\/[^"]+">\n/g,'')
   // A standalone landing already has the complete regional surveys.
-  .replace(/<img hidden alt="" id="field-jezero-rings(?:-\d+)?"[^>]+>\n/g,'')
+  .replace(/<img hidden alt="" id="field-jezero-rings(?:-(?:\d+|flight))?"[^>]+>\n/g,'')
   // Use the full local MOLA grid for offline surface visits.
   .replace(/<img hidden alt="" id="field-mola8-[^>]+>\n/g,'')
   .replace(/data-model="(catalog\/models\/[\w-]+\.glb\.gz)"/g,(_,file)=>

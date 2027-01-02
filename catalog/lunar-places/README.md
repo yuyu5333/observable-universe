@@ -66,3 +66,32 @@ node test.mjs
 ```
 
 If updating a source, also review the file names and byte counts in `index.html`, the projection and image sizes in `src/moon/moon-insets.js` and the reference checks in `test.mjs`.
+
+## Landing approaches
+
+The four **62 s** flights cross the Earth–Moon system and end on foot. Altitude is measured above the modeled terrain. The trajectory, rate of travel and changing sunlight are illustrative. The geographic targets, height samples and lander models use different sources.
+
+| Destination | SLDEM2015 crop, west and north edges | Regional bytes | NAC grid spacing | Approach bytes |
+| --- | --- | ---: | ---: | ---: |
+| Apollo 11 | 22.625° E, 1.25° N | 525,595 | 4 m | 166,112 |
+| Chang’e 4 | 176.625° E, 44.5° S | 481,933 | 5 m | 150,524 |
+| Chang’e 6 | 155° W, 40.875° S | 509,725 | 4 m | 150,770 |
+| Blue Ghost | 61.125° E, 19.75° N | 545,270 | 4 m | 137,848 |
+
+Each regional grid holds 1,024 × 1,024 native samples from [SLDEM2015](https://pgda.gsfc.nasa.gov/products/54) at 512 samples per degree. This combines LRO laser altimetry with Kaguya stereo measurements. The north–south interval is about 59 m and the east–west interval varies with latitude. Heights use 0.5 m increments relative to a 1,737.4 km reference radius. Storage precision and grid spacing describe the data format, not survey accuracy.
+
+The viewer requests these two small files on approach to the selected site, unless the browser reports Data Saver. Direct surface visits use only the ordinary walking grids. A map or flight can also load a region with **HD**. When the wide stereo grid is absent, the guided flight can still use the local walking survey for the final few hundred meters. The regional elevation profile and the surface field map retain their respective scales. The approach grids affect flight rendering.
+
+### Reproduce the heights
+
+Use the little-endian floating-point files in the [NASA PDS SLDEM2015 archive](https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/sldem2015/tiles/float_img/). Each row contains 23,040 four-byte elevations in kilometers. The builder verifies SHA-256 before extracting the crop. Save full source files using the lowercase names below, or keep only the listed inclusive byte ranges under the short names. The Apollo 11 grid joins the last 640 northern rows to the first 384 southern rows. The other grids lie inside a single tile.
+
+| Input | Original file | First byte | Last byte |
+| --- | --- | ---: | ---: |
+| `apollo-n.rows` | `sldem2015_512_00n_30n_000_045_float.img` | 1356595200 | 1415577599 |
+| `apollo-s.rows` | `sldem2015_512_30s_00s_000_045_float.img` | 0 | 35389439 |
+| `ce4.rows` | `sldem2015_512_60s_30s_135_180_float.img` | 684195840 | 778567679 |
+| `ce6.rows` | `sldem2015_512_60s_30s_180_225_float.img` | 513146880 | 607518719 |
+| `bg.rows` | `sldem2015_512_00n_30n_045_090_float.img` | 483655680 | 578027519 |
+
+Run `node catalog/lunar-places/build-landings.mjs "$DATA_DIR"` to regenerate the regional grids. The [Moonwalk builder](../walk/README.md#rebuild-the-local-crops) produces the four NAC approach grids from the original LROC stereo products. Only the small, content-addressed files belong in the public viewer.

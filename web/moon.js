@@ -800,7 +800,7 @@ async function prepareMoonStream(){
 function moonDetailNote(q){
   const layer=moonActiveInset();
   if(layer&&moonInsetAt(q)===layer.def){
-    const label=layer.def.pole?'LOLA · 80 m grid':'SLDEM2015 · 256/°';
+    const label=layer.def.pole?'LOLA · 80 m grid':'SLDEM2015 · '+(layer.def.ppd||256)+'/°';
     return label+' · Simulated flight';
   }
   const state=moonStreaming();
@@ -1058,6 +1058,10 @@ function prepareMoonField(){
 // Regional relief is opt-in. Keep a single decoded grid in the walk,
 // in the same signed half-meter units as the global surface.
 const moonInsets=[
+  {id:'tranquility',site:'apollo-11',name:'Sea of Tranquility',source:'SLDEM2015',w:1024,h:1024,rows:516,west:22.625,north:1.25,ppd:512,half:true},
+  {id:'von-karman',site:'change-4',name:'Von Kármán crater',source:'SLDEM2015',w:1024,h:1024,rows:475,west:176.625,north:-44.5,ppd:512,half:true},
+  {id:'crisium',site:'blue-ghost',name:'Mare Crisium',source:'SLDEM2015',w:1024,h:1024,rows:535,west:61.125,north:19.75,ppd:512,half:true},
+  {id:'apollo-basin',site:'change-6',name:'Apollo basin',source:'SLDEM2015',w:1024,h:1024,rows:501,west:-155,north:-40.875,ppd:512,half:true},
   {id:'tycho',name:'Tycho',source:'SLDEM2015',w:1536,h:1152,rows:656,band:228,west:-14.25,north:-41},
   {id:'copernicus',name:'Copernicus',source:'SLDEM2015',w:1152,h:1152,rows:710,band:171,west:-22.375,north:11.875},
   {id:'south-pole',name:'South pole',source:'LOLA 80 m',w:1536,h:1536,rows:592,pole:true}
@@ -1065,8 +1069,8 @@ const moonInsets=[
 function decodeMoonInset(def,bytes){
   const cells=readMoonRegion(bytes,def.w,def.h,1);
   for(let i=0;i<cells.length;i++){
-    if(abs(cells[i])>12000)throw Error('Invalid regional relief');
-    cells[i]*=2;
+    if(abs(cells[i])>(def.half?24000:12000))throw Error('Invalid regional relief');
+    if(!def.half)cells[i]*=2;
   }
   return cells;
 }
@@ -1087,8 +1091,9 @@ function moonInsetXY(a,lat,lon){
     const r=2*moonRadius*Math.tan((90+lat)*RAD/2)/80;
     return [a.w/2+r*sin(lon*RAD),a.h/2-r*cos(lon*RAD)];
   }
-  if(lat>a.north||lat<a.north-a.h/256||lon<a.west||lon>a.west+a.w/256)return null;
-  return [(lon-a.west)*256,(a.north-lat)*256];
+  const ppd=a.ppd||256;
+  if(lat>a.north||lat<a.north-a.h/ppd||lon<a.west||lon>a.west+a.w/ppd)return null;
+  return [(lon-a.west)*ppd,(a.north-lat)*ppd];
 }
 function moonInsetWeight(a,p){
   if(!p)return 0;
@@ -1165,12 +1170,13 @@ function moonLoadInset(s,def){
   moonInsetRefresh(s,!!prior?.grid);
   image.decoding='async';image.fetchPriority='high';
   image.src=asset.dataset.map;
+  loadLandingInset(s,layer);
 }
 function moonToggleInset(s,def){
   if(!def)return;
   const layer=s.inset;
   if(layer?.def===def&&layer.grid){
-    layer.enabled=!layer.enabled;
+    layer.automatic=false;layer.enabled=!layer.enabled;
     moonInsetRefresh(s,true);
   }else if(layer?.def!==def||!layer.pending)moonLoadInset(s,def);
 }
@@ -1194,9 +1200,10 @@ function moonInsetButton(s,button,def){
   if(!def)return;
   const layer=s.inset?.def===def?s.inset:null;
   const active=!!layer?.grid&&layer.enabled;
-  const size=round(($('#inset-'+def.id).dataset?.bytes||0)/1000);
+  const extra=def.site?Number($('#inset-nac-'+def.site)?.dataset?.bytes)||0:0;
+  const size=round((extra+Number($('#inset-'+def.id).dataset?.bytes||0))/1000);
   const text=layer?.pending?'HD…':layer?.failed?'Retry HD':active?'HD on':layer?.grid?'HD off':'HD · '+size+' KB';
-  const note=def.name+' · '+def.source+(def.pole?' grid':' · 256 samples/°');
+  const note=def.name+' · '+def.source+(def.pole?' grid':' · '+(def.ppd||256)+' samples/°');
   if(button.textContent!==text)button.textContent=text;
   if(button.title!==note)button.title=note;
   button.disabled=!!layer?.pending;
@@ -1232,6 +1239,9 @@ const moonInsetShader=`
     }
     return elevation(uv);
   }
+  float patchSpacing(){
+    return cropRegion.z<0.?80.:R*pi*cropRegion.w/(180.*float(textureSize(area,0).y));
+  }
   vec3 patchSlope(vec3 n,vec3 eastward,vec3 southward,vec2 p,float stepSize){
     vec2 delta=vec2(stepSize)/vec2(textureSize(area,0));
     float u=patchHeight(p+vec2(delta.x,0.))-patchHeight(p-vec2(delta.x,0.));
@@ -1241,8 +1251,86 @@ const moonInsetShader=`
       vec3 g=vec3(u,(u*n.x-v*n.z)/d,-v);
       return (g-n*dot(g,n))/(stepSize*80.*d);
     }
-    return (eastward*(u/length(n.xz))+southward*v)/(2.*stepSize*R*pi/(180.*256.));
+    return (eastward*(u/length(n.xz))+southward*v)/(2.*stepSize*patchSpacing());
   }`;
+;
+/* src/moon/nac-approach.js */
+'use strict';
+// The wider NAC grid uses the same PDS projection and vertical datum
+// as the walking grid. Its 1/16 m units are packing precision only.
+// Keep a native, smaller fallback in memory when the wide crop is absent.
+function nacFootprint(site,wide){
+  const f=readWalkGrid(site);
+  if(!f)return null;
+  const frame=moonFrame(site.lat,site.lon);
+  if(!wide)return {...f,frame,unit:.01};
+  const stride=f.step===2?2:1,n=768;
+  return {n,frame,base:f.base,unit:1/16,samples:wide,
+    x:n/2+(stride===2?128:0)+(f.x-round(f.x))/stride,
+    z:n/2+(f.z-round(f.z))/stride,dx:f.dx*stride,step:f.step*stride};
+}
+function loadLandingInset(s,layer){
+  const id=layer.def.site;
+  if(!id)return;
+  const src=$('#inset-nac-'+id)?.dataset?.map;
+  if(!src)return;
+  const image=document.createElement('img'),site=siteById(id);
+  // The base walk supplies the reference pixel and elevation. A remote
+  // atlas view can request this detail before visiting that site.
+  function open(){
+    if(visit.walk!==s||s.inset!==layer||!layer.enabled)return;
+    image.decoding='async';image.fetchPriority='low';
+    image.onload=image.onerror=()=>{
+      image.onload=image.onerror=null;
+      if(visit.walk===s&&s.inset===layer&&image.naturalWidth===768){
+        try{
+          const wide=readMoonRegion(moonImageChannel(image),768,768,1);
+          layer.nac=nacFootprint(site,wide);s.backdrop=null;dirty=true;
+        }catch{/* Keep the local walking grid and the regional map. */}
+      }
+      image.removeAttribute('src');
+    };
+    image.src=src;
+  }
+  if(readWalkGrid(site))open();
+  else loadLunarSurvey(site).then(open,()=>{});
+}
+function nacView(s){
+  const h=s.flight?.height;
+  if(!h||h<=moonHandoff*.53||h>=7200||s.reel||s.inset?.enabled===false)return null;
+  const a=s.inset?.nac||s.nac;
+  if(!a)return null;
+  const p=s.world.point,o=a.frame;
+  if(dot(o.n,p.n)<.99984)return null;
+  const [x,z]=moonLocal(o,p);
+  const u=a.x+x/a.dx,v=a.z+z/a.step;
+  const k=smooth(1-(h-1420)/5780);
+  return {a,k,u,v,cos:dot(p.e,o.e),sin:dot(p.e,o.s)};
+}
+function nacWeight(r,u=r.u,v=r.v){
+  const n=r.a.n-1;
+  return r.k*smooth((min(u,v,n-u,n-v)-1)/(.19*n));
+}
+function nacBase(r,level){
+  const w=nacWeight(r);
+  if(!w)return level;
+  const {samples,n,base,unit}=r.a;
+  return lerp(level,base+unit*walkCell(samples,n,r.u,r.v),w);
+}
+// Software mode intersects the same reference sphere as other flight
+// layers. A short baseline across adjacent samples supplies the normal.
+function nacPixel(r,sun,dx,dz,pixel){
+  const {a}=r;
+  const u=r.u+(r.cos*dx-r.sin*dz)/a.dx,v=r.v+(r.sin*dx+r.cos*dz)/a.step;
+  const weight=nacWeight(r,u,v);
+  if(!weight)return 0;
+  const {samples:g,n,unit,frame}=a;
+  const x=(moonInsetCell(g,n,u+1,v)-moonInsetCell(g,n,u-1,v))*unit/(2*a.dx);
+  const z=(moonInsetCell(g,n,u,v+1)-moonInsetCell(g,n,u,v-1))*unit/(2*a.step);
+  const source=dot(sun,frame.n),light=(source-x*dot(sun,frame.e)-z*dot(sun,frame.s))/sqrt(1+x*x+z*z);
+  pixel[0]=clamp(.18+sqrt(max(0,light))-.62*clamp(source-light,-.54,.54),.16,1.42);
+  return weight;
+}
 ;
 /* src/moon/inset-light.js */
 'use strict';
@@ -1251,8 +1339,9 @@ const moonInsetShader=`
 // pass carries forward the height reached by the intervening skyline.
 function moonInsetPlane(def){
   const w=def.w/2,h=def.h/2;
-  const frame=def.pole?moonFrame(-90,0):moonFrame(def.north-h/256,def.west+w/256);
-  const dy=def.pole?160:moonRadius*RAD/128,dx=def.pole?160:dy*cos(frame.lat*RAD);
+  const ppd=def.ppd||256;
+  const frame=def.pole?moonFrame(-90,0):moonFrame(def.north-h/ppd,def.west+w/ppd);
+  const dy=def.pole?160:2*moonRadius*RAD/ppd,dx=def.pole?160:dy*cos(frame.lat*RAD);
   const bend=(n,d)=>Float32Array.from({length:n},(_,i)=>((i+.5-n*.5)*d)**2/(2*moonRadius));
   return {w,h,dx,dy,frame,x:bend(w,dx),y:bend(h,dy),
     mask:new Uint8Array(w*h),line:new Float32Array(max(w,h)),revision:0};
@@ -1294,16 +1383,17 @@ function moonInsetCell(grid,width,x,y){
 }
 // Return coverage and write brightness and relief into a reused pair.
 // The fallback retains spherical ray intersections at the selected height.
-function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
+function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel,span=1){
   const {grid,def:a}=layer,d=1-y;
   if(a.pole&&lat>-87)return 0;
-  const u=a.pole?a.w/2+2*moonRadius*x/(80*d):(lon-a.west)*256;
-  const v=a.pole?a.h/2-2*moonRadius*z/(80*d):(a.north-lat)*256;
+  const ppd=a.ppd||256;
+  const u=a.pole?a.w/2+2*moonRadius*x/(80*d):(lon-a.west)*ppd;
+  const v=a.pole?a.h/2-2*moonRadius*z/(80*d):(a.north-lat)*ppd;
   const edge=min(u,v,a.w-u,a.h-v);
-  if(!(edge>=2))return 0;
+  if(!(edge>=span+1))return 0;
   const i=u-.5,j=v-.5;
-  const gx=.25*(moonInsetCell(grid,a.w,i+1,j)-moonInsetCell(grid,a.w,i-1,j));
-  const gy=.25*(moonInsetCell(grid,a.w,i,j+1)-moonInsetCell(grid,a.w,i,j-1));
+  const gx=.25*(moonInsetCell(grid,a.w,i+span,j)-moonInsetCell(grid,a.w,i-span,j))/span;
+  const gy=.25*(moonInsetCell(grid,a.w,i,j+span)-moonInsetCell(grid,a.w,i,j-span))/span;
   const sun=x*S[0]+y*S[1]+z*S[2];
   let sx,sy,tx,ty;
   if(a.pole){
@@ -1311,7 +1401,7 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
     sx=S[0]+x*k;sy=-S[2]-z*k;
     tx=gx/(40*d);ty=gy/(40*d);
   }else{
-    const pitch=moonRadius*RAD/256,ct=sqrt(x*x+z*z);
+    const pitch=moonRadius*RAD/ppd,ct=sqrt(x*x+z*z);
     sx=(z*S[0]-x*S[2])/ct;sy=y*(x*S[0]+z*S[2])/ct-ct*S[1];
     tx=gx/(pitch*ct);ty=gy/pitch;
   }
@@ -1319,6 +1409,11 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
   const ridge=clamp(sun-l,-.54,.54);
   const light=.12+.89*sqrt(max(0,l))-.64*ridge;
   const visible=moonInsetCell(shade.mask,shade.w,u*.5-.5,v*.5-.5)/255;
+  if(a.site){
+    // A landing inset supplies slopes, with no separate reflectance.
+    // Keep the surrounding map's color, exposure and shadow floor.
+    pixel[2]=lerp(.16,clamp(.18+sqrt(max(0,l))-.62*ridge,.16,1.42),visible);
+  }
   let albedo=166;
   if(layer.band){
     const value=moonInsetCell(layer.band,a.band,clamp(u*a.band/a.w-.5,0,a.band-1.001),
@@ -1329,7 +1424,7 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
   const tone=lerp(min(direct,3+albedo*(.097-.098*ridge)),direct,visible);
   pixel[0]=tone>173?173+79*(1-Math.exp((173-tone)/79)):tone;
   pixel[1]=ridge;
-  return smooth((edge-2)/90);
+  return smooth((edge-1-span)/(a.site?148:90));
 }
 ;
 /* src/moon/moon-surface.js */
@@ -1829,8 +1924,13 @@ function walkCamera(s,w,h){
   }
   if(s.transit)({yaw,tilt,focal}=phobosLens(s,w,h,{yaw,tilt,focal}));
   if(s.depot?.lens)({eye,yaw,tilt,focal}=sampleLens(s,w,h,eye,yaw,tilt,focal));
-  const forward=[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
-  const right=[cos(yaw),0,sin(yaw)],up=cross(right,forward);
+  const flight=s.flight,pass=flight?.encounter;
+  const forward=pass?.forward||[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
+  let right=pass?.right||[cos(yaw),0,sin(yaw)],up=pass?.up||cross(right,forward);
+  if(flight?.leveling){
+    const a=flight.leveling.roll*(1-smooth(flight.leveling.t));
+    right=add(mul(right,cos(a)),up,sin(a));up=cross(right,forward);
+  }
   const offX=w*(s.flight?.offX||0),offY=h*(s.flight?.offY||0);
   function project(p){
     const delta=add(p,eye,-1),depth=dot(forward,delta);
@@ -2038,6 +2138,7 @@ function moonTargetHeight(f){
   return moonField.grid?f.riseTo:min(160,f.riseTo);
 }
 function moonInMotion(s){
+  if(journey.active&&visit.walk===s)return !journey.paused;
   if(s.sortie)return !s.info&&!s.sortie.paused;
   if(s.reel)return s.reel.playing&&!s.info&&!s.reel.notes;
   const f=s.flight;
@@ -2172,7 +2273,9 @@ function moonSource(s){
 function moonCaption(s){
   const data=moonSource(s);
   const def=moonInsetForView(s);
-  const label=def&&moonActiveInset(s)?.def===def?def.source:'';
+  const r=nacView(s);
+  const label=r&&nacWeight(r)>.45?'LROC NAC':
+    def&&moonActiveInset(s)?.def===def&&(data==='LOLA'||r)?def.source:'';
   const note=(label|| (data==='LOLA'&&!moonNativeAt(s.world.point)?'LOLA overview':data))+(s.flight?' · Simulated flight':' · Simulated detail');
   if(s.world?.outside&&!s.flight){
     const d=s.world.selected?.feature;
@@ -2198,7 +2301,9 @@ function moonUpdateSite(s){
   const area=source==='LOLA'?'':'LROC stereo terrain · '+s.ground.field.step+' m per pixel at '+s.site.name+'. ';
   const layer=moonActiveInset(s),region=layer&&moonInsetForView(s)===layer.def?layer.def:null;
   const sourceNote=region?(region.pole?'The polar inset uses adjusted LOLA terrain at 80 m spacing. ':
-    region.name+' uses SLDEM2015 at 256 samples per degree and LROC reflectance at 566 nm. ')+
+    region.name+' uses SLDEM2015 at '+(region.ppd||256)+' samples per degree'+
+      (region.band?' and LROC reflectance at 566 nm. ':'. '))+
+    (layer.nac?'The landing approach adds LROC NAC stereo terrain at '+layer.nac.step+' m spacing. ':'')+
     'Local ridge shadows, light and camera exposure are simulated. ':'';
   $('#walk-resolution').textContent=area+sourceNote+
     'LOLA global terrain loads by region, starting with a 2-sample-per-degree overview (about 15 km at the equator). Detailed sectors have 16 samples per degree (about 1.9 km). Ground texture, small craters and rocks between surveys are simulated.';
@@ -2260,6 +2365,7 @@ function moonPower(s,delta){
 function moonBrake(s){
   if(!s.flight)return;
   const f=s.flight;
+  if(f.ascent)alignLunarCamera(s);
   if(s.planet&&f.mode==='route'){
     f.step=max(f.step,min(flightGear(f.height),floor(Math.log(max(1,f.height*.68)/8)/Math.log(5))));
     f.target=null;f.show=null;f.path=null;f.approach=null;
@@ -2304,6 +2410,7 @@ function moonPadPitch(pitch,range,h){
 }
 function moonDirect(s,i,circle=false){
   if(!moonField.grid)return;
+  if(s.flight?.ascent)moonBrake(s);
   const f=moonStart(s),p=s.world.point;
   const site=Number.isInteger(i)?i:-1;
   const center=moonDestination(i);
@@ -2358,6 +2465,8 @@ function moonAutopilot(s,dt){
 function moonFly(s,dt){
   const f=s.flight;
   if(!f||s.info||f.paused)return;
+  if(f.ascent){advanceLunarReturn(s,dt);return}
+  if(f.moonAlign)releaseLunarLens(s,dt);
   if(f.mode==='route')moonAutopilot(s,dt);
   else if(f.mode==='survey')moonSurveyPose(s,dt);
   else if(f.mode==='down'){
@@ -2406,7 +2515,7 @@ function moonFly(s,dt){
     f.speed=moving?lerp(f.speed,requested,k):0;
     const p=s.world.point;
     s.yaw=shortAngle(s.yaw+dir('arrowright','arrowleft')*dt*1.46/s.zoom);
-    s.tilt=clamp(s.tilt+dir('arrowup','arrowdown')*dt*1.24/s.zoom,-1.51,1.5);
+    s.tilt=clamp(s.tilt+dir('arrowup','arrowdown')*dt*1.24/s.zoom,min(s.tilt,-1.51),1.5);
     if(f.speed){
       const d=f.speed*dt;
       const next=moonAdvance(p,s.yaw,right*d/mag,forward*d/mag);
@@ -2466,6 +2575,16 @@ function moonFlightColor(){
   }
   return {w:preview.w,h:preview.h,data:preview.rgba};
 }
+// Share the regolith response across the airborne and near-ground
+// passes. A new set of vertices should not change exposure on approach.
+const lunarSoilLight=`
+    vec3 regolith(float incidence,float grazing,float phase,float lightPath,float cover){
+      float light=incidence/(.65+incidence+.43*max(.045,grazing));
+      float back=pow(max(0.,phase),15.);
+      float crater=clamp(.65+1.6*incidence,0.,1.);
+      vec3 ambient=vec3(.105,.114,.132)*(.44+.56*crater)*cover;
+      return ambient+vec3(.99,.945,.89)*sqrt(light)*lightPath*(1.+.36*back);
+    }`;
 function makeMoonAir(gl,program,grain){
   const maxTexture=gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const tile=gl.TEXTURE_2D;
@@ -2489,6 +2608,16 @@ function makeMoonAir(gl,program,grain){
     }
     float unpackHeight(vec2 rg){
       return dot(rg,vec2(127.5,32640.))-16384.;
+    }
+    uniform highp sampler2D stereoMap;
+    uniform vec4 footprint,datum;
+    uniform vec2 alignment;
+    float stereoWeight(vec2 p){
+      vec2 d=min(p,1.-p);
+      return datum.z*smoothstep(.003,.193,min(d.x,d.y));
+    }
+    float stereoHeight(vec2 p){
+      return datum.x+datum.y*unpackHeight(textureLod(stereoMap,p,0.).rg);
     }
     float pageHeight(vec2 uv){
       vec2 xy=vec2(fract(uv.x),clamp(uv.y,0.,1.))*vec2(5760.,2880.);
@@ -2516,11 +2645,12 @@ function makeMoonAir(gl,program,grain){
     precision highp float;
     layout(location=0) in vec3 spoke;
     uniform vec3 right,up,forward;
-    uniform vec2 lens;
+    uniform vec2 lens,center;
     uniform vec2 heading;
     uniform float sweep;
     out vec3 position;
     out vec3 unitMoon;
+    out vec2 landingUV;
     `+common+`
     void main(){
       vec2 az=spoke.xy;
@@ -2532,24 +2662,32 @@ function makeMoonAir(gl,program,grain){
       float ca=cos(a),sa=sin(a);
       unitMoon=upward*ca+(east*az.x+south*az.y)*sa;
       float h=mappedHeight(unitMoon);
+      landingUV=vec2(0.);
+      if(datum.z>0.){
+        vec2 d=mat2(alignment.x,alignment.y,-alignment.y,alignment.x)*az*(R*sa);
+        landingUV=footprint.xy+d*footprint.zw;
+        float w=stereoWeight(landingUV);
+        if(w>0.)h=mix(h,stereoHeight(landingUV),w);
+      }
       float m=sin(a*.5);
       float radius=(R+h)*sa;
       position=vec3(az.x*radius,(h-base)-2.*(R+h)*m*m,az.y*radius);
       vec3 v=position-vec3(0.,altitude,0.);
       float z=dot(forward,v);
-      gl_Position=vec4(lens*vec2(dot(right,v),dot(up,v)),z-max(1.,altitude*.015),z);
+      gl_Position=vec4(lens*vec2(dot(right,v),dot(up,v))+center*z,z-max(1.,altitude*.015),z);
     }`;
   const fs=`#version 300 es
     precision highp float;
     in vec3 position;
     in vec3 unitMoon;
+    in vec2 landingUV;
     out vec4 color;
     uniform sampler2D mosaic,grain,reflectance,penumbra,skyline;
     uniform bool hasColor,hasAlbedo,eclipsed;
     uniform mat3 shadowAxes;
     uniform vec4 offset;
     uniform vec3 sun;
-    `+common+`
+    `+common+lunarSoilLight+`
     // Project regolith on all three axes. One oblique projection turns
     // into streaks along an entire great circle as the ground turns.
     float grit(vec3 v,vec3 blend){
@@ -2582,9 +2720,24 @@ function makeMoonAir(gl,program,grain){
         definition=patchStrength(p)*mix(1.,collar,smoothstep(6000.,37000.,altitude));
         if(definition>0.)visible=textureLod(skyline,p,0.).r;
         if(definition>0.){
-          float pitch=cropRegion.z<0.?80.:118.;
+          float pitch=patchSpacing();
           float span=clamp(footprint*.55/pitch,.84,6.);
           slope=mix(slope,patchSlope(n,e,southward,p,span),definition);
+        }
+      }
+      if(datum.z>0.){
+        float w=stereoWeight(landingUV);
+        if(w>0.){
+          // Adjust the finite difference to the footprint of a pixel.
+          // The approaching camera reveals shorter baselines gradually.
+          float m=max(length(dFdx(position)),length(dFdy(position)));
+          float span=clamp(.57*m,.83*datum.w,5.*datum.w);
+          vec2 u=vec2(span*footprint.z,0.),v=vec2(0.,span*footprint.w);
+          float a=stereoHeight(landingUV+u)-stereoHeight(landingUV-u);
+          float b=stereoHeight(landingUV+v)-stereoHeight(landingUV-v);
+          vec2 local=mat2(alignment.x,-alignment.y,alignment.y,alignment.x)*vec2(a,b);
+          slope=mix(slope,(east*local.x+south*local.y)/(2.*span),w);
+          definition=max(definition,w);
         }
       }
       vec3 normal=normalize(n-slope);
@@ -2636,6 +2789,14 @@ function makeMoonAir(gl,program,grain){
         if(peak>.68)exposed*=(.68+.31*(1.-exp((.68-peak)/.31)))/peak;
       }
       if(telephoto)exposed=mix(exposed,min(exposed,vec3(.8))+.2*(1.-exp(-5.*max(vec3(0.),exposed-.8))),region);
+      if(datum.z>0.&&altitude<4400.){
+        vec3 look=normalize(vec3(0.,altitude,0.)-position);
+        vec3 view=east*look.x+upward*look.y+south*look.z;
+        float a=1.-smoothstep(log(340.),log(4400.),log(altitude));
+        float lightPath=1.-definition*(1.-visible);
+        vec3 soil=regolith(L,dot(normal,view),dot(view,sun),lightPath,1.);
+        exposed=mix(exposed,soil*grainLight,a);
+      }
       if(eclipsed){
         vec3 a=n*shadowAxes;
         float k=1.-offset.w*a.z;
@@ -2647,8 +2808,9 @@ function makeMoonAir(gl,program,grain){
       color=vec4(exposed,1.);
     }`;
   const u=program(vs,fs,['east','upward','south','right','up','forward','altitude','base','sweep',
-    'lens','relief','mosaic','grain','hasColor','area','telephoto','heading','reflectance','hasAlbedo','orbitalMap','region',
-    'penumbra','eclipsed','shadowAxes','offset','pageTable','heights','paged','cropRegion','skyline']);
+    'lens','center','relief','mosaic','grain','hasColor','area','telephoto','heading','reflectance','hasAlbedo','orbitalMap','region',
+    'penumbra','eclipsed','shadowAxes','offset','pageTable','heights','paged','cropRegion','skyline',
+    'stereoMap','datum','alignment','footprint']);
   function geometry({vertices,indices}){
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
@@ -2657,7 +2819,7 @@ function makeMoonAir(gl,program,grain){
     return {vao,count:indices.length,type:indices.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT};
   }
   const grid=geometry(moonFlightGrid());
-  let sector,patch,band,shadow,lastRamp,orbitField,heightField,colorField;
+  let sector,patch,band,shadow,lastRamp,orbitField,heightField,colorField,stereo,stereoField;
   function tex(){
     const t=gl.createTexture();gl.bindTexture(tile,t);
     gl.texParameteri(tile,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -2678,7 +2840,7 @@ function makeMoonAir(gl,program,grain){
   let painted=false,background,skyline,mask,revision;
   const pages={};
   return (s,c)=>{
-    const p=s.world.point,h=s.flight.height+1.66;
+    const p=s.world.point,h=c.lunarHeight??(s.flight.height+1.66);
     const horizon=Math.acos(moonRadius/(moonRadius+h));
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,gl.canvas.width,gl.canvas.height);
@@ -2746,11 +2908,25 @@ function makeMoonAir(gl,program,grain){
     bindMoonPages(gl,pages,stream);
     gl.uniform1i(u.pageTable,6);gl.uniform1i(u.heights,7);
     gl.uniform1i(u.paged,stream?1:0);
+    gl.activeTexture(gl.TEXTURE9);
+    const nac=nacView(s);
+    if(nac){
+      const {a,u:x,v:y,k,cos,sin}=nac;
+      if(stereoField!==a.samples){
+        stereo=heightTexture(a.samples,a.n,a.n,stereo);
+        gl.texParameteri(tile,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        stereoField=a.samples;
+      }
+      gl.uniform4f(u.footprint,(x+.5)/a.n,(y+.5)/a.n,1/(a.n*a.dx),1/(a.n*a.step));
+      gl.uniform4f(u.datum,a.base,a.unit*2,k,a.step);
+      gl.uniform2f(u.alignment,cos,sin);
+    }else gl.uniform4f(u.datum,0,0,0,0);
+    gl.bindTexture(tile,nac?stereo:color);gl.uniform1i(u.stereoMap,9);
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(tile,skyline||color);gl.uniform1i(u.skyline,8);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(tile,tele||inset?patch:terrain);gl.uniform1i(u.area,3);
     if(!inset)gl.uniform4f(u.cropRegion,0,0,0,0);
     else if(inset.pole)gl.uniform4f(u.cropRegion,0,0,-1,-1);
-    else gl.uniform4f(u.cropRegion,inset.west+180,90-inset.north,inset.w/256,inset.h/256);
+    else gl.uniform4f(u.cropRegion,inset.west+180,90-inset.north,inset.w/(inset.ppd||256),inset.h/(inset.ppd||256));
     gl.uniform1i(u.orbitalMap,cropped?1:0);
     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(tile,band||color);gl.uniform1i(u.reflectance,4);
     gl.uniform1i(u.hasAlbedo,albedo?1:0);
@@ -2786,9 +2962,11 @@ function makeMoonAir(gl,program,grain){
     for(const k of ['right','up','forward'])gl.uniform3fv(u[k],c[k]);
     gl.uniform3fv(u.sun,sunlight);gl.uniform3fv(u.east,p.e);
     gl.uniform3fv(u.upward,p.n);gl.uniform3fv(u.south,p.s);
-    gl.uniform1f(u.altitude,h);gl.uniform1f(u.base,skyElevation(p.lat,p.lon));
+    const base=skyElevation(p.lat,p.lon);
+    gl.uniform1f(u.altitude,h);gl.uniform1f(u.base,nac?nacBase(nac,base):base);
     gl.uniform1f(u.sweep,tele?horizon*1.25+.048:Math.log1p((horizon*1.25+.048)*moonRadius/h));
     gl.uniform2f(u.lens,2*c.focal/c.w,2*c.focal/c.h);
+    gl.uniform2f(u.center,2*(c.offX||0)/c.w,-2*(c.offY||0)/c.h);
     gl.drawElements(gl.TRIANGLES,mesh.count,mesh.type,0);gl.activeTexture(gl.TEXTURE0);
     return true;
   };
@@ -2801,17 +2979,20 @@ function moonAirPixels(s,c,w,h){
     return riseStripPixels(s,c,w,h);
   }
   const p=s.world.point,S=moonGlobalSun(s),e=p.e,n=p.n,v=p.s,R=moonRadius;
-  const layer=moonActiveInset(s),shade=layer&&moonInsetShade(layer,S),pixel=[0,0];
+  const layer=moonActiveInset(s),shade=layer&&moonInsetShade(layer,S),pixel=[0,0,0];
+  const nac=nacView(s),stereo=[0],landing=!!layer?.def.site||!!nac;
+  const sampleWidth=layer?.def.site?moonRadius*RAD/layer.def.ppd:0;
   const target=s.flight.mode==='survey'&&s.flight.sweep?.center;
   const shift=layer&&target?moonElevation(p.lat,p.lon)-moonElevation(target.lat,target.lon):0;
-  const a=max(.01,s.flight.height+1.66+shift),r=R+a,d=a*(2*R+a);
+  const a=max(.01,(c.lunarHeight??(s.flight.height+1.66))+shift),r=R+a,d=a*(2*R+a);
   const height=layer?moonWorldElevation:skyElevation;
   const image=new Uint8ClampedArray(w*h*4),field=moonFlightColor(),color=field?.data;
   const mw=field?.w||1,mh=field?.h||1;
   const path=orbitalEclipse(s.skyPose);
   const f=c.focal*w/c.w,step=1/16;
+  const cx=w*(.5+(c.offX||0)/c.w),cy=h*(.5+(c.offY||0)/c.h);
   for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++,k+=4){
-    const u=(i+.5-w*.5)/f,b=(h*.5-j-.5)/f;
+    const u=(i+.5-cx)/f,b=(cy-j-.5)/f;
     const right=c.forward[0]+u*c.right[0]+b*c.up[0];
     const down=-(c.forward[1]+u*c.right[1]+b*c.up[1]);
     const ahead=c.forward[2]+u*c.right[2]+b*c.up[2];
@@ -2820,19 +3001,29 @@ function moonAirPixels(s,c,w,h){
     const dist=d/(r*down+sqrt(disc)),dx=right*dist/R,dy=(r-down*dist)/R,dz=ahead*dist/R;
     const x=e[0]*dx+n[0]*dy+v[0]*dz,y=n[1]*dy+v[1]*dz,z=e[2]*dx+n[2]*dy+v[2]*dz;
     const lon=Math.atan2(x,z)/RAD,lat=Math.asin(clamp(y,-1,1))/RAD;
-    const weight=layer?moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel):0;
+    // Ease in only the terrain a screen pixel can resolve. Relight
+    // one common albedo map across both sides of the crop boundary.
+    const cells=sampleWidth?dist/(sampleWidth*f):0;
+    const weight=layer&&cells<4?moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel,
+      max(1,cells*.72))*(1-smooth((cells-1)/3)):0;
+    const local=nac?nacPixel(nac,S,R*dx,R*dz,stereo)*(1-smooth((dist/(nac.a.step*f)-1)/4)):0;
     const grit=.953+.094*walkSeed(floor(lon*920),floor(lat*920));
     const index=path?orbitalLightIndex(path,x,y,z):0;
-    if(weight===1){
+    if(weight===1&&!landing){
       for(let m=0;m<3;m++)image[k+m]=(pixel[0]*grit+1-m)*(path?path.lut[index+m]/255:1);
       image[k+3]=255;
       continue;
     }
-    const gx=height(lat,lon+step)-height(lat,lon-step);
-    const gz=height(lat-step,lon)-height(lat+step,lon);
-    const ct=max(.055,sqrt(max(0,1-y*y)));
-    const slope=(gx*(z*S[0]-x*S[2])/(ct*ct)+gz*((x*S[0]+z*S[2])*y/ct-ct*S[1]))/3790;
-    const light=clamp(.18+sqrt(max(0,S[0]*x+S[1]*y+S[2]*z-slope))-.62*slope,.16,1.42);
+    let light=pixel[2];
+    if(weight<1&&local<1){
+      const gx=height(lat,lon+step)-height(lat,lon-step);
+      const gz=height(lat-step,lon)-height(lat+step,lon);
+      const ct=max(.055,sqrt(max(0,1-y*y)));
+      const slope=(gx*(z*S[0]-x*S[2])/(ct*ct)+gz*((x*S[0]+z*S[2])*y/ct-ct*S[1]))/3790;
+      light=clamp(.18+sqrt(max(0,S[0]*x+S[1]*y+S[2]*z-slope))-.62*slope,.16,1.42);
+      if(weight&&landing)light=lerp(light,pixel[2],weight);
+    }
+    if(local)light=lerp(light,stereo[0],local);
     const tx=(lon+180)*mw/360-.5,ty=clamp((90-lat)*mh/180-.5,0,mh-1);
     const ix=floor(tx),iy=floor(ty),sx=tx-ix,sy=ty-iy;
     const l=4*((ix&(mw-1))+mw*iy),r0=4*(((ix+1)&(mw-1))+mw*iy);
@@ -2840,7 +3031,7 @@ function moonAirPixels(s,c,w,h){
     for(let m=0;m<3;m++){
       const tone=color?lerp(lerp(color[l+m],color[r0+m],sx),lerp(color[l+row+m],color[r0+row+m],sx),sy):160-m*8;
       const level=10+(102+tone*.52)*light*grit;
-      image[k+m]=(weight?lerp(level,pixel[0]*grit+1-m,weight):level)*(path?path.lut[index+m]/255:1);
+      image[k+m]=(weight&&!landing?lerp(level,pixel[0]*grit+1-m,weight):level)*(path?path.lut[index+m]/255:1);
     }
     image[k+3]=255;
   }
@@ -2851,6 +3042,7 @@ function moonAirLayer(s,c,sky,world){
   const mix=s.planet?smooth((height-fieldBlend)/(fieldOrbit-fieldBlend)):
     smooth((height-moonHandoff*.53)/(moonHandoff*.47));
   if(!mix)return 0;
+  if(s.flight?.lunarLens)c=moonOrbitCamera(s,c);
   const hardware=walkDevice&&walkDevice(s,c,true);
   world.hidden=!hardware;
   if(hardware){
@@ -2861,7 +3053,9 @@ function moonAirLayer(s,c,sky,world){
     const w=photo?world.width:round(W*scale),h=photo?world.height:round(H*scale);
     if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
     const ctx=cv.getContext('2d'),image=ctx.createImageData(w,h);
-    image.data.set(s.planet?orbitPixels(s,c,w,h):moonAirPixels(s,c,w,h));ctx.putImageData(image,0,0);
+    image.data.set(s.planet?orbitPixels(s,c,w,h):moonAirPixels(s,c,w,h));
+    if(c.satellite)drawSoftwarePhobos(image.data,c,w,h);
+    ctx.putImageData(image,0,0);
     sky.drawImage(cv,0,0,W,H);
   }
   return mix;
@@ -2929,6 +3123,7 @@ function moonLift(s){
   if(s.restoring||s.drop||s.info)return;
   if(s.retryPosition){moonRestoreLink(s,s.retryPosition);return}
   if(s.pending){s.pending=null;dirty=true;return}
+  if(s.flight?.ascent){endWalk();return}
   if(s.flight){
     if(s.flight.mode==='survey')moonDirect(s,s.flight.sweep.center);
     else if(s.flight.mode==='down')moonBrake(s);
@@ -2947,7 +3142,7 @@ function moonLift(s){
 function moonPause(s){
   const f=s.flight;
   if(!f)return;
-  if(f.mode==='route'||f.mode==='survey')f.paused=!f.paused;
+  if(f.mode==='route'||f.mode==='survey'||f.mode==='ascent')f.paused=!f.paused;
   else if(f.mode==='free')f.cruise=!f.cruise;
   else moonBrake(s);
   dirty=true;save();
@@ -2964,7 +3159,7 @@ function moonFlightKey(s,e,k){
   if(k==='+'||k==='='||k==='-'||k==='['||k===']'){
     e.preventDefault();
     const sign=k==='-'||k==='['?-1:1;
-    if(f.mode==='route'||f.mode==='survey')f.rate=clamp(f.rate*2**sign,.5,4);
+    if(f.mode==='route'||f.mode==='survey'||f.mode==='ascent')f.rate=clamp(f.rate*2**sign,.5,4);
     else moonPower(s,sign);
     dirty=true;save();return true;
   }
@@ -3038,7 +3233,7 @@ function moonAdjustAltitude(s,dir){
 }
 function moonVelocity(speed){return moonRange(speed)+'/s'}
 function moonFlightReadout(s){
-  const f=s.flight,auto=f.mode==='route'||f.mode==='survey',free=f.mode==='free';
+  const f=s.flight,auto=f.mode==='route'||f.mode==='survey'||f.mode==='ascent',free=f.mode==='free';
   const height=f.approach&&f.height>0&&f.height<5?(f.height<.05?'<0.1':f.height.toFixed(1))+' m':moonRange(f.height);
   $('#moon-height').textContent=height+' up';
   $('#moon-speed').title=f.approach?'Vertical speed':'Ground speed';
@@ -3058,7 +3253,11 @@ function moonFlightReadout(s){
     $('#moon-pace').textContent=moonVelocity(moonSpeeds[f.step]);
     $('#moon-cruise').textContent=f.cruise?'Hover':'Cruise';
     $('#moon-cruise').setAttribute('aria-pressed',f.cruise);
-    if(s.planet){label.textContent=expeditionCoords(s);return}
+    if(s.planet){
+      const km=s.planet.satellite?flybyRange(s):Infinity;
+      label.textContent=km<300?'Phobos center · '+km.toFixed(1)+' km':expeditionCoords(s);
+      return;
+    }
     const waiting=!moonField.grid&&(s.edge||f.height>=160&&f.riseTo>160);
     label.textContent=waiting?(moonField.failed?'Retry in Moon map':moonLoadingLabel()):moonCoords(s.world.point);
   }else{
@@ -3067,6 +3266,7 @@ function moonFlightReadout(s){
     $('#moon-pause').textContent=f.paused?'Resume':'Pause';
     $('#moon-rate').textContent=f.rate+'×';
     if(s.planet){label.textContent=tripReadout(f);return}
+    if(f.ascent){label.textContent='Return to orbit';return}
     const target=moonPinTitle(s.world.selected);
     if(f.mode==='survey'){label.textContent=target+' · Flyover';return}
     const d=moonLeg(s.world.point,f.leg.q).length;
@@ -3094,7 +3294,7 @@ function moonHud(s,c,p){
   if(s.info==='moon')moonPlanHud(s);
   if(!open)return;
   if(s.world?.outside||f)moonCaption(s);
-  $('#moon-lift span').textContent=f?f.mode==='down'?'Hover':f.mode==='survey'?'Land at target':'Land here':
+  $('#moon-lift span').textContent=f?.ascent?'Return now':f?f.mode==='down'?'Hover':f.mode==='survey'?'Land at target':'Land here':
     s.retryPosition?'Retry location':s.pending?'Cancel':s.mapError?'Retry':'Take off';
   $('#moon-lift').classList.toggle('land',!!f&&f.mode!=='down');
   if(s.mapError&&!s.retryPosition&&!moonField.failed)s.mapError=false;
@@ -4940,7 +5140,10 @@ function reelHud(s){
 // The event clock operates independently of surface and flight motion.
 // Shared links always reopen at a still frame.
 function walkClock(s){
-  if(s.planet?.id==='proxima-b'){alienFlare(s);return}
+  if(s.planet?.id==='proxima-b'){
+    if(polarControl(s))toggleLights(s);else alienFlare(s);
+    return;
+  }
   if(s.planet){nextExpeditionLight(s);return}
   if(!s.epoch){
     // Choosing another preset restores local morning, noon or evening.
@@ -5684,7 +5887,9 @@ function walkHash(){
   const portrait=s.exterior?'&camera=suit&pose='+pack([s.exterior.face,s.exterior.tilt,s.exterior.zoom]):s.portrait?'&camera=rover':s.driving&&s.follow?'&camera=follow':'';
   const anchor=!s.epoch&&s.flight?.mode!=='survey'&&(s.sunAnchor!=null||s.flight?.mode==='route')?
     '&meridian='+(+moonSunMeridian(s).toFixed(8)):'';
-  const hd=s.inset?.enabled&&!s.inset.failed?'&hd='+s.inset.def.id:'';
+  // A grounded bookmark opens on the walking grid. Keep a user's
+  // explicit HD choice, but avoid a repeat approach download on foot.
+  const hd=s.inset?.enabled&&!s.inset.failed&&(!s.inset.automatic||s.flight||s.world?.outside)?'&hd='+s.inset.def.id:'';
   const atlas=lamp+greetingHash(s)+anchor+hd+(s.info==='moon'&&s.mapChoice?.feature?'&atlas='+s.mapChoice.feature.id:'')+moonSurveyHash(s);
   const epoch=s.epoch?'&sky='+s.epoch.name+','+Number(s.epoch.t.toFixed(3)):'';
   if(s.world&&(s.flight||s.world.outside)){
@@ -5767,8 +5972,9 @@ function landAtSite(h,findRover=false){
       Object.assign(s.rover,{x:b[0],z:b[1],heading:shortAngle(b[2]),revision:1,trail:[[b[0],b[1]]]});
     }
     if(a?.length===7&&a.every(Number.isFinite)&&hypot(a[0],a[1])<=walkLimit+.01){
-      s.x=a[0];s.z=a[1];s.yaw=shortAngle(a[2]);s.tilt=clamp(a[3],-1.52,1.52);
-      s.zoom=clamp(a[4],1,7);walkSun(s,clamp(round(a[5]),0,2));s.target=clamp(round(a[6]),0,s.waypoint?3:2);
+      const air=Number(h.get('glide')?.split(',')[2])>=moonHandoff;
+      s.x=a[0];s.z=a[1];s.yaw=shortAngle(a[2]);s.tilt=clamp(a[3],air?-PI/2:-1.52,1.52);
+      s.zoom=clamp(a[4],air?.24:1,7);walkSun(s,clamp(round(a[5]),0,2));s.target=clamp(round(a[6]),0,s.waypoint?3:2);
       walkBound(s);s.trail=[[s.x,s.z]];
       if(s.index===2&&h.get('camera')==='rover'){
         s.portrait=true;s.bootView={yaw:s.spawn.yaw,tilt:s.spawn.tilt,zoom:1};if(s.target===1)s.target=0;
@@ -5841,6 +6047,7 @@ function liftWalk(){
   if(s.planet&&!s.air&&!s.instrument&&!s.sortie&&!s.transit&&!s.sunWatch&&!s.depot){
     riseFromPlanet(s);return;
   }
+  if(s.longFlight&&moonField.grid&&!s.epoch&&!s.air){launchLunarReturn(s);return}
   s.lifting=true;s.drop=.00001;s.zoom=1;s.air=s.vy=0;dirty=true;
 }
 function skipWalkFlight(){
@@ -5992,13 +6199,13 @@ function walkRange(s,o){
   return (r<10?r.toFixed(1):round(r))+' m';
 }
 function walkMagnify(s,value){
-  if(s.flight?.approach){
+  if(s.flight?.approach||s.flight?.ascent){
     // Releasing the automatic controls clears all pointer state. Keep
     // both fingers for the rest of this same pinch gesture.
     const fingers=s.touches&&new Map(s.touches);
     moonBrake(s);s.touches=fingers;
   }
-  const air=s.planet&&s.flight?.mode==='free';
+  const air=(s.planet||moonAirspace(s))&&s.flight?.mode==='free';
   s.look=null;s.zoom=clamp(value,air?.24:1,s.reel?38:air?8:7);
   if(s.reel?.lock&&s.skyPose)aimSky(s);
   dirty=true;save();
@@ -6063,6 +6270,7 @@ function walkKey(e,k){
   dirty=true;save();
 }
 function advanceWalk(s,dt){
+  if(s.navcam){navAdvance(s.navcam,dt);return}
   if(s.dust?.count)settleDust(s,dt);
   if(s.touchdown)settleSuit(s,dt);
   if(s.transit){advancePhobos(s,dt);return}
@@ -6072,6 +6280,7 @@ function advanceWalk(s,dt){
     if(!s.info)sampleAttention(s,dt);
   }
   if(s.greeting)waveStep(s,dt);
+  if(s.planet?.lights)advanceLights(s,dt);
   if(s.planet?.flare)advanceFlare(s,dt);
   if(s.sortie&&!s.info){advanceSortie(s,dt);if(s.flight)return}
   if(s.planet&&s.flight){if(!s.info)expeditionFly(s,dt);return}
@@ -6186,6 +6395,7 @@ function initWalk(){
     s.stickPointer=null;s.stick=[0,0];$('#walk-stick i').style.transform='';
   };
   glass.onwheel=e=>{
+    if(journey.active)endJourney();
     const s=visit.walk;if(!s||s.info||s.drop||s.restoring)return;
     if(s.reel&&(s.reel.waiting||s.reel.error||s.reel.remote||s.reel.notes||s.reel.transfer))return;
     if(s.route)releaseWalk(s);
@@ -6196,6 +6406,7 @@ function initWalk(){
     return max(2,hypot(a.x-b.x,a.y-b.y));
   };
   glass.onpointerdown=e=>{
+    if(journey.active)endJourney();
     const s=visit.walk;if(!s||e.button!==0||s.drop||s.restoring)return;
     if(s.transit){s.clean=false;dirty=true;return}
     if(s.reel?.notes){skyNotes(s,false);return}
@@ -6319,6 +6530,9 @@ function initLandingPicker(){
     $('#walk-now').setAttribute('aria-pressed',!fly);
     $('#walk-fly').setAttribute('aria-pressed',fly);
   }
+  for(const route of ['mars','proxima']){
+    $('#pick-'+route+'-flight').onclick=()=>{picker.close();requestLandingFlight(route)};
+  }
   $('#walk-now').onclick=()=>choose(false);
   $('#walk-fly').onclick=()=>choose(true);
   $('#walk-pick').onclick=()=>{
@@ -6355,6 +6569,10 @@ function initLandingPicker(){
     };
   }
   lunarSites.forEach(site=>{
+    $('#pick-'+site.id+'-flight').onclick=()=>{
+      picker.close();
+      requestLandingFlight('moon',new URLSearchParams({site:site.id}));
+    };
     $('#land-'+site.id).onclick=()=>{
       picker.close();
       if(fly&&!still){requestWalk(false,site);return}

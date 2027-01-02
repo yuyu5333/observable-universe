@@ -312,17 +312,18 @@ function paintMarsTones(gl,u,s){
 // transferring every elevation between the distant mesh vertices.
 // These fields are deliberately separate from the complete map cache.
 const approachWindows={
+  'jezero-rings-flight':{index:0,samples:238040,x:432,y:416,fine:true},
   'jezero-rings':{index:0,samples:177799,x:432,y:416},
   'jezero-rings-4':{index:4,samples:166734,x:128,y:32},
   'jezero-rings-7':{index:7,samples:280007,x:768,y:896}
 };
 function decodeApproach(bytes,key='jezero-rings'){
-  const {index,samples,x,y}=approachWindows[key],tile=jezeroTiles[index];
+  const {index,samples,x,y,fine}=approachWindows[key],tile=jezeroTiles[index];
   const data=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   const head=4+data.getUint32(0,true);
   const count=data.getUint32(head,true);
   let offset=head+4,k=0;
-  if(count!==samples||bytes.length<offset+98304)throw Error('Incomplete Jezero approach');
+  if(count!==samples||bytes.length<offset+98304+(fine?131072:0))throw Error('Incomplete Jezero approach');
   const values=readMoonRegion(bytes,count,1,1);
   function restore(tile,stride){
     const {w,h}=tile,n=w*h;
@@ -343,11 +344,12 @@ function decodeApproach(bytes,key='jezero-rings'){
     return {field,backup:{wide,stride}};
   }
   const a=restore(jezeroBasin,8),b=restore(marsWindows[0],4);
+  const c=fine?restore(tile,8):null;
   if(k!==values.length)throw Error('Wrong approach sample count');
   const dataDN=bytes.slice(offset,offset+128*128);
   if(dataDN.length!==128*128||dataDN.includes(0))throw Error('Incomplete arrival brightness');
   const patch={cell:{id:'patch',left:tile.left+x,top:tile.top+y,w:128,h:128,step:1},data:dataDN};
-  return {basin:a.field,coarse:b.field,near:a.backup,far:b.backup,patch};
+  return {basin:a.field,coarse:b.field,near:a.backup,far:b.backup,fine:c?.field,inner:c?.backup,patch};
 }
 const approachRequests=new Map();
 function loadApproach(key){
@@ -381,10 +383,13 @@ function marsGround(origin,approach=null){
   const medium=surroundings&&surfaceRegions.get(surroundings.id);
   const full=site&&surfaceRegions.get(surfaceFile(site));
   const chartBasin=region===marsWindows[0]&&surfaceRegions.get('jezero-basin');
-  if(region!==marsWindows[0]||full&&chartBasin)approach=null;
+  if(region!==marsWindows[0]||full&&chartBasin&&(!approach?.fine||surfaceRegions.has('jezero-0')))approach=null;
   const coarse=full||approach?.coarse;
   const basin=chartBasin||approach?.basin;
   const tiles=region===marsWindows[0]?jezeroTiles.map(t=>({...t,data:surfaceRegions.get(surfaceFile(t))})).filter(t=>t.data):[];
+  if(approach?.fine&&!surfaceRegions.has('jezero-0')){
+    tiles.unshift({...jezeroTiles[0],data:approach.fine,backup:approach.inner});
+  }
   const lon0=origin.lon*RAD,lat0=origin.lat*RAD,ct=cos(lat0),st=sin(lat0);
   let fallback=0;
   function sample(x,z,record){
@@ -434,7 +439,7 @@ function marsGround(origin,approach=null){
       for(const t of tiles){
         const edge=min(u-t.left,v-t.top,t.left+1024-u,t.top+1024-v);
         if(edge<=0)continue;
-        const area=jezeroSample(t,t.data,u,v);
+        const area=jezeroSample(t,t.data,u,v,!record&&t.backup);
         if(area==null)continue;
         const weight=smooth(edge/32);
         h=lerp(h,area,weight);if(weight>.5)res=1;
@@ -544,7 +549,7 @@ function expeditionLight(s,index){
   s.sun=[sin(a)*cos(b),sin(b),-cos(a)*cos(b)];
 }
 function expeditionPoint(s){
-  return surfacePosition(s.planet.origin,s.x,s.z);
+  return s.flight?.encounter?.anchor||surfacePosition(s.planet.origin,s.x,s.z);
 }
 function expeditionFit(s){
   const p=s.planet;
@@ -596,6 +601,9 @@ function expeditionModel(p,h,approach){
     const air=readLandingNumbers(h,'agl',2);
     s.x=saved[0];s.z=saved[1];s.yaw=shortAngle(saved[2]);s.light=clamp(round(saved[5]),0,remote?2:3);
     if(air)expeditionAir(s,air[0],air[1]);
+    if(!remote&&savedFlyby(h)&&s.flight?.height>=fieldOrbit&&typeof phobosSurvey!=='undefined'&&phobosSurvey.radii){
+      p.satellite=true;protectFlyby(s);
+    }
     s.tilt=walkPitch(s,saved[3]);s.zoom=clamp(saved[4],air?.24:1,air?8:7);
   }else{
     s.drop=still||h?.get('start')==='ground'?0:1;
@@ -627,10 +635,12 @@ function expeditionHash(s,pack){
   if(s.flight?.show&&s.flight.mode==='route')return '&view=surface&pass='+s.flight.show+'&t='+Number(s.flight.time.toFixed(4))+'&play=0';
   const pair=q=>[+q.lat.toFixed(9),+q.lon.toFixed(9)].join(',');
   if(s.flight?.mode==='rotor')return '&view=surface'+sortieHash(s,pack);
+  const orbit=p.satellite&&s.flight?.height>=fieldOrbit?'&phobos=orbit':'';
   const agl=s.flight?'&agl='+pack([s.flight.height,s.flight.step]):'';
   const suit=s.instrument?inspectionLink(s,pack):s.exterior?'&camera=suit&pose='+pack([s.exterior.face,s.exterior.tilt,s.exterior.zoom]):'';
   return '&view=surface&at='+pair(a)+(o!==a?'&origin='+pair(o):'')+(p.sol?'&sol='+p.sol:'')+
-    '&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,0])+agl+suit+greetingHash(s)+(s.sortie?sortieHash(s,pack):s.depot?depotHash(s):'');
+    '&walk='+pack([s.x,s.z,shortAngle(s.yaw),s.tilt,s.zoom,s.light,0])+agl+orbit+suit+greetingHash(s)+(s.sortie?sortieHash(s,pack):s.depot?depotHash(s):'')+
+    polarHash(s)+(s.navcam?navShare(s.navcam):'');
 }
 function marsRegionalFiles(point){
   const r=marsWindow(point);
@@ -664,7 +674,8 @@ function loadGlobalMars(){
 function enterExpedition(h,arrival=!atlasStarted){
   if(!flags.model||visit.walk||visit.loadingWalk)return;
   visit.playing=false;
-  const local=h&&earlyMarsTiles(h).find(id=>id.startsWith('jezero-rings'));
+  const opening=h?earlyMarsTiles(h):[];
+  const local=opening.find(id=>id.startsWith('jezero-rings'));
   const event=wantsPhobos(h)?phobosPlan(h):null;
   if(event)h=event.params;
   const depot=wantsDepot(h)?depotPlan(h):null;
@@ -701,7 +712,9 @@ function enterExpedition(h,arrival=!atlasStarted){
     else if(show)startPassage(s,show);
     else if(depot)startDepot(s,depot);
     else if(h?.get('descent')==='1')startDescent(s,h);
-    else tripLink(s,h);
+    else if(navcamLink(h)){
+      s.drop=0;requestNavcam(s,h);
+    }else tripLink(s,h);
     save();
   }
   const busy=label=>{
@@ -732,9 +745,14 @@ function enterExpedition(h,arrival=!atlasStarted){
       if(embedded)requests.push(loadGlobalMars());
       Promise.allSettled(requests).then(()=>enter(p));
     };
-    if(local&&files[0]===jezeroTiles[approachWindows[local].index]&&files.length===3&&!embedded&&
-        need.includes(jezeroBasin)&&need.includes(marsWindows[0])&&$('#field-'+local)?.dataset?.map){
-      Promise.all([loadSurfaceTile(files[0]),loadApproach(local)]).then(([,data])=>enter(p,data),()=>{
+    const fresh=files.length===3&&!embedded&&need.includes(jezeroBasin)&&need.includes(marsWindows[0]);
+    if(fresh&&local&&files[0]===jezeroTiles[approachWindows[local].index]&&$('#field-'+local)?.dataset?.map){
+      const fields=[loadApproach(local)];
+      if(opening.includes(marsPreview.id)){
+        loadMarsMaps(false,true);
+        fields.push(loadSurfaceTile(marsPreview));
+      }else if(!approachWindows[local].fine)fields.push(loadSurfaceTile(files[0]));
+      Promise.all(fields).then(([data])=>enter(p,data),()=>{
         if(current())normal();
       });
     }else normal();
@@ -751,7 +769,9 @@ function enterExpedition(h,arrival=!atlasStarted){
 }
 function expeditionStream(s){
   const p=s.planet;
-  if(s.ground.approach&&hypot(s.x,s.z)<96&&(!s.flight||s.flight.mode==='rotor'))return;
+  const patch=s.ground.approach;
+  if(patch&&hypot(s.x,s.z)<(patch.fine?32:96)&&
+      (!s.flight||s.flight.mode==='rotor'||s.flight.approach?.lock&&s.flight.height===0))return;
   if(p.busy){p.recheck=true;return}
   const q=expeditionPoint(s);
   const {files,embedded}=marsRegionList(q,s.flight?.height||0);
@@ -834,7 +854,11 @@ function expeditionFollow(s){
   }
   const returned=p.high&&!high;p.high=high;
   const rotated=expeditionTwist(p.origin,point);
-  const shifted=returned||hypot(s.x,s.z)>4096||p.id==='mars'&&
+  // An instant landing uses the same surveyed grid as a walk from
+  // the rover. Keep its origin fixed while bringing in wider maps.
+  const anchored=returned&&s.flight?.approach?.lock&&p.origin===p.home;
+  if(anchored)s.ground=expeditionGround(p,s.ground.approach);
+  const shifted=returned&&!anchored||hypot(s.x,s.z)>4096||p.id==='mars'&&
     (marsWindow(point)!==s.ground.region||marsSwath(point)!==s.ground.swath||marsDistrict(point)!==s.ground.district);
   if(shifted){
     const before=p.origin,after=point;
@@ -849,7 +873,7 @@ function expeditionFollow(s){
   }
   const twist=shifted?0:rotated,nearPole=abs(twist-(p.twist||0))>.00006;
   p.twist=twist;
-  if(shifted||climbing||nearPole||p.lastX==null||hypot(s.x-p.lastX,s.z-p.lastZ)>12){
+  if(returned||shifted||climbing||nearPole||p.lastX==null||hypot(s.x-p.lastX,s.z-p.lastZ)>12){
     p.lastX=s.x;p.lastZ=s.z;
     if(p.id==='mars'){
       if(s.solar)marsSunAt(s,point);
@@ -862,6 +886,10 @@ function expeditionFollow(s){
 function expeditionFly(s,dt){
   if(s.flight.mode==='route'){followPlanetTrip(s,dt);return}
   const f=s.flight,held=k=>Number(s.keys.has(k));
+  if(f.leveling){
+    if((f.leveling.t+=dt/.96)>=1)f.leveling=null;
+    dirty=true;
+  }
   if(f.recenter){
     const shift=f.recenter,t=clamp((shift.t+=dt)/.34);
     const u=1-smooth(t);
@@ -884,7 +912,8 @@ function expeditionFly(s,dt){
     }
   }else{
     if(climb||pitch)f.lift=null;
-    if(climb)f.riseTo=clamp(f.height+dt*climb*max(5,f.height*.95,moonSpeeds[f.step]*.45),2,expeditionCeiling);
+    const limit=s.planet.satellite?flybyRate(s):Infinity;
+    if(climb)f.riseTo=clamp(f.height+dt*climb*min(limit,max(5,f.height*.95,moonSpeeds[f.step]*.45)),2,expeditionCeiling);
     const wanted=abs(f.height-f.riseTo);
     if(wanted<.001&&!right&&!forward&&!climb&&!pitch&&!turn&&!f.speed&&!s.look)return;
     if(wanted){
@@ -899,15 +928,21 @@ function expeditionFly(s,dt){
     const d=hypot(right,forward);
     f.step=min(f.step,flightGear(f.height));
     const speed=moonSpeeds[f.step]*(held('shift')?3:1);
-    f.speed=min(1,d)*speed;
+    f.speed=min(1,d)*min(speed,limit/(1+f.height/s.planet.origin.radius));
     if(d){
       const step=dt*f.speed/d;
       expeditionAdvance(s,right*step,forward*step);
     }
+    if(s.planet.satellite)protectFlyby(s);
   }
   expeditionFollow(s);dirty=true;save();
 }
 function expeditionKey(s,e,k){
+  if(s.navcam){navKey(s,e,k);return true}
+  if(k==='x'&&!s.drop&&canEnterNavcam(s)){
+    if(!e.repeat)requestNavcam(s);
+    return true;
+  }
   if(s.transit)return phobosKey(s,e,k);
   if(s.depot&&depotKey(s,e,k))return true;
   if(s.flight?.show&&e.target===$('#pass-timeline')&&['arrowleft','arrowright','arrowup','arrowdown','home','end','pageup','pagedown'].includes(k))return true;
@@ -934,6 +969,11 @@ function expeditionKey(s,e,k){
 ;
 /* src/expeditions/console.js */
 'use strict';
+function expeditionLightIcon(name){
+  const badge=$('#walk-light i');
+  if(badge.getAttribute('data-icon')===name)return;
+  badge.setAttribute('data-icon',name);badge.innerHTML=icon(name);
+}
 function expeditionControls(s){
   const active=!!s,alien=s?.planet.id==='proxima-b';
   const word=alien?'Proxima b':active?'Mars':'Moon';
@@ -950,9 +990,11 @@ function expeditionControls(s){
   $('#air-console').hidden=$('#walk-rotor').hidden=true;
   $('#walk-depot').hidden=$('#depot-guide').hidden=$('#tube-view').hidden=true;
   $('#phobos-view').hidden=$('#walk-watch').hidden=$('#watch-play').hidden=true;
+  $('#walk-navcam').hidden=true;$('#walk-navcam').disabled=false;
   $('#walk-depot').disabled=false;
   $('#expedition-panel').hidden=$('#rig-panel').hidden=true;
   const light=$('#walk-light');
+  expeditionLightIcon('dawn');
   light.hidden=false;
   light.removeAttribute('aria-expanded');
   light.removeAttribute('aria-pressed');
@@ -966,6 +1008,7 @@ function expeditionControls(s){
   }
 }
 function leaveExpedition(s,back){
+  if(s.navcam)exitNavcam(s,false);
   $('#walk-load span').textContent='Reading lunar terrain…';
   expeditionControls(null);
   if(s&&back&&s.planet.id==='proxima-b'){
@@ -1067,7 +1110,8 @@ function expeditionHud(s,c,pen){
   $('#walk-site b').textContent=compact?place.replace(' · ','\n'):place;
   const alien=p.id==='proxima-b';
   const subtitle=$('#walk-site small');
-  subtitle.textContent=alien?(p.flare?'Simulated flare':'Simulated world'):(passLabel(s)||(W<=520?'':'Mars · ')+source);
+  const polar=alien&&polarControl(s);
+  subtitle.textContent=alien?(p.flare?'Simulated flare':polar?'Simulated aurora':'Simulated world'):(passLabel(s)||(W<=520?'':'Mars · ')+source);
   if(f?.show==='descent')subtitle.textContent=W<=520?'Simulated flight':'Simulated · Time compressed';
   $('#moon-go').hidden=!open;
   $('#moon-deck').hidden=!open||!f;
@@ -1079,19 +1123,30 @@ function expeditionHud(s,c,pen){
     const light=$('#walk-light');
     light.title=s.solar?'Globe lighting · Simulated solar altitude '+(s.solar.altitude/RAD).toFixed(1)+'° · L':'Change simulated sunlight · L';
   }
-  $('#walk-light span').textContent=alien?(p.flare?'Stop flare':'Flare'):marsLightLabel(s);
+  const toggle=polar?(p.lights.paused?'Play aurora':'Pause aurora'):'';
+  $('#walk-light span').textContent=toggle||(alien?(p.flare?'Stop flare':'Flare'):marsLightLabel(s));
   if(alien){
     const button=$('#walk-light');
-    button.hidden=p.altitude+passDepression(s)<=-proximaRadius()&&!p.flare;
-    button.setAttribute('aria-label',p.flare?'Stop the flare':'Simulate a stellar flare');
-    button.setAttribute('aria-pressed',!!p.flare);
-    button.title=p.flare?'Stop the flare · L':'Simulate a stellar flare · L';
+    button.hidden=polar?still:p.altitude+passDepression(s)<=-proximaRadius()&&!p.flare;
+    const action=toggle||(p.flare?'Stop the flare':'Simulate a stellar flare');
+    expeditionLightIcon(polar?(p.lights.paused?'play':'pause'):'dawn');
+    button.setAttribute('aria-label',action);
+    if(polar)button.removeAttribute('aria-pressed');
+    else button.setAttribute('aria-pressed',!!p.flare);
+    button.title=action+' · L';
   }
   const replay=f?.mode==='rotor',entry=$('#walk-rotor');
   $('#air-console').hidden=!open||!s.sortie||!!s.instrument;
   const watch=!!s.sunWatch;
   $('#walk-watch').hidden=$('#watch-play').hidden=!watch||!open||!!s.instrument;
   if(watch)watchButtons(s);
+  const cam=$('#walk-navcam');
+  cam.hidden=!open||!!s.exterior||!!s.instrument||!canEnterNavcam(s);
+  if(!cam.hidden&&(s.navRetry||s.navLoading)){
+    const live=$('#walk-live');
+    live.hidden=false;
+    live.textContent=s.navRetry?'Select Navcam to retry':'Opening Navcam…';
+  }
   $('#walk-depot').hidden=watch||alien||!!s.sortie||!!f||!!s.instrument||!!s.exterior||!open||!place.startsWith('Jezero');
   $('#walk-depot').textContent=s.depot?'Tube log':'Samples';
   $('#walk-depot').title=s.depot?'Choose a tube or check the sources':'Travel to the Three Forks sample depot';
@@ -1180,6 +1235,7 @@ function expeditionPanel(s,panel){
       '<p>Press G to lift off or land. Q and E control altitude. Use + and − to set speed. Space toggles cruise. N opens the Mars map. Choose Fly here for a time-compressed flight or land instantly. Press Space to pause a flight and steer to take over. R returns to your landing point.</p>'+
       '<p><b>From orbit</b> · Tap a point on the Mars globe and choose Descend. Orbital light uses the simulated Sun from the globe. The model clock stays fixed during exploration. Use L to change the light and P to see nearby terrain at night.</p>'+
       '<p><b>Surveyed terrain</b> · <a href="https://doi.org/10.5066/P9REJ9JN" target="_blank" rel="noopener">USGS HiRISE</a> at Jezero and <a href="https://pds-geosciences.wustl.edu/missions/mgs/megdr.html" target="_blank" rel="noopener">MGS MOLA</a> beyond. Grid spacing differs from measurement accuracy.</p>'+
+      '<p><b>Perseverance Navcam</b> · Select Navcam or press X by the rover on sol 13. Tap two rocks in a real image to estimate their separation. Choose 3D points to orbit the stereo samples. D shows height. Escape returns to your walk.</p>'+
       '<p><b>Three Forks</b> · Choose Samples at Jezero to visit ten sealed sample tubes. Press E nearby to inspect a model and open the real WATSON photos. Tube positions are estimated from rover data.</p>'+
       '<p><b>Ingenuity</b> · Press Y near Jezero to follow the Mars helicopter. The flight log includes 72 routes. At Jezero the soil also uses <a href="https://astrogeology.usgs.gov/search/map/Mars/Mars2020/JEZ_hirise_soc_006_orthoMosaic_25cm_Eqc_latTs0_lon0_first" target="_blank" rel="noopener">orbital brightness</a> where available.</p>'+
       '<p><b>Simulation</b> · Color, rocks, fine relief, sky, light, hardware, walkers and flight. L changes the light. Gravity is modeled at 3.71 m/s².</p>';
@@ -1827,7 +1883,7 @@ function alienLanding(h){
   const yaw=shortAngle(lookHome?Math.atan2(sun[0],-sun[2])-.245:bearing-.246);
   const tilt=light[1]<0?.108:light[1]<.31?.033:.129;
   const view=bArrivalView(home,yaw,tilt);
-  return {id:'proxima-b',site,origin,home,gravity:9.81,...view,burst:0};
+  return {id:'proxima-b',site,origin,home,gravity:9.81,...view,burst:0,lights:polarClock(h)};
 }
 function alienGround(origin){
   const {radius,n,e,s}=origin;
@@ -1907,14 +1963,22 @@ function advanceFlare(s,dt){
 // The planet's pole and orbital phase are unknown. Choose one rotation
 // of the whole celestial sphere, including the Sun, for this scenario.
 const neighborSolarFrame=moonFrame(-5,158);
+const proximaOrigin=sky(proxima.ra,proxima.dec,proxima.ly);
+const sunward=mul(norm(proximaOrigin),-1);
+const proximaEast=norm(cross([0,1,0],sunward));
+const proximaSouth=cross(proximaEast,sunward);
+function rotateSky(v){
+  const frame=neighborSolarFrame;
+  return add(add(mul(frame.e,dot(v,proximaEast)),frame.n,dot(v,sunward)),frame.s,dot(v,proximaSouth));
+}
+function neighborTint(bv){
+  return bv<.11?'#bbd8ff':bv<.5?'#e4f1ff':bv<1.08?'#ffefd7':'#ffc396';
+}
 let neighborRows;
 function neighborStars(){
-  const data=window.STARS;
+  const data=window.STARS||window.FLIGHT_STARS;
   if(neighborRows&&neighborRows.data===data)return neighborRows.rows;
-  const observer=sky(proxima.ra,proxima.dec,proxima.ly);
-  const home=mul(norm(observer),-1);
-  const east=norm(cross([0,1,0],home)),south=cross(east,home);
-  const frame=neighborSolarFrame;
+  const observer=proximaOrigin,frame=neighborSolarFrame;
   const rows=[];
   // Willmer (2018), M_V = 4.81 in the Vega system.
   const sunV=4.81+5*Math.log10(proxima.ly/32.61563777);
@@ -1927,8 +1991,8 @@ function neighborStars(){
       if(range<.05)continue; // Proxima's own HYG entry
       const mag=data[i+3]+5*Math.log10(range/d);
       if(mag>6.55)continue;
-      const v=norm(add(add(mul(frame.e,dot(a,east)),frame.n,dot(a,home)),frame.s,dot(a,south)));
-      const tint=bv<.11?'#bbd8ff':bv<.5?'#e4f1ff':bv<1.08?'#ffefd7':'#ffc396';
+      const v=norm(rotateSky(a));
+      const tint=neighborTint(bv);
       rows.push({v,tint,mag});
     }
   }
@@ -1963,6 +2027,18 @@ function neighborVault(s,c,ctx){
   const upper=airClear(s),red=p.id==='mars';
   const frame=expeditionPoint(s),brightness=red?lerp(.84*(s.solar?.night||0),1,upper):lerp(1-.97*p.day,.98,upper)*(1-p.burst*.91);
   if(brightness<.08)return;
+  if(red&&!window.STARS&&!window.LUNAR_STARS){
+    p.waitingForStars=true;
+    return;
+  }
+  let exposure=1;
+  if(p.waitingForStars&&!still){
+    const now=performance.now();
+    p.starStart??=now;
+    exposure=smooth((now-p.starStart)/520);
+    if(exposure<1)dirty=true;
+    else p.waitingForStars=false;
+  }
   const globe=s.solar&&marsFrame(visit.time);
   const global=d=>{
     const a=add(add(mul(frame.e,d[0]),frame.n,d[1]),frame.s,d[2]);
@@ -1979,7 +2055,7 @@ function neighborVault(s,c,ctx){
     if(x< -7||x>c.w+7||y< -7||y>c.h+7)continue;
     const fade=red?lerp(smooth((dot(v,zenith)-.034)/.245),1,upper):lerp(smooth((dot(v,frame.n)-.042)/(.39-.252*p.night)),1,upper);
     if(!fade)continue;
-    const gain=clamp((6.8-mag)/6.6,0,1.38),a=brightness*(.23+.77*sqrt(gain))*fade;
+    const gain=clamp((6.8-mag)/6.6,0,1.38),a=brightness*exposure*(.23+.77*sqrt(gain))*fade;
     const radius=.36+gain*gain*.91;
     if(gain>.38){
       ctx.globalAlpha=clamp(a*gain*.63);
@@ -1992,14 +2068,14 @@ function neighborVault(s,c,ctx){
 }
 function neighborLabel(s,c,ctx){
   const home=neighborBearing(expeditionPoint(s));
-  if(!s.planet.findSun||home[1]<=0||s.info||!flags.stars||s.clean)return;
+  if(!s.planet.findSun||s.exterior||home[1]<=0||s.info||!flags.stars||s.clean)return;
   const t=c.project(add(c.eye,home));
   if(t.depth<.35||t.x<0||t.y<0||t.x>c.w||t.y>c.h)return;
   ctx.save();
   ctx.strokeStyle='#fff0c6cd';ctx.lineWidth=1.2;
   ctx.beginPath();ctx.arc(t.x,t.y,9,0,TAU);ctx.stroke();
   const x=clamp(t.x,83,c.w-83);
-  const y=t.y>104?t.y-39:t.y+38;
+  const y=t.y>156?t.y-39:t.y+38;
   ctx.textAlign='center';ctx.font='600 13px system-ui';
   ctx.fillStyle='#080e20df';ctx.beginPath();
   ctx.roundRect(x-69,y-16,138,32,12);ctx.fill();
@@ -2007,20 +2083,187 @@ function neighborLabel(s,c,ctx){
   ctx.restore();
 }
 ;
+/* src/expeditions/aurora.js */
+'use strict';
+// A local, imagined auroral oval on the modeled nightside. No magnetic
+// field, atmosphere or auroral measurements are assumed for Proxima b.
+function polarClock(h){
+  const n=Number(h?.get('aurora'));
+  const saved=h?.has('aurora')&&Number.isFinite(n)&&n>=0&&n<120;
+  return {time:saved?n:0,paused:!!saved,carry:0};
+}
+function auroraStrength(s){
+  if(!s.planet?.lights)return 0;
+  return smooth((s.planet.night-.23)/.68)*(1-smooth(((s.flight?.height||0)-5800)/16400));
+}
+function polarControl(s){
+  return !s.planet.flare&&s.planet.altitude+passDepression(s)<=-proximaRadius()&&auroraStrength(s)>.02;
+}
+function advanceLights(s,dt){
+  const clock=s.planet.lights;
+  if(s.flight?.approach||s.info||clock.paused||still||!auroraStrength(s)||s.flight?.paused||document.hidden)return;
+  // Incidental motion can update more slowly than walking or looking.
+  const interval=walkDevice?(min(W,H)<530?1/12:1/18):1/7;
+  clock.carry+=dt;
+  if(clock.carry<interval&&!dirty)return;
+  clock.time=(clock.time+clock.carry)%120;
+  clock.carry=0;dirty=true;
+}
+function toggleLights(s){
+  if(still)return;
+  const clock=s.planet.lights;
+  clock.paused=!clock.paused;
+  if(!clock.paused&&s.flight?.approach)s.flight.approach.skyOffset=clock.time-s.flight.time;
+  clock.carry=0;dirty=true;save();
+}
+function polarHash(s){
+  const clock=s.planet?.lights;
+  return clock?.paused?'&aurora='+(round(clock.time*1000)%120000)/1000:'';
+}
+// Render folded sheets into one periodic angular texture. The sky,
+// the frozen surface and the visor sample the same instant and direction.
+function makeAurora(gl,program){
+  // Split the height as well as the azimuth. A single diagonal over
+  // the full curtain leaves a zipper of bright slivers at each fold.
+  const strips=2048,rows=5;
+  const vertex=`#version 300 es
+    precision highp float;
+    uniform float phase,height;
+    uniform int sheet;
+    out vec4 ray;
+    const float pi=3.141592653589793;
+    void main(){
+      float i=float(gl_VertexID/2),top=float(gl_InstanceID+gl_VertexID%2)/${rows}.;
+      float a=(i/${strips}.-.5)*(2.*pi+.94),s=float(sheet);
+      float w=phase;
+      float drift=a+.04*sin(4.*w+s+.45*sin(2.*a))+.013*sin(5.*a-7.*w);
+      float u=drift+2.23*s;
+      float bend=.107*sin(5.*u+2.*w)+.043*sin(12.*u-3.*w+.8*sin(5.*u))+
+        .013*cos(22.*u+5.*w)+.004*sin(67.*u-4.*w);
+      // A small change in azimuth can fold a distant sheet over itself.
+      float bearing=a+bend;
+      float sweep=.87*sin(u*4.-w)+.61*cos(9.*u+2.*w)+.33*sin(14.*u-3.*w);
+      float arc=(sheet==0?320.:sheet==1?212.:482.)+sweep*59.+16.*sin(20.*u-3.*w);
+      float delta=arc/6371.;
+      float bottom=87.+4.8*sin(3.*u+2.*w)+2.13*sin(16.*u-w);
+      float high=bottom+189.+32.*cos(11.*u-w);
+      float h=mix(bottom-20.,high,top);
+      // Position on a shell above the adopted Earth-size planet, in km.
+      float d=(6371.+h)*sin(delta);
+      float y=h-height-2.*(6371.+h)*pow(sin(delta*.5),2.);
+      float lean=(h-bottom)*(.17*cos(bearing+.34)+.067*sin(3.*a+4.*w));
+      float elevation=atan(y,length(vec2(d,lean)));
+      float az=bearing+atan(lean,d);
+      float gain=.59+.21*sin(4.*u-5.*w)+.14*sin(13.*u+4.*w)+.06*cos(25.*u-3.*w);
+      ray=vec4(u,(h-bottom)/128.,max(.08,gain),s);
+      gl_Position=vec4(az/pi,elevation*(4./pi)-1.,0.,1.);
+    }`;
+  const fragment=`#version 300 es
+    precision highp float;
+    in vec4 ray;
+    uniform float phase;
+    out vec4 color;
+    void main(){
+      float a=ray.x,z=ray.y;
+      float pulse=sin(18.*a+3.*sin(11.*a)+phase*4.);
+      float flare=sin(79.*a+2.7*sin(15.*a)+phase*5.);
+      float rays=sin(a*177.+2.2*flare-9.*phase)*.5+.5;
+      float fine=sin(a*533.+1.7*rays+phase*4.)*.5+.5;
+      float across=.72+.21*flare+.22*rays+.105*fine+.085*pulse;
+      float width=.69+.24*rays+.21*flare+.17*pulse;
+      float height=max(z,0.)/max(.13,width);
+      float edge=smoothstep(-.063,.052,z);
+      float base=exp(-3.62*height)*edge;
+      float rayLight=exp(-2.2*height)*smoothstep(.01,.28,z)*(1.-smoothstep(.95,1.6,z));
+      vec3 body=mix(vec3(.105,.86,.53),vec3(.078,.62,.87),smoothstep(0.,.52,z));
+      if(ray.w>.5&&ray.w<1.5)body=mix(vec3(.115,.5,.71),vec3(.418,.147,.867),smoothstep(.01,.59,z));
+      if(ray.w>1.5)body=vec3(.12,.62,.55);
+      vec3 violet=vec3(.47,.154,.58);
+      float low=exp(-28.*abs(z+.012));
+      float intensity=ray.z*(ray.w<.5?.9:ray.w<1.5?.44:.53);
+      vec3 energy=body*base+mix(body,violet,smoothstep(.04,.98,z))*rayLight;
+      energy+=low*(vec3(.194,.044,.078)+body*.086);
+      color=vec4(energy*intensity*across,1.);
+    }`;
+  const fill=program(vertex,fragment,['phase','sheet','height']);
+  const screen=program(`#version 300 es
+    uniform mat3 field;
+    out vec3 sight;
+    void main(){
+      vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+      gl_Position=vec4(p,0.,1.);
+      sight=field*vec3(p,1.);
+    }`,`#version 300 es
+    precision highp float;
+    uniform float brightness;
+    in vec3 sight;
+    out vec4 color;
+    `+polarShader+`
+    void main(){
+      if(sight.y<=0.){color=vec4(0.);return;}
+      vec3 ray=normalize(sight);
+      vec3 light=polarSample(ray,.64)+.43*polarSample(ray,3.33);
+      light*=brightness*smoothstep(.0,.092,ray.y);
+      color=vec4(light,.61*max(light.r,max(light.g,light.b)));
+    }`,['field','brightness','auroraMap','auroraBearing']);
+  const tex=gl.createTexture(),fb=gl.createFramebuffer(),target=gl.TEXTURE_2D;
+  const w=2048,h=384;
+  gl.activeTexture(gl.TEXTURE8);gl.bindTexture(target,tex);
+  gl.texParameteri(target,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texImage2D(target,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,target,tex,0);
+  const available=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  if(!available)throw Error('Aurora texture unavailable');
+  let key;
+  return function paintLights(s,c,gain){
+    const altitude=(s.flight?.height||0)/1000;
+    const t=s.planet.lights.time;
+    const stamp=t+'|'+altitude.toFixed(2);
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE8);gl.bindTexture(target,tex);
+    if(key!==stamp){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+      gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(fill.p);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+      gl.uniform1f(fill.phase,t*TAU/120);
+      gl.uniform1f(fill.height,altitude);
+      for(let i=0;i<3;i++){
+        gl.uniform1i(fill.sheet,i);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,(strips+1)*2,rows);
+      }
+      gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.generateMipmap(target);key=stamp;
+    }
+    gl.viewport(0,0,gl.canvas.width,gl.canvas.height);
+    gl.useProgram(screen.p);
+    gl.uniform1f(screen.brightness,gain);
+    gl.uniform1i(screen.auroraMap,8);
+    gl.uniform1f(screen.auroraBearing,groundTwist(s));
+    gl.uniformMatrix3fv(screen.field,false,[...mul(c.right,c.w/(2*c.focal)),...mul(c.up,c.h/(2*c.focal)),...orbitAxis(c)]);
+    gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);
+  };
+}
+;
 /* src/expeditions/alien-sky.js */
 'use strict';
 // A thin, hypothetical haze and high curtains of light. These layers
-// have no measured counterpart on b. Angles stay fixed while looking.
+// have no measured counterpart on b. This is the software fallback.
 function neighborCurtains(c,ctx,p,opacity=1){
   if(p.night<.11)return;
+  const motion=(p.lights?.time||0)*TAU/120;
   const map=(a,h)=>c.project(add(c.eye,[sin(a)*cos(h),sin(h),-cos(a)*cos(h)]));
   const center=Math.atan2(c.forward[0],-c.forward[2]);
   const step=clamp(.989/c.focal,.00043,.009),fov=min(PI,Math.atan(.57*c.w/c.focal)+abs(c.forward[1])*2);
   ctx.save();ctx.globalCompositeOperation='lighter';
   for(let band=0;band<2;band++){
-    const seed=band+4;
+    const seed=band+4+.31*sin(motion*3+band);
     for(let i=floor((center-fov)/step);i<=(center+fov)/step;i++){
-      const a=i*step;
+      const a=i*step+.023*sin(i*step*7+motion*4);
       const t=sin(a*4+seed)*.97+.37*sin(a*7+1.4)+.11*cos(29*a+seed);
       const line=.29+.19*band+.108*t+.055*sin(a*2-1);
       const power=clamp(.45+.35*cos(a*3+seed)+.38*walkNoise(24*cos(a),41*sin(a)+seed));
@@ -2112,7 +2355,7 @@ function paintAlienSky(s,c,ctx){
   ctx.save();
   expeditionGradient(c,ctx,base);
   neighborVault(s,c,ctx);
-  if(upper<1)neighborCurtains(c,ctx,p,1-upper);
+  if(upper<1&&(!walkDevice||p.lights?.software))neighborCurtains(c,ctx,p,auroraStrength(s));
   alienPhotosphere(s,c,ctx);
   ctx.globalAlpha=1-upper;
   if(upper<1)alienStrata(c,ctx,p);
@@ -2123,9 +2366,12 @@ function paintAlienSky(s,c,ctx){
 'use strict';
 function bLongitude(lon){return (lon%360+540)%360-180}
 function bAltitude(q){return Math.asin(clamp(q.n[2],-1,1))/RAD}
+function bIllumination(angle){
+  return angle>10?'Day side':angle<-10?'Night side':'Twilight';
+}
 function bSide(q){
   const angle=bAltitude(q);
-  return (angle>10?'Day side':angle<-10?'Night side':'Twilight')+' · '+(angle>0?'+':'')+angle.toFixed(1)+'°';
+  return bIllumination(angle)+' · '+(angle>0?'+':'')+angle.toFixed(1)+'°';
 }
 function alienGuide(s,field,detail){
   const observer=expeditionPoint(s);
@@ -2135,6 +2381,7 @@ function alienGuide(s,field,detail){
     detail.innerHTML='<b>A view from 4.25 light-years away</b><p>Drag to look. Use WASD or the stick to walk. B changes the suit view. P switches the helmet light on or off. Press C for a photo, G to fly, Q or E for altitude, + or − for speed, Space for cruise. M opens the map. Choose Fly here for a time-compressed trip. Press Space to pause or steer to take over. R resets the landing.</p>'+
       '<p><b>Choose a landing site</b> · Orbit takes you above your current location. Tap the globe to center a point, then choose Descend. Pause with Space or steer to take over.</p>'+
       '<p><b>Find the light</b> · T faces the red dwarf. At Polar ice, look for our Sun instead. The <a target="_blank" rel="noopener" href="https://github.com/astronexus/HYG-Database">HYG sky</a> is shifted to Proxima for one assumed orientation.</p>'+
+      '<p><b>Aurora · L</b> · At Polar ice, pause or resume the simulated lights. Their motion also stops while you frame a photo. The curtains are imagined.</p>'+
       '<p><b>Measured and inferred</b> · Radial velocities give a fitted <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/2507.21751#page=14">11.18-day orbit</a>. The stellar disk spans about '+(2*proximaRadius()/RAD).toFixed(2)+'° using a <a target="_blank" rel="noopener" href="https://arxiv.org/abs/2610.33373">0.162 solar radius fit</a>.</p>'+
       '<p><b>Flare · L</b> · On <a target="_blank" rel="noopener" href="https://arxiv.org/pdf/1804.02001#page=2">18 March 2016</a>, Evryscope recorded 38× the usual g′ flux over two minutes. The fitted peak was about 68×. This short lighting effect is an illustration.</p>'+
       '<p><b>Simulated</b> · We assume synchronous rotation, zero axial tilt, Earth’s radius and gravity. The terrain, ice, sky colors and aurora are imagined. No surface map exists here.</p>';
@@ -2856,7 +3103,10 @@ function passFrame(s){
   const local=mars?marsSkyRay(s):s.sun;
   const sun=mars?add(add(mul(q.e,local[0]),q.n,local[1]),q.s,local[2]):[0,0,1];
   const ortho=s.flight?.ortho||0;
-  return {q,r,k,dip,sun,mars,ortho,width:clamp((mars?.0032:.0021)/dip,.004,.036)};
+  // Width is in ray cosine, not pixels. At a distant limb the change
+  // in ray cosine for a fixed fraction of disk radius falls as 1/r².
+  const width=clamp((mars?.0032:.0021)/dip,.004,.036)*(mars?1:min(1,(bEyeDistance/r)**2));
+  return {q,r,k,dip,sun,mars,ortho,width};
 }
 function passHit({q,r,k,ortho},x,y,z,out){
   const a=-r*y,b=a*a-k;
@@ -2926,6 +3176,14 @@ function passTexture(){
   }
   return passWeather={w,h,data};
 }
+// Unlike a latitude map, weather tiles wrap vertically as well.
+function passTexel(map,u,v,c){
+  const {data,w,h}=map,x=u*w-.5,y=v*h-.5;
+  const i=floor(x),j=floor(y),tx=x-i,ty=y-j;
+  const l=(i&(w-1))*4+c,r=((i+1)&(w-1))*4+c;
+  const top=(j&(h-1))*w*4,below=((j+1)&(h-1))*w*4;
+  return lerp(lerp(data[top+l],data[top+r],tx),lerp(data[below+l],data[below+r],tx),ty);
+}
 // Low bandwidth software path. The sphere, horizon, illumination,
 // color mosaic and elevation grid match the WebGL pass. Keep the
 // invented surface detail sparse while a flight is in motion.
@@ -2958,8 +3216,8 @@ function orbitPixels(s,c,w,h){
         out[k+3]=243*daylight*exp(-(y+p.dip)/p.width);continue;
       }
       const pu=n[0]*3.1+n[2]*3.87,pv=n[1]*4.1-n[2]*2.73;
-      const dust=globeSample(weather,pu,pv,0,4)/255-.5;
-      const rock=globeSample(weather,pu*11.1,pv*11.1,1,4)/255-.5;
+      const dust=passTexel(weather,pu,pv,0)/255-.5;
+      const rock=passTexel(weather,pu*11.1,pv*11.1,1)/255-.5;
       const veil=.69*exp(-n[3]*5.74)*daylight;
       const law=.19+.91*sqrt(max(0,light))+.16*smooth((light+.04)/.44);
       if(mars){
@@ -2994,12 +3252,12 @@ function orbitPixels(s,c,w,h){
 // serve the entire descent. The level-ground renderer stays cold until
 // the flight reaches the upper edge of the local terrain.
 let bGlobeCache;
-function drawBGlobe(c,p){
-  const frame=bOrbitFrame(),point=bOrbitPoint(c.back,frame);
+function drawBGlobe(c,p,r=bEyeDistance,frame=bOrbitFrame()){
+  const point=bOrbitPoint(c.back,frame);
   const q=groundFrame(point.lat,point.lon,bWorldRadius);
-  const yaw=entryAxes(c,frame,q),r=bEyeDistance;
+  const yaw=entryAxes(c,frame,q);
   const focal=p.size*sqrt(r*r-1);
-  const side=p.size*1.4,l=max(0,p.x-side),t=max(0,p.y-side);
+  const side=p.size*1.62,l=max(0,p.x-side),t=max(0,p.y-side);
   const width=min(W,p.x+side)-l,height=min(H,p.y+side)-t;
   if(width<1||height<1)return;
   const world=$('#walk-world');
@@ -3009,7 +3267,7 @@ function drawBGlobe(c,p){
   const density=min(DPR,cap/max(width,height));
   const w=max(2,round(width*density)),h=max(2,round(height*density));
   const cache=bGlobeCache??={image:document.createElement('canvas')};
-  const view=[q.lat,q.lon,yaw,p.size,p.x-l,p.y-t,w,h].map(n=>n.toFixed(6)).join('/');
+  const view=[q.lat,q.lon,yaw,r,p.size,p.x-l,p.y-t,w,h].map(n=>n.toFixed(6)).join('/');
   if(cache.view!==view||cache.device!==walkDevice){
     const image=cache.image;
     if(w!==image.width||h!==image.height){image.width=w;image.height=h}
@@ -3082,7 +3340,7 @@ function descentHash(s,pack){
   return '&view=surface&descent=1&at='+[+q.lat.toFixed(9),+q.lon.toFixed(9)]+
     (s.planet.sol?'&sol='+s.planet.sol:'')+(a.up?'&reverse=1':'')+
     (a.lock?'&rendezvous=1':'&walk='+pack([0,0,a.end,a.pitch,a.groundZoom,s.light,0]))+
-    (study?'&light='+study:'')+'&entry='+pack([a.bearing,a.zoom,a.x,a.y])+'&t='+Number(f.time.toFixed(3))+'&play=0';
+    (study?'&light='+study:'')+'&entry='+pack([a.bearing,a.zoom,a.x,a.y])+'&t='+Number(f.time.toFixed(3))+'&play=0'+polarHash(s);
 }
 function riseFromPlanet(s){
   const q=expeditionPoint(s),red=s.planet.id==='mars';
@@ -3109,7 +3367,7 @@ function startDescent(s,h){
   const f=expeditionAir(s,up?0:path[0][2]);
   const paused=still||h.get('play')==='0'||h.has('t')&&h.get('play')!=='1';
   Object.assign(f,{mode:'route',show:'descent',time:at,seconds,rate:1,paused,path,
-    approach:{bearing,zoom,x,y,end,pitch,groundZoom:s.zoom,up,lock}});
+    approach:{bearing,zoom,x,y,end,pitch,groundZoom:s.zoom,up,lock,skyOffset:p.lights?.time||0}});
   flyDescent(s,at,0);
   dirty=true;save();
 }
@@ -3118,14 +3376,37 @@ function flyDescent(s,elapsed,dt){
   const duration=path.at(-1)[0],time=a.up?duration*(1-elapsed/f.seconds):elapsed;
   const align=smooth(time/2.9),heading=passageCurve(path,time,1);
   const height=passageCurve(path,time,2);
+  // The route owns the sky clock while scrubbing in either direction.
+  const lights=s.planet.lights;
+  if(lights&&!still&&!lights.paused){
+    lights.time=(120+a.skyOffset+elapsed)%120;
+    lights.carry=0;
+  }
   f.speed=dt?abs(height-f.height)/dt:0;
   f.time=elapsed;f.height=f.riseTo=height;
   f.offX=a.x*(1-align);f.offY=a.y*(1-align);
   s.zoom=Math.pow(a.zoom,1-align)*Math.pow(a.groundZoom,smooth((time-13)/(duration-13)));
   s.yaw=shortAngle(a.bearing+heading*shortAngle(a.end-a.bearing));
   if(s.planet.id==='mars'){
-    f.ortho=1-smooth((time-.63)/2.45);
-    f.chart=1-smooth(time/.82);
+    f.ortho=a.perspective?0:1-smooth((time-.63)/2.45);
+    // A direct flight has no selected map to crossfade from.
+    f.chart=a.lock?0:1-smooth(time/.82);
+    if(a.lock&&!f.paused&&height>=fieldOrbit&&!window.navigator?.connection?.saveData){
+      if(time>.48&&!a.prefetched){
+        a.prefetched=true;
+        prefetchLanding(s,a.lock.end);
+      }
+      if(time>4&&walkDevice&&!a.detail){
+        a.detail=true;
+        const tile=jezeroToneCell(a.lock.end,0);
+        if(tile){
+          readJezeroTone(jezeroOverview).then(()=>{
+            if(visit.walk===s&&s.flight===f&&!f.paused)readJezeroTone(tile);
+          });
+        }
+        loadSurfaceModel('perseverance').catch(()=>{});
+      }
+    }
   }
   const tilt=passageCurve(path,time,3)*RAD;
   s.tilt=lerp(tilt,a.pitch,smooth((time-12.5)/(duration-12.5)));
@@ -3388,6 +3669,9 @@ function flightFetch(s,tile){
 }
 function flightWindows(s,c,pass){
   if(!pass.mars)return [];
+  // Allow the first frame and a direct touchdown to use the local
+  // packet before starting the much wider regional transfers.
+  if(s.flight?.approach?.lock&&s.flight.time<.48&&s.ground.approach?.fine)return [];
   const {q}=pass;
   // Cover the sub-observer point and a point in the lower part of the
   // view. This keeps the current landing sharp while looking ahead.
@@ -3448,23 +3732,6 @@ const dawnPath=[
   [15.9,.415,871000],[18.5,.776,510000],[21.6,.986,65200],
   [23.5,.9992,4100],[25,.99997,262],[27,.999999,12],[28.4,1,0]
 ];
-// Shape-preserving Hermite interpolation. Height varies logarithmically
-// to keep the last few meters of the approach under control.
-function passageCurve(path,time,key){
-  let j=0;
-  while(j<path.length-2&&path[j+1][0]<time)j++;
-  const value=i=>key===2?Math.log1p(path[i][key]):path[i][key];
-  const slope=i=>(value(i+1)-value(i))/(path[i+1][0]-path[i][0]);
-  const derivative=i=>{
-    if(i===0||i===path.length-1)return 0;
-    const left=slope(i-1),right=slope(i);
-    return left*right<=0?0:2*left*right/(left+right);
-  };
-  const dt=path[j+1][0]-path[j][0],u=clamp((time-path[j][0])/dt);
-  const y=lerp(value(j),value(j+1),smooth(u))+
-    dt*u*(1-u)*((1-u)*derivative(j)-u*derivative(j+1));
-  return key===2?Math.expm1(y):y;
-}
 function startPassage(s,plan){
   startPlanetTrip(s,plan.end);
   const f=s.flight;

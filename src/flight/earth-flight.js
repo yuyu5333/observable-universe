@@ -67,7 +67,7 @@ function earthFlightCaption(chapter){
         'The July 2004 surface mosaic is visible. The other layers are still loading.');
     }
   }
-  if(chapter.key==='moon'||chapter.key==='apollo-11'){
+  if(chapter.key==='moon'||siteById(chapter.key)){
     if(!lunarMaps.color&&lunarMaps.preview)return fallback('Moon preview · Simulated light',
       lunarMaps.lrocFailed?'The full mosaic is unavailable. The Moon uses a low-resolution LROC brightness grid.':
         'The Moon uses a low-resolution LROC brightness grid while the color mosaic loads.');
@@ -95,12 +95,16 @@ function earthFlightPose(time,path){
   // Compute these fields from absolute time, so a seek never integrates
   // the spin twice or leaves the landing marker on an earlier chapter.
   visit.time=path.direct?path.phase:day*.164/moon.period;
+  if(path.sitePhase!=null&&descent>0){
+    const turn=shortAngle((path.sitePhase-visit.time)*TAU)/TAU;
+    visit.time=(1+visit.time+turn*descent)%1;
+  }
   visit.leg=across+descent;
   const portrait=path.direct?0:smooth((1.63-W/H)/.68);
   visit.mag=path.direct?lerp(1,path.mag,inward):1+(.37-.25*portrait)*day*(1-across)+(.18-.12*portrait)*descent;
   visit.body=targetBody!==earth||isEarthOrbit(path.body)?path.body:descent>0?landing.key:across>.5?'moon':'earth';
   const step=(a,b,t)=>a+shortAngle(b-a)*t;
-  const spinning=visitPose(targetBody===earth&&!isEarthOrbit(path.body)?'earth':path.body);
+  const spinning=path.destination||visitPose(targetBody===earth&&!isEarthOrbit(path.body)?'earth':path.body);
   const lunar=lunarPose(visit.time),site=lunarPose(visit.time,siteById(landing?.key));
   for(const key of ['yaw','pitch','orbit']){
     let v=step(from[key],solarView[key],depart);

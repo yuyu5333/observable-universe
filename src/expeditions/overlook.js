@@ -12,7 +12,10 @@ function passFrame(s){
   const local=mars?marsSkyRay(s):s.sun;
   const sun=mars?add(add(mul(q.e,local[0]),q.n,local[1]),q.s,local[2]):[0,0,1];
   const ortho=s.flight?.ortho||0;
-  return {q,r,k,dip,sun,mars,ortho,width:clamp((mars?.0032:.0021)/dip,.004,.036)};
+  // Width is in ray cosine, not pixels. At a distant limb the change
+  // in ray cosine for a fixed fraction of disk radius falls as 1/r².
+  const width=clamp((mars?.0032:.0021)/dip,.004,.036)*(mars?1:min(1,(bEyeDistance/r)**2));
+  return {q,r,k,dip,sun,mars,ortho,width};
 }
 function passHit({q,r,k,ortho},x,y,z,out){
   const a=-r*y,b=a*a-k;
@@ -82,6 +85,14 @@ function passTexture(){
   }
   return passWeather={w,h,data};
 }
+// Unlike a latitude map, weather tiles wrap vertically as well.
+function passTexel(map,u,v,c){
+  const {data,w,h}=map,x=u*w-.5,y=v*h-.5;
+  const i=floor(x),j=floor(y),tx=x-i,ty=y-j;
+  const l=(i&(w-1))*4+c,r=((i+1)&(w-1))*4+c;
+  const top=(j&(h-1))*w*4,below=((j+1)&(h-1))*w*4;
+  return lerp(lerp(data[top+l],data[top+r],tx),lerp(data[below+l],data[below+r],tx),ty);
+}
 // Low bandwidth software path. The sphere, horizon, illumination,
 // color mosaic and elevation grid match the WebGL pass. Keep the
 // invented surface detail sparse while a flight is in motion.
@@ -114,8 +125,8 @@ function orbitPixels(s,c,w,h){
         out[k+3]=243*daylight*exp(-(y+p.dip)/p.width);continue;
       }
       const pu=n[0]*3.1+n[2]*3.87,pv=n[1]*4.1-n[2]*2.73;
-      const dust=globeSample(weather,pu,pv,0,4)/255-.5;
-      const rock=globeSample(weather,pu*11.1,pv*11.1,1,4)/255-.5;
+      const dust=passTexel(weather,pu,pv,0)/255-.5;
+      const rock=passTexel(weather,pu*11.1,pv*11.1,1)/255-.5;
       const veil=.69*exp(-n[3]*5.74)*daylight;
       const law=.19+.91*sqrt(max(0,light))+.16*smooth((light+.04)/.44);
       if(mars){

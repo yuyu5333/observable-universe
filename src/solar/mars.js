@@ -163,7 +163,7 @@ function drawMars(c,p){
   const power=fadeLog(detailPower(),1.6,17);
   p.size=lerp(p.size,R*.768,power);
   if(p.size<12)return false;
-  loadMarsMaps();
+  loadMarsMaps(false,journey.active&&journey.route==='mars');
   const layer=marsDisplay();
   if(!layer||marsRaster.failed)return false;
   const frame=marsFrame(visit.time);

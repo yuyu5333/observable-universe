@@ -5,7 +5,16 @@ function fieldAxes(q){
   const phase=size=>q.n.map(v=>v*q.radius-size*round(v*q.radius/size));
   return {fine:phase(4096),wide:phase(262144),frame:[...q.e,...q.n,...q.s]};
 }
-const expeditionShader=`
+const polarShader=`
+  uniform sampler2D auroraMap;
+  uniform float auroraBearing;
+  vec3 polarSample(vec3 ray,float level){
+    float yaw=atan(ray.x,-ray.z)+auroraBearing;
+    vec2 st=vec2(.5+yaw*.159154943,asin(clamp(ray.y,0.,1.))*.636619772);
+    return textureLod(auroraMap,st,level).rgb;
+  }
+`;
+const expeditionShader=polarShader+`
   uniform vec4 environment;
   uniform vec2 solar;
   uniform vec4 groundVehicle;
@@ -112,9 +121,11 @@ const expeditionShader=`
     float streak=pow(max(0.,dot(view.xz/max(.001,length(view.xz)),-normalize(sun.xz))),32.);
     vec3 tide=mix(vec3(.292,.115,.136),vec3(.041,.207,.238),ice);
     float glitter=pow(reflected,94.)+pow(reflected,1446.)*1.7;
-    float arch=sin(17.*view.x-5.5*view.z+.45*glass)*.5+.5;
-    float veil=pow(arch,5.)*clamp(-3.*view.y+.55,0.,1.);
-    vec3 aurora=vec3(.013,.12,.124)*veil*ice;
+    vec3 aurora=vec3(0.);
+    if(groundVehicle.w>0.&&plain>.01&&sheenAngle>.008){
+      vec3 reflectedSky=reflect(-view,film);
+      aurora=polarSample(reflectedSky,3.5-.9*glass)*groundVehicle.w*.86;
+    }
     rgb+=plain*sheenAngle*(tide+aurora+reflection*(.257*streak+glitter)*lit)*gain;
     rgb=mix(rgb,rgb*vec3(.651,.765,.817),ice*(.55+.45*plain));
     return alienMist(rgb,view);
@@ -304,7 +315,7 @@ function setExpeditionUniforms(gl,u,s){
   const study=s.solar?(s.solar.altitude<.174?2:0):s.light;
   if(p?.beacon)gl.uniform4f(u.environment,2,p.beacon[1],s.flight?.height||0,p.burst);
   else gl.uniform4f(u.environment,p?1:0,study,s.flight?.height||0,s.ground?.ref||0);
-  if(p?.beacon)gl.uniform4f(u.groundVehicle,s.ground.ref,p.daylight,bRidgeLight(s),0);
+  if(p?.beacon)gl.uniform4f(u.groundVehicle,s.ground.ref,p.daylight,bRidgeLight(s),p.lights?.gain||0);
   else if(o)gl.uniform4f(u.groundVehicle,o.x,o.z,cos(p.heading),sin(p.heading));
   else gl.uniform4f(u.groundVehicle,0,0,0,0);
 }

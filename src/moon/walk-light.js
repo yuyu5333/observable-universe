@@ -24,7 +24,15 @@ function walkGrain(){
 function walkShadows(s){
   const sun=moonGroundVector(s,s.sun);
   const side=norm(cross([0,1,0],sun)),up=cross(sun,side);
-  const p=walkCenter(s),x=round(p.x/24)*24,z=round(p.z/24)*24;
+  const p=walkCenter(s);
+  let x=round(p.x/24)*24,z=round(p.z/24)*24;
+  if(s.flight&&!s.planet&&!s.wild&&s.tilt<-.08){
+    // The shadow map normally follows the observer. On a steep descent
+    // the lander stays in the center of the view hundreds of meters
+    // ahead of that point. Keep the hardware inside the map's lit core.
+    const reach=(s.flight.height+1.66)/Math.tan(-s.tilt);
+    if(hypot(p.x+reach*sin(s.yaw),p.z-reach*cos(s.yaw))<26)x=z=0;
+  }
   const close=s.info==='sample';
   const frame=close?tubeFrame(s,depotTarget(s)):null;
   const center=frame?frame.center:[x,walkFloor(s.mesh,x,z),z];
@@ -55,7 +63,7 @@ function makeWalkLight(canvas){
   }
   // An orbital view only needs the sphere pass. Allocate the shadow
   // maps and link the suit and terrain shaders on the first low view.
-  let terrain,planetFly;
+  let terrain,planetFly,moonFly;
   return function cameraPass(s,c,high=false){
     if(gl.isContextLost())return false;
     if(high&&s.planet){
@@ -63,7 +71,16 @@ function makeWalkLight(canvas){
         try{planetFly=makePlanetCruise(gl,program)}
         catch(error){console.warn('Using software planet flight',error);planetFly=()=>false}
       }
-      return planetFly(s,c);
+      if(!planetFly(s,c))return false;
+      if(c.satellite){
+        if(moonFly===undefined){
+          try{moonFly=makePhobosLight(gl,program)}
+          catch(error){console.warn('Using software Phobos',error);moonFly=null}
+        }
+        if(!moonFly)return false;
+        moonFly(c,c.satellite);
+      }
+      return true;
     }
     if(terrain===undefined){
       try{terrain=makeWalkTerrain(canvas,gl,program)}
@@ -145,7 +162,7 @@ function makeWalkTerrain(canvas,gl,program){
     uniform vec4 roverBase;
     uniform bool pressureSuit;
     out vec4 color;
-    `+common+beamSpace+beamMaterial+suitSurfaceShader+expeditionShader+suitVisorShader+`
+    `+common+lunarSoilLight+beamSpace+beamMaterial+suitSurfaceShader+expeditionShader+suitVisorShader+`
     float direct(vec3 n){
       vec3 p=shadowPoint(world+n*(shadowSpan*.024));
       float edge=max(abs(p.x),abs(p.y));
@@ -187,14 +204,8 @@ function makeWalkTerrain(canvas,gl,program){
       vec3 m=normalize(n+vec3(noise.x,0.,noise.y));
       float grainLight=dot(vec4(fine.z,sand.z,dust.z,bed.z)-.5,vec4(.44,.34,.24,.155));
       float albedo=clamp(1.+grainLight+(broad.z-.5)*.26,.42,1.48);
-      float incidence=max(0.,dot(m,sun));
-      float grazing=max(.045,dot(m,view));
-      float light=incidence/(.65+incidence+.43*grazing);
-      float back=pow(max(0.,dot(view,sun)),15.);
-      float crater=clamp(.65+1.6*incidence,0.,1.);
       float cover=1.-.73*exp(-dot(p,p)*.42);
-      vec3 ambient=vec3(.105,.114,.132)*(.44+.56*crater)*cover;
-      vec3 soilColor=ambient+vec3(.99,.945,.89)*sqrt(light)*shadowing*(1.+.36*back);
+      vec3 soilColor=regolith(max(0.,dot(m,sun)),dot(m,view),dot(view,sun),shadowing,cover);
       sampleSoil=LampSoil(vec3(.388,.383,.371)*albedo,m);
       return soilColor*albedo*contact(p);
     }
@@ -398,7 +409,7 @@ function makeWalkTerrain(canvas,gl,program){
   const vehicle=['bodyBasis','spinBasis[0]','pivots[0]'];
   const main=program(vert,frag,['eye','right','up','forward','lens','dustLens','shadow','grain','exposure','roverBase',
     'lamp','beamAxes','lampDepth','toneWeights','orbitFrame','crop0','crop1','crop2','orbit0','orbit1','orbit2',
-    'visorScene','skyline','reflectedGear','footLevel','bootA','bootB','environment','solar','groundVehicle','worldFrame','nearPhase','widePhase','pressureSuit','rockFocus',...vehicle]);
+    'visorScene','skyline','auroraMap','auroraBearing','reflectedGear','footLevel','bootA','bootB','environment','solar','groundVehicle','worldFrame','nearPhase','widePhase','pressureSuit','rockFocus',...vehicle]);
   const depth=program(depthVert,depthFrag,['lamp','beamAxes','rockFocus',...vehicle]);
   const mirror=suitMirror(gl,program,rig,vehicle);
   const res=min(gl.getParameter(gl.MAX_TEXTURE_SIZE),2048);
@@ -499,7 +510,7 @@ function makeWalkTerrain(canvas,gl,program){
   const soil=buffer(true),rock=buffer(),lander=buffer(),tracks=buffer(),suit=buffer();
   const rover=buffer(),apparel=buffer(false,true),stones=buffer();
   const treads=buffer();
-  let grains;
+  let grains,curtains;
   let loadedSuit=false,fingerLift=0,patch,visitor,prints;
   let mesh,shadowKey,version,revision,currentRover;
   let fly,airframe,aircraft;
@@ -629,7 +640,22 @@ function makeWalkTerrain(canvas,gl,program){
     });
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
+    const lights=s.planet?.lights;
+    if(lights){
+      lights.gain=auroraStrength(s);
+      if(lights.gain>0){
+        if(curtains===undefined){
+          try{curtains=makeAurora(gl,program)}
+          catch(error){console.warn('Using software aurora',error);curtains=null}
+        }
+        lights.software=!curtains;
+        if(curtains)curtains(s,c,lights.gain);
+        else lights.gain=0;
+      }
+    }
     prepare(main);
+    gl.uniform1i(main.auroraMap,lights?.gain?8:0);
+    gl.uniform1f(main.auroraBearing,groundTwist(s));
     setBeam(main,beam);
     gl.uniform1i(main.lampDepth,beam?7:1);
     if(beam){gl.activeTexture(gl.TEXTURE7);gl.bindTexture(texture,spot.map)}

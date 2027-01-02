@@ -4,16 +4,22 @@
 const marsWalk={id:'jezero',host:'mars',name:'Jezero Crater',stage:0,kind:'Surface',
   en:'Mars · Walk with Perseverance',aliases:['Land on Mars','Mars landing','Mars walk','Mars 2020','Perseverance rover','Jezero delta']};
 catalog.push(marsWalk);
+const navcamSite={id:'navcam',host:'mars',name:'Perseverance Navcam',stage:0,kind:'Surface',
+  en:'Measure Mars in stereo · Sol 13',aliases:['Mars rocks','Jezero stereo','Navcam measurements','3D points']};
+catalog.push(navcamSite);
 const flightArchive={id:'ingenuity',host:'mars',name:'Ingenuity',stage:0,kind:'Surface',
   en:'Mars · Replay 72 helicopter flights',aliases:['Mars helicopter','Wright Brothers Field','Ingenuity flight log','Rotorcraft']};
 catalog.push(flightArchive);
 const depotWalk={id:'three-forks',host:'mars',name:'Three Forks',stage:0,kind:'Surface',
   en:'Mars · Inspect 10 sample tubes',aliases:['Sample depot','Mars samples','Perseverance sample tubes','WATSON','Roubion','Malay']};
 catalog.push(depotWalk);
+const phobosVisit={id:'phobos',host:'mars',name:'Phobos',stage:0,kind:'Moon',
+  en:'Mars I · Explore the 3D surface',aliases:['Stickney','Martian moon','Phobos flyby','Mars Express','Mars I']};
+catalog.push(phobosVisit);
 const phobosEvent={id:'phobos-transit',host:'mars',name:'Phobos transit',stage:0,kind:'Surface',
   en:'Jezero · Solar eclipse on Mars',aliases:['Phobos','Solar eclipse on Mars','Martian eclipse','Mastcam-Z','Jezero eclipse','Martian moon']};
 catalog.push(phobosEvent);
-const expeditionNames=['jezero','perseverance','proxima-landing',flightArchive.id,depotWalk.id,phobosEvent.id];
+const expeditionNames=[navcamSite.id,'jezero','perseverance','proxima-landing',flightArchive.id,depotWalk.id,phobosEvent.id];
 const bWalk={id:'proxima-landing',host:'proxima',name:'Land on Proxima b',stage:1,kind:'Surface',
   en:'Proxima Centauri b · Simulated world',aliases:['Proxima b landing','Land on Proxima Centauri b','Red dwarf surface','Twilight ridge','Stellar flare','Alien world']};
 catalog.push(bWalk);
@@ -71,6 +77,7 @@ function initPassages(){
 }
 function initExpeditions(){
   initPassages();
+  $('#walk-navcam').onclick=()=>requestNavcam(visit.walk);
   $('#walk-depot').onclick=()=>{if(visit.walk?.planet)joinDepot(visit.walk)};
   $('#walk-rotor').onclick=()=>{if(visit.walk?.planet)visitIngenuity(visit.walk)};
   $('#planet-land').onclick=()=>requestExpedition(visitHost()===mars?'jezero':'proxima-landing');
@@ -102,6 +109,25 @@ function needSurfaceScript(name,available){
   document.head.appendChild(js);
   return load;
 }
+function canEnterNavcam(s){
+  return s?.planet?.id==='mars'&&s.planet.sol===13&&s.planet.marker&&!s.flight&&!s.sortie&&!s.transit&&
+    !s.sunWatch&&!s.depot&&!s.info&&!s.air&&!s.vy&&!s.lifting&&rigAvailable(s);
+}
+function requestNavcam(s,h=s?.navRetry||new URLSearchParams()){
+  if(!canEnterNavcam(s)||s.navLoading||s.navcam)return;
+  s.navRetry=null;
+  if(typeof enterNavcam==='function'){enterNavcam(s,h);return}
+  const token=s.navLoading={};
+  $('#walk-navcam').disabled=true;dirty=true;
+  needSurfaceScript('navcam',()=>typeof enterNavcam==='function').then(finish,finish);
+  function finish(){
+    if(visit.walk!==s||s.navLoading!==token)return;
+    s.navLoading=null;dirty=true;
+    $('#walk-navcam').disabled=false;
+    if(typeof enterNavcam==='function'&&canEnterNavcam(s))enterNavcam(s,h);
+    else if(typeof enterNavcam!=='function')s.navRetry=h;
+  }
+}
 function wantsPhobos(h){
   return visitHost()===mars&&(h?.get('visit')===phobosEvent.id||h?.get('transit')==='phobos');
 }
@@ -117,10 +143,16 @@ function wantsDepot(h){
 function depotAsset(){
   return needSurfaceScript('depot',()=>typeof depotPlan==='function');
 }
+function flybyAssets(){
+  return needSurfaceScript('mars-flight',()=>typeof loadFlybyGrid==='function');
+}
 function startExpedition(h,arrival=!atlasStarted){
   if(!flags.model||visit.walk||visit.loadingWalk)return;
   const eclipse=wantsPhobos(h),rotor=!eclipse&&wantsRotor(h),depot=!eclipse&&wantsDepot(h);
-  if(typeof enterExpedition==='function'&&(!eclipse||typeof phobosPlan==='function')&&
+  const camera=navcamLink(h)&&visitHost()===mars;
+  const orbital=visitHost()===mars&&savedFlyby(h);
+  if(typeof enterExpedition==='function'&&(!orbital||typeof phobosSurvey!=='undefined'&&phobosSurvey.radii)&&
+    (!eclipse||typeof phobosPlan==='function')&&
     (!depot||typeof depotPlan==='function')&&
     (!rotor||typeof sortiePlan==='function'&&surfaceModels.has('ingenuity'))){
     if(!inspectionBound){initInspection();inspectionBound=true}
@@ -132,7 +164,7 @@ function startExpedition(h,arrival=!atlasStarted){
   const pane=$('#walk-load');
   pane.hidden=false;
   pane.classList.toggle('arrival',token.arrival);
-  $('#walk-load span').textContent=eclipse?'Finding Phobos over Jezero…':rotor?'Reading Ingenuity flights…':depot?'Locating Three Forks…':'Preparing landing…';
+  $('#walk-load span').textContent=camera?'Opening Perseverance Navcam…':eclipse?'Finding Phobos over Jezero…':rotor?'Reading Ingenuity flights…':depot?'Locating Three Forks…':'Preparing landing…';
   $('#walk-approach').hidden=true;
   function complete(ready){
     if(visit.loadingWalk!==token)return;
@@ -148,9 +180,20 @@ function startExpedition(h,arrival=!atlasStarted){
   }
   const load=needSurfaceScript('landings',()=>typeof enterExpedition==='function');
   const tasks=[load];
+  if(orbital)tasks.push(flybyAssets());
   if(eclipse)tasks.push(needSurfaceScript('phobos',()=>typeof phobosPlan==='function'));
   else if(rotor)tasks.push(...rotorAssets());
   else if(depot)tasks.push(depotAsset());
+  // If this optional module fails, the visitor can still walk. The
+  // normal Navcam entry retries it once from the landing site.
+  else if(camera)tasks.push(needSurfaceScript('navcam',()=>typeof enterNavcam==='function').catch(()=>{}));
   const ready=tasks.length===1?load:Promise.all(tasks);
-  ready.then(()=>complete(true),()=>complete(false));
+  // The radius image uses readSurfacePNG from the terrain module.
+  // Either script can finish first, even when both are preloaded.
+  const prepared=orbital?ready.then(()=>{
+    if(visit.loadingWalk!==token)return;
+    loadPhobosImage();
+    return loadFlybyGrid();
+  }):ready;
+  prepared.then(()=>complete(true),()=>complete(false));
 }

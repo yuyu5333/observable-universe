@@ -1,9 +1,13 @@
 # Moonwalk field guide
 
-Choose **Moonwalk** from the Milky Way, or use **Land here** at a site on the Moon. On a running copy of COSMOS, append one of these fragments to the address.
+Choose **Landings** from the Milky Way, or use **Land here** at a site on the Moon. On a running copy of COSMOS, append one of these fragments to the address.
 
 | Fragment | Destination |
 | --- | --- |
+| `#flight=moon` | Fly from the Milky Way to Apollo 11 in 62 seconds |
+| `#flight=moon&site=change-4&t=48` | Pause on approach to Von Kármán crater |
+| `#flight=moon&site=change-6` | Descend into the Apollo basin on the far side |
+| `#flight=moon&site=blue-ghost` | Fly into Mare Crisium |
 | `#visit=moonwalk` | Descend at Apollo 11 |
 | `#visit=change-4&view=surface&start=ground` | Start on foot beside Chang’e 4 |
 | `#visit=yutu-2` | Land at Chang’e 4 with the rover selected |
@@ -13,6 +17,8 @@ Choose **Moonwalk** from the Milky Way, or use **Land here** at a site on the Mo
 | `#visit=lunar-eclipse&t=23755` | Inspect the bright limb at 08:35:55 UTC on 14 March 2025 |
 
 **M** opens the field map at a landing site. **LROC photo** shows an orbital image. **Relief** shades the elevation field. Select **Wide** to see the full 360 m survey circle. Click a point or focus the map and use the arrow keys to set a pin. Select **Walk to pin** or press Enter on the map. The route avoids modeled equipment. Manual movement or Escape cancels the route.
+
+After a 62-second flight, **Orbit** (the planet icon on small screens) starts a 9.6-second ascent at your current position and heading. Use **Pause**, change the playback rate or choose **Take control** to hover and fly manually. **Return now** skips to the orbital view. Reduced motion skips the ascent. The camera path and light changes are simulated.
 
 ## One continuous Moon
 
@@ -95,5 +101,7 @@ node catalog/stars/build-moon.mjs
 node build.mjs --stamp
 node test.mjs
 ```
+
+The terrain builder also writes one [approach grid](../lunar-places/README.md#landing-approaches) per landing to `catalog/lunar-places/`. The 768 × 768 crops use the same reference pixel and geographic registration as the walking grids. Apollo 11 keeps every other 2 m pixel in each direction and shifts the center 512 m west to stay inside the surveyed swath. The others keep native spacing. The approach grids store heights in steps of 1/16 m above the rounded landing datum. The viewer blends measured heights and gradients into the regional map, then switches to the walking mesh near the ground.
 
 The terrain builder preserves native samples in squares extending about 512 m each way. The orthophoto builder keeps about 384 m each way. It maps the 0.2nd and 99.8th percentiles of each crop to gray values 17 and 237, clamps the output to 0–255 and saves an 8-bit PNG. The photo builder updates file names, grid registration and dates in the root HTML. The preview JPEGs are separate 468 × 288 captures. Use the starting views at Apollo 11 and Chang’e 4 and press V for the Chang’e 6 camera. For Blue Ghost use `#visit=blue-ghost&view=surface&walk=4.01,-3.19,-2.238,-.143,1.095,0,0`. Hide the interface with I. The first two scripts also accept an optional site ID after the directory, such as `blue-ghost`.

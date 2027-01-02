@@ -418,7 +418,7 @@ function placeTags(i,c,ends,visible){
   placeOpeningLabels(records,visible,rects);
   // Keep both targets accessible on short displays, where only a few
   // planet labels fit. Their positions still follow the projected bodies.
-  const homeFlight=journey.active&&journey.route==='earth';
+  const homeFlight=journey.active&&(journey.route==='earth'||journey.route==='moon');
   const giantFlight=journey.active&&journey.route==='jupiter';
   let earthLabel;
   if(i===0&&(homeFlight||giantFlight||compact()&&records.some(r=>r.o===moon))){
@@ -584,6 +584,10 @@ function render(){
   surveyLayer=null;
   frameAtlas();
   dirty=false;gpu.begin(W,H,DPR);pen.clearRect(0,0,W,H);
+  const neighbor=journey.active&&journey.route==='proxima';
+  if(neighbor&&journey.time>=bMetric.lensEnd){
+    hot=[];paintInterstellar(journey.time);return;
+  }
   if(renderCupola())return;
   const lens=gravity[visitHost()?.id];
   updateObservation(lens);
@@ -654,6 +658,7 @@ function render(){
   pen.restore();
   labelNodes.forEach((el,id)=>{if(!visible.has(id))el.hidden=true});
   if(hover)showHover(pointer||hot.some(h=>h.o===hover)?hover:null);
+  if(neighbor&&journey.time>bMetric.lensStart)paintInterstellar(journey.time);
   if(!journey.active)updateHud(current);
-  else if(journey.route==='earth'||journey.route==='jupiter')updateJourneyCaption();
+  else if(journey.route==='earth'||journey.route==='moon'||journey.route==='jupiter')updateJourneyCaption();
 }

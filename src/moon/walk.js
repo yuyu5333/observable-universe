@@ -266,8 +266,13 @@ function walkCamera(s,w,h){
   }
   if(s.transit)({yaw,tilt,focal}=phobosLens(s,w,h,{yaw,tilt,focal}));
   if(s.depot?.lens)({eye,yaw,tilt,focal}=sampleLens(s,w,h,eye,yaw,tilt,focal));
-  const forward=[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
-  const right=[cos(yaw),0,sin(yaw)],up=cross(right,forward);
+  const flight=s.flight,pass=flight?.encounter;
+  const forward=pass?.forward||[sin(yaw)*cos(tilt),sin(tilt),-cos(yaw)*cos(tilt)];
+  let right=pass?.right||[cos(yaw),0,sin(yaw)],up=pass?.up||cross(right,forward);
+  if(flight?.leveling){
+    const a=flight.leveling.roll*(1-smooth(flight.leveling.t));
+    right=add(mul(right,cos(a)),up,sin(a));up=cross(right,forward);
+  }
   const offX=w*(s.flight?.offX||0),offY=h*(s.flight?.offY||0);
   function project(p){
     const delta=add(p,eye,-1),depth=dot(forward,delta);

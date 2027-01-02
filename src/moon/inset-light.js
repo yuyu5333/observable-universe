@@ -4,8 +4,9 @@
 // pass carries forward the height reached by the intervening skyline.
 function moonInsetPlane(def){
   const w=def.w/2,h=def.h/2;
-  const frame=def.pole?moonFrame(-90,0):moonFrame(def.north-h/256,def.west+w/256);
-  const dy=def.pole?160:moonRadius*RAD/128,dx=def.pole?160:dy*cos(frame.lat*RAD);
+  const ppd=def.ppd||256;
+  const frame=def.pole?moonFrame(-90,0):moonFrame(def.north-h/ppd,def.west+w/ppd);
+  const dy=def.pole?160:2*moonRadius*RAD/ppd,dx=def.pole?160:dy*cos(frame.lat*RAD);
   const bend=(n,d)=>Float32Array.from({length:n},(_,i)=>((i+.5-n*.5)*d)**2/(2*moonRadius));
   return {w,h,dx,dy,frame,x:bend(w,dx),y:bend(h,dy),
     mask:new Uint8Array(w*h),line:new Float32Array(max(w,h)),revision:0};
@@ -47,16 +48,17 @@ function moonInsetCell(grid,width,x,y){
 }
 // Return coverage and write brightness and relief into a reused pair.
 // The fallback retains spherical ray intersections at the selected height.
-function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
+function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel,span=1){
   const {grid,def:a}=layer,d=1-y;
   if(a.pole&&lat>-87)return 0;
-  const u=a.pole?a.w/2+2*moonRadius*x/(80*d):(lon-a.west)*256;
-  const v=a.pole?a.h/2-2*moonRadius*z/(80*d):(a.north-lat)*256;
+  const ppd=a.ppd||256;
+  const u=a.pole?a.w/2+2*moonRadius*x/(80*d):(lon-a.west)*ppd;
+  const v=a.pole?a.h/2-2*moonRadius*z/(80*d):(a.north-lat)*ppd;
   const edge=min(u,v,a.w-u,a.h-v);
-  if(!(edge>=2))return 0;
+  if(!(edge>=span+1))return 0;
   const i=u-.5,j=v-.5;
-  const gx=.25*(moonInsetCell(grid,a.w,i+1,j)-moonInsetCell(grid,a.w,i-1,j));
-  const gy=.25*(moonInsetCell(grid,a.w,i,j+1)-moonInsetCell(grid,a.w,i,j-1));
+  const gx=.25*(moonInsetCell(grid,a.w,i+span,j)-moonInsetCell(grid,a.w,i-span,j))/span;
+  const gy=.25*(moonInsetCell(grid,a.w,i,j+span)-moonInsetCell(grid,a.w,i,j-span))/span;
   const sun=x*S[0]+y*S[1]+z*S[2];
   let sx,sy,tx,ty;
   if(a.pole){
@@ -64,7 +66,7 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
     sx=S[0]+x*k;sy=-S[2]-z*k;
     tx=gx/(40*d);ty=gy/(40*d);
   }else{
-    const pitch=moonRadius*RAD/256,ct=sqrt(x*x+z*z);
+    const pitch=moonRadius*RAD/ppd,ct=sqrt(x*x+z*z);
     sx=(z*S[0]-x*S[2])/ct;sy=y*(x*S[0]+z*S[2])/ct-ct*S[1];
     tx=gx/(pitch*ct);ty=gy/pitch;
   }
@@ -72,6 +74,11 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
   const ridge=clamp(sun-l,-.54,.54);
   const light=.12+.89*sqrt(max(0,l))-.64*ridge;
   const visible=moonInsetCell(shade.mask,shade.w,u*.5-.5,v*.5-.5)/255;
+  if(a.site){
+    // A landing inset supplies slopes, with no separate reflectance.
+    // Keep the surrounding map's color, exposure and shadow floor.
+    pixel[2]=lerp(.16,clamp(.18+sqrt(max(0,l))-.62*ridge,.16,1.42),visible);
+  }
   let albedo=166;
   if(layer.band){
     const value=moonInsetCell(layer.band,a.band,clamp(u*a.band/a.w-.5,0,a.band-1.001),
@@ -82,5 +89,5 @@ function moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel){
   const tone=lerp(min(direct,3+albedo*(.097-.098*ridge)),direct,visible);
   pixel[0]=tone>173?173+79*(1-Math.exp((173-tone)/79)):tone;
   pixel[1]=ridge;
-  return smooth((edge-2)/90);
+  return smooth((edge-1-span)/(a.site?148:90));
 }

@@ -3,12 +3,12 @@
 // serve the entire descent. The level-ground renderer stays cold until
 // the flight reaches the upper edge of the local terrain.
 let bGlobeCache;
-function drawBGlobe(c,p){
-  const frame=bOrbitFrame(),point=bOrbitPoint(c.back,frame);
+function drawBGlobe(c,p,r=bEyeDistance,frame=bOrbitFrame()){
+  const point=bOrbitPoint(c.back,frame);
   const q=groundFrame(point.lat,point.lon,bWorldRadius);
-  const yaw=entryAxes(c,frame,q),r=bEyeDistance;
+  const yaw=entryAxes(c,frame,q);
   const focal=p.size*sqrt(r*r-1);
-  const side=p.size*1.4,l=max(0,p.x-side),t=max(0,p.y-side);
+  const side=p.size*1.62,l=max(0,p.x-side),t=max(0,p.y-side);
   const width=min(W,p.x+side)-l,height=min(H,p.y+side)-t;
   if(width<1||height<1)return;
   const world=$('#walk-world');
@@ -18,7 +18,7 @@ function drawBGlobe(c,p){
   const density=min(DPR,cap/max(width,height));
   const w=max(2,round(width*density)),h=max(2,round(height*density));
   const cache=bGlobeCache??={image:document.createElement('canvas')};
-  const view=[q.lat,q.lon,yaw,p.size,p.x-l,p.y-t,w,h].map(n=>n.toFixed(6)).join('/');
+  const view=[q.lat,q.lon,yaw,r,p.size,p.x-l,p.y-t,w,h].map(n=>n.toFixed(6)).join('/');
   if(cache.view!==view||cache.device!==walkDevice){
     const image=cache.image;
     if(w!==image.width||h!==image.height){image.width=w;image.height=h}

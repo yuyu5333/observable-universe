@@ -9,6 +9,7 @@ function moonTargetHeight(f){
   return moonField.grid?f.riseTo:min(160,f.riseTo);
 }
 function moonInMotion(s){
+  if(journey.active&&visit.walk===s)return !journey.paused;
   if(s.sortie)return !s.info&&!s.sortie.paused;
   if(s.reel)return s.reel.playing&&!s.info&&!s.reel.notes;
   const f=s.flight;
@@ -143,7 +144,9 @@ function moonSource(s){
 function moonCaption(s){
   const data=moonSource(s);
   const def=moonInsetForView(s);
-  const label=def&&moonActiveInset(s)?.def===def?def.source:'';
+  const r=nacView(s);
+  const label=r&&nacWeight(r)>.45?'LROC NAC':
+    def&&moonActiveInset(s)?.def===def&&(data==='LOLA'||r)?def.source:'';
   const note=(label|| (data==='LOLA'&&!moonNativeAt(s.world.point)?'LOLA overview':data))+(s.flight?' · Simulated flight':' · Simulated detail');
   if(s.world?.outside&&!s.flight){
     const d=s.world.selected?.feature;
@@ -169,7 +172,9 @@ function moonUpdateSite(s){
   const area=source==='LOLA'?'':'LROC stereo terrain · '+s.ground.field.step+' m per pixel at '+s.site.name+'. ';
   const layer=moonActiveInset(s),region=layer&&moonInsetForView(s)===layer.def?layer.def:null;
   const sourceNote=region?(region.pole?'The polar inset uses adjusted LOLA terrain at 80 m spacing. ':
-    region.name+' uses SLDEM2015 at 256 samples per degree and LROC reflectance at 566 nm. ')+
+    region.name+' uses SLDEM2015 at '+(region.ppd||256)+' samples per degree'+
+      (region.band?' and LROC reflectance at 566 nm. ':'. '))+
+    (layer.nac?'The landing approach adds LROC NAC stereo terrain at '+layer.nac.step+' m spacing. ':'')+
     'Local ridge shadows, light and camera exposure are simulated. ':'';
   $('#walk-resolution').textContent=area+sourceNote+
     'LOLA global terrain loads by region, starting with a 2-sample-per-degree overview (about 15 km at the equator). Detailed sectors have 16 samples per degree (about 1.9 km). Ground texture, small craters and rocks between surveys are simulated.';
@@ -231,6 +236,7 @@ function moonPower(s,delta){
 function moonBrake(s){
   if(!s.flight)return;
   const f=s.flight;
+  if(f.ascent)alignLunarCamera(s);
   if(s.planet&&f.mode==='route'){
     f.step=max(f.step,min(flightGear(f.height),floor(Math.log(max(1,f.height*.68)/8)/Math.log(5))));
     f.target=null;f.show=null;f.path=null;f.approach=null;
@@ -275,6 +281,7 @@ function moonPadPitch(pitch,range,h){
 }
 function moonDirect(s,i,circle=false){
   if(!moonField.grid)return;
+  if(s.flight?.ascent)moonBrake(s);
   const f=moonStart(s),p=s.world.point;
   const site=Number.isInteger(i)?i:-1;
   const center=moonDestination(i);
@@ -329,6 +336,8 @@ function moonAutopilot(s,dt){
 function moonFly(s,dt){
   const f=s.flight;
   if(!f||s.info||f.paused)return;
+  if(f.ascent){advanceLunarReturn(s,dt);return}
+  if(f.moonAlign)releaseLunarLens(s,dt);
   if(f.mode==='route')moonAutopilot(s,dt);
   else if(f.mode==='survey')moonSurveyPose(s,dt);
   else if(f.mode==='down'){
@@ -377,7 +386,7 @@ function moonFly(s,dt){
     f.speed=moving?lerp(f.speed,requested,k):0;
     const p=s.world.point;
     s.yaw=shortAngle(s.yaw+dir('arrowright','arrowleft')*dt*1.46/s.zoom);
-    s.tilt=clamp(s.tilt+dir('arrowup','arrowdown')*dt*1.24/s.zoom,-1.51,1.5);
+    s.tilt=clamp(s.tilt+dir('arrowup','arrowdown')*dt*1.24/s.zoom,min(s.tilt,-1.51),1.5);
     if(f.speed){
       const d=f.speed*dt;
       const next=moonAdvance(p,s.yaw,right*d/mag,forward*d/mag);

@@ -38,6 +38,9 @@ function flightFetch(s,tile){
 }
 function flightWindows(s,c,pass){
   if(!pass.mars)return [];
+  // Allow the first frame and a direct touchdown to use the local
+  // packet before starting the much wider regional transfers.
+  if(s.flight?.approach?.lock&&s.flight.time<.48&&s.ground.approach?.fine)return [];
   const {q}=pass;
   // Cover the sub-observer point and a point in the lower part of the
   // view. This keeps the current landing sharp while looking ahead.

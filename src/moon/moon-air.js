@@ -32,6 +32,16 @@ function moonFlightColor(){
   }
   return {w:preview.w,h:preview.h,data:preview.rgba};
 }
+// Share the regolith response across the airborne and near-ground
+// passes. A new set of vertices should not change exposure on approach.
+const lunarSoilLight=`
+    vec3 regolith(float incidence,float grazing,float phase,float lightPath,float cover){
+      float light=incidence/(.65+incidence+.43*max(.045,grazing));
+      float back=pow(max(0.,phase),15.);
+      float crater=clamp(.65+1.6*incidence,0.,1.);
+      vec3 ambient=vec3(.105,.114,.132)*(.44+.56*crater)*cover;
+      return ambient+vec3(.99,.945,.89)*sqrt(light)*lightPath*(1.+.36*back);
+    }`;
 function makeMoonAir(gl,program,grain){
   const maxTexture=gl.getParameter(gl.MAX_TEXTURE_SIZE);
   const tile=gl.TEXTURE_2D;
@@ -55,6 +65,16 @@ function makeMoonAir(gl,program,grain){
     }
     float unpackHeight(vec2 rg){
       return dot(rg,vec2(127.5,32640.))-16384.;
+    }
+    uniform highp sampler2D stereoMap;
+    uniform vec4 footprint,datum;
+    uniform vec2 alignment;
+    float stereoWeight(vec2 p){
+      vec2 d=min(p,1.-p);
+      return datum.z*smoothstep(.003,.193,min(d.x,d.y));
+    }
+    float stereoHeight(vec2 p){
+      return datum.x+datum.y*unpackHeight(textureLod(stereoMap,p,0.).rg);
     }
     float pageHeight(vec2 uv){
       vec2 xy=vec2(fract(uv.x),clamp(uv.y,0.,1.))*vec2(5760.,2880.);
@@ -82,11 +102,12 @@ function makeMoonAir(gl,program,grain){
     precision highp float;
     layout(location=0) in vec3 spoke;
     uniform vec3 right,up,forward;
-    uniform vec2 lens;
+    uniform vec2 lens,center;
     uniform vec2 heading;
     uniform float sweep;
     out vec3 position;
     out vec3 unitMoon;
+    out vec2 landingUV;
     `+common+`
     void main(){
       vec2 az=spoke.xy;
@@ -98,24 +119,32 @@ function makeMoonAir(gl,program,grain){
       float ca=cos(a),sa=sin(a);
       unitMoon=upward*ca+(east*az.x+south*az.y)*sa;
       float h=mappedHeight(unitMoon);
+      landingUV=vec2(0.);
+      if(datum.z>0.){
+        vec2 d=mat2(alignment.x,alignment.y,-alignment.y,alignment.x)*az*(R*sa);
+        landingUV=footprint.xy+d*footprint.zw;
+        float w=stereoWeight(landingUV);
+        if(w>0.)h=mix(h,stereoHeight(landingUV),w);
+      }
       float m=sin(a*.5);
       float radius=(R+h)*sa;
       position=vec3(az.x*radius,(h-base)-2.*(R+h)*m*m,az.y*radius);
       vec3 v=position-vec3(0.,altitude,0.);
       float z=dot(forward,v);
-      gl_Position=vec4(lens*vec2(dot(right,v),dot(up,v)),z-max(1.,altitude*.015),z);
+      gl_Position=vec4(lens*vec2(dot(right,v),dot(up,v))+center*z,z-max(1.,altitude*.015),z);
     }`;
   const fs=`#version 300 es
     precision highp float;
     in vec3 position;
     in vec3 unitMoon;
+    in vec2 landingUV;
     out vec4 color;
     uniform sampler2D mosaic,grain,reflectance,penumbra,skyline;
     uniform bool hasColor,hasAlbedo,eclipsed;
     uniform mat3 shadowAxes;
     uniform vec4 offset;
     uniform vec3 sun;
-    `+common+`
+    `+common+lunarSoilLight+`
     // Project regolith on all three axes. One oblique projection turns
     // into streaks along an entire great circle as the ground turns.
     float grit(vec3 v,vec3 blend){
@@ -148,9 +177,24 @@ function makeMoonAir(gl,program,grain){
         definition=patchStrength(p)*mix(1.,collar,smoothstep(6000.,37000.,altitude));
         if(definition>0.)visible=textureLod(skyline,p,0.).r;
         if(definition>0.){
-          float pitch=cropRegion.z<0.?80.:118.;
+          float pitch=patchSpacing();
           float span=clamp(footprint*.55/pitch,.84,6.);
           slope=mix(slope,patchSlope(n,e,southward,p,span),definition);
+        }
+      }
+      if(datum.z>0.){
+        float w=stereoWeight(landingUV);
+        if(w>0.){
+          // Adjust the finite difference to the footprint of a pixel.
+          // The approaching camera reveals shorter baselines gradually.
+          float m=max(length(dFdx(position)),length(dFdy(position)));
+          float span=clamp(.57*m,.83*datum.w,5.*datum.w);
+          vec2 u=vec2(span*footprint.z,0.),v=vec2(0.,span*footprint.w);
+          float a=stereoHeight(landingUV+u)-stereoHeight(landingUV-u);
+          float b=stereoHeight(landingUV+v)-stereoHeight(landingUV-v);
+          vec2 local=mat2(alignment.x,-alignment.y,alignment.y,alignment.x)*vec2(a,b);
+          slope=mix(slope,(east*local.x+south*local.y)/(2.*span),w);
+          definition=max(definition,w);
         }
       }
       vec3 normal=normalize(n-slope);
@@ -202,6 +246,14 @@ function makeMoonAir(gl,program,grain){
         if(peak>.68)exposed*=(.68+.31*(1.-exp((.68-peak)/.31)))/peak;
       }
       if(telephoto)exposed=mix(exposed,min(exposed,vec3(.8))+.2*(1.-exp(-5.*max(vec3(0.),exposed-.8))),region);
+      if(datum.z>0.&&altitude<4400.){
+        vec3 look=normalize(vec3(0.,altitude,0.)-position);
+        vec3 view=east*look.x+upward*look.y+south*look.z;
+        float a=1.-smoothstep(log(340.),log(4400.),log(altitude));
+        float lightPath=1.-definition*(1.-visible);
+        vec3 soil=regolith(L,dot(normal,view),dot(view,sun),lightPath,1.);
+        exposed=mix(exposed,soil*grainLight,a);
+      }
       if(eclipsed){
         vec3 a=n*shadowAxes;
         float k=1.-offset.w*a.z;
@@ -213,8 +265,9 @@ function makeMoonAir(gl,program,grain){
       color=vec4(exposed,1.);
     }`;
   const u=program(vs,fs,['east','upward','south','right','up','forward','altitude','base','sweep',
-    'lens','relief','mosaic','grain','hasColor','area','telephoto','heading','reflectance','hasAlbedo','orbitalMap','region',
-    'penumbra','eclipsed','shadowAxes','offset','pageTable','heights','paged','cropRegion','skyline']);
+    'lens','center','relief','mosaic','grain','hasColor','area','telephoto','heading','reflectance','hasAlbedo','orbitalMap','region',
+    'penumbra','eclipsed','shadowAxes','offset','pageTable','heights','paged','cropRegion','skyline',
+    'stereoMap','datum','alignment','footprint']);
   function geometry({vertices,indices}){
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
@@ -223,7 +276,7 @@ function makeMoonAir(gl,program,grain){
     return {vao,count:indices.length,type:indices.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT};
   }
   const grid=geometry(moonFlightGrid());
-  let sector,patch,band,shadow,lastRamp,orbitField,heightField,colorField;
+  let sector,patch,band,shadow,lastRamp,orbitField,heightField,colorField,stereo,stereoField;
   function tex(){
     const t=gl.createTexture();gl.bindTexture(tile,t);
     gl.texParameteri(tile,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
@@ -244,7 +297,7 @@ function makeMoonAir(gl,program,grain){
   let painted=false,background,skyline,mask,revision;
   const pages={};
   return (s,c)=>{
-    const p=s.world.point,h=s.flight.height+1.66;
+    const p=s.world.point,h=c.lunarHeight??(s.flight.height+1.66);
     const horizon=Math.acos(moonRadius/(moonRadius+h));
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gl.viewport(0,0,gl.canvas.width,gl.canvas.height);
@@ -312,11 +365,25 @@ function makeMoonAir(gl,program,grain){
     bindMoonPages(gl,pages,stream);
     gl.uniform1i(u.pageTable,6);gl.uniform1i(u.heights,7);
     gl.uniform1i(u.paged,stream?1:0);
+    gl.activeTexture(gl.TEXTURE9);
+    const nac=nacView(s);
+    if(nac){
+      const {a,u:x,v:y,k,cos,sin}=nac;
+      if(stereoField!==a.samples){
+        stereo=heightTexture(a.samples,a.n,a.n,stereo);
+        gl.texParameteri(tile,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+        stereoField=a.samples;
+      }
+      gl.uniform4f(u.footprint,(x+.5)/a.n,(y+.5)/a.n,1/(a.n*a.dx),1/(a.n*a.step));
+      gl.uniform4f(u.datum,a.base,a.unit*2,k,a.step);
+      gl.uniform2f(u.alignment,cos,sin);
+    }else gl.uniform4f(u.datum,0,0,0,0);
+    gl.bindTexture(tile,nac?stereo:color);gl.uniform1i(u.stereoMap,9);
     gl.activeTexture(gl.TEXTURE8);gl.bindTexture(tile,skyline||color);gl.uniform1i(u.skyline,8);
     gl.activeTexture(gl.TEXTURE3);gl.bindTexture(tile,tele||inset?patch:terrain);gl.uniform1i(u.area,3);
     if(!inset)gl.uniform4f(u.cropRegion,0,0,0,0);
     else if(inset.pole)gl.uniform4f(u.cropRegion,0,0,-1,-1);
-    else gl.uniform4f(u.cropRegion,inset.west+180,90-inset.north,inset.w/256,inset.h/256);
+    else gl.uniform4f(u.cropRegion,inset.west+180,90-inset.north,inset.w/(inset.ppd||256),inset.h/(inset.ppd||256));
     gl.uniform1i(u.orbitalMap,cropped?1:0);
     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(tile,band||color);gl.uniform1i(u.reflectance,4);
     gl.uniform1i(u.hasAlbedo,albedo?1:0);
@@ -352,9 +419,11 @@ function makeMoonAir(gl,program,grain){
     for(const k of ['right','up','forward'])gl.uniform3fv(u[k],c[k]);
     gl.uniform3fv(u.sun,sunlight);gl.uniform3fv(u.east,p.e);
     gl.uniform3fv(u.upward,p.n);gl.uniform3fv(u.south,p.s);
-    gl.uniform1f(u.altitude,h);gl.uniform1f(u.base,skyElevation(p.lat,p.lon));
+    const base=skyElevation(p.lat,p.lon);
+    gl.uniform1f(u.altitude,h);gl.uniform1f(u.base,nac?nacBase(nac,base):base);
     gl.uniform1f(u.sweep,tele?horizon*1.25+.048:Math.log1p((horizon*1.25+.048)*moonRadius/h));
     gl.uniform2f(u.lens,2*c.focal/c.w,2*c.focal/c.h);
+    gl.uniform2f(u.center,2*(c.offX||0)/c.w,-2*(c.offY||0)/c.h);
     gl.drawElements(gl.TRIANGLES,mesh.count,mesh.type,0);gl.activeTexture(gl.TEXTURE0);
     return true;
   };
@@ -367,17 +436,20 @@ function moonAirPixels(s,c,w,h){
     return riseStripPixels(s,c,w,h);
   }
   const p=s.world.point,S=moonGlobalSun(s),e=p.e,n=p.n,v=p.s,R=moonRadius;
-  const layer=moonActiveInset(s),shade=layer&&moonInsetShade(layer,S),pixel=[0,0];
+  const layer=moonActiveInset(s),shade=layer&&moonInsetShade(layer,S),pixel=[0,0,0];
+  const nac=nacView(s),stereo=[0],landing=!!layer?.def.site||!!nac;
+  const sampleWidth=layer?.def.site?moonRadius*RAD/layer.def.ppd:0;
   const target=s.flight.mode==='survey'&&s.flight.sweep?.center;
   const shift=layer&&target?moonElevation(p.lat,p.lon)-moonElevation(target.lat,target.lon):0;
-  const a=max(.01,s.flight.height+1.66+shift),r=R+a,d=a*(2*R+a);
+  const a=max(.01,(c.lunarHeight??(s.flight.height+1.66))+shift),r=R+a,d=a*(2*R+a);
   const height=layer?moonWorldElevation:skyElevation;
   const image=new Uint8ClampedArray(w*h*4),field=moonFlightColor(),color=field?.data;
   const mw=field?.w||1,mh=field?.h||1;
   const path=orbitalEclipse(s.skyPose);
   const f=c.focal*w/c.w,step=1/16;
+  const cx=w*(.5+(c.offX||0)/c.w),cy=h*(.5+(c.offY||0)/c.h);
   for(let j=0,k=0;j<h;j++)for(let i=0;i<w;i++,k+=4){
-    const u=(i+.5-w*.5)/f,b=(h*.5-j-.5)/f;
+    const u=(i+.5-cx)/f,b=(cy-j-.5)/f;
     const right=c.forward[0]+u*c.right[0]+b*c.up[0];
     const down=-(c.forward[1]+u*c.right[1]+b*c.up[1]);
     const ahead=c.forward[2]+u*c.right[2]+b*c.up[2];
@@ -386,19 +458,29 @@ function moonAirPixels(s,c,w,h){
     const dist=d/(r*down+sqrt(disc)),dx=right*dist/R,dy=(r-down*dist)/R,dz=ahead*dist/R;
     const x=e[0]*dx+n[0]*dy+v[0]*dz,y=n[1]*dy+v[1]*dz,z=e[2]*dx+n[2]*dy+v[2]*dz;
     const lon=Math.atan2(x,z)/RAD,lat=Math.asin(clamp(y,-1,1))/RAD;
-    const weight=layer?moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel):0;
+    // Ease in only the terrain a screen pixel can resolve. Relight
+    // one common albedo map across both sides of the crop boundary.
+    const cells=sampleWidth?dist/(sampleWidth*f):0;
+    const weight=layer&&cells<4?moonInsetPixel(layer,shade,S,lat,lon,x,y,z,pixel,
+      max(1,cells*.72))*(1-smooth((cells-1)/3)):0;
+    const local=nac?nacPixel(nac,S,R*dx,R*dz,stereo)*(1-smooth((dist/(nac.a.step*f)-1)/4)):0;
     const grit=.953+.094*walkSeed(floor(lon*920),floor(lat*920));
     const index=path?orbitalLightIndex(path,x,y,z):0;
-    if(weight===1){
+    if(weight===1&&!landing){
       for(let m=0;m<3;m++)image[k+m]=(pixel[0]*grit+1-m)*(path?path.lut[index+m]/255:1);
       image[k+3]=255;
       continue;
     }
-    const gx=height(lat,lon+step)-height(lat,lon-step);
-    const gz=height(lat-step,lon)-height(lat+step,lon);
-    const ct=max(.055,sqrt(max(0,1-y*y)));
-    const slope=(gx*(z*S[0]-x*S[2])/(ct*ct)+gz*((x*S[0]+z*S[2])*y/ct-ct*S[1]))/3790;
-    const light=clamp(.18+sqrt(max(0,S[0]*x+S[1]*y+S[2]*z-slope))-.62*slope,.16,1.42);
+    let light=pixel[2];
+    if(weight<1&&local<1){
+      const gx=height(lat,lon+step)-height(lat,lon-step);
+      const gz=height(lat-step,lon)-height(lat+step,lon);
+      const ct=max(.055,sqrt(max(0,1-y*y)));
+      const slope=(gx*(z*S[0]-x*S[2])/(ct*ct)+gz*((x*S[0]+z*S[2])*y/ct-ct*S[1]))/3790;
+      light=clamp(.18+sqrt(max(0,S[0]*x+S[1]*y+S[2]*z-slope))-.62*slope,.16,1.42);
+      if(weight&&landing)light=lerp(light,pixel[2],weight);
+    }
+    if(local)light=lerp(light,stereo[0],local);
     const tx=(lon+180)*mw/360-.5,ty=clamp((90-lat)*mh/180-.5,0,mh-1);
     const ix=floor(tx),iy=floor(ty),sx=tx-ix,sy=ty-iy;
     const l=4*((ix&(mw-1))+mw*iy),r0=4*(((ix+1)&(mw-1))+mw*iy);
@@ -406,7 +488,7 @@ function moonAirPixels(s,c,w,h){
     for(let m=0;m<3;m++){
       const tone=color?lerp(lerp(color[l+m],color[r0+m],sx),lerp(color[l+row+m],color[r0+row+m],sx),sy):160-m*8;
       const level=10+(102+tone*.52)*light*grit;
-      image[k+m]=(weight?lerp(level,pixel[0]*grit+1-m,weight):level)*(path?path.lut[index+m]/255:1);
+      image[k+m]=(weight&&!landing?lerp(level,pixel[0]*grit+1-m,weight):level)*(path?path.lut[index+m]/255:1);
     }
     image[k+3]=255;
   }
@@ -417,6 +499,7 @@ function moonAirLayer(s,c,sky,world){
   const mix=s.planet?smooth((height-fieldBlend)/(fieldOrbit-fieldBlend)):
     smooth((height-moonHandoff*.53)/(moonHandoff*.47));
   if(!mix)return 0;
+  if(s.flight?.lunarLens)c=moonOrbitCamera(s,c);
   const hardware=walkDevice&&walkDevice(s,c,true);
   world.hidden=!hardware;
   if(hardware){
@@ -427,7 +510,9 @@ function moonAirLayer(s,c,sky,world){
     const w=photo?world.width:round(W*scale),h=photo?world.height:round(H*scale);
     if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
     const ctx=cv.getContext('2d'),image=ctx.createImageData(w,h);
-    image.data.set(s.planet?orbitPixels(s,c,w,h):moonAirPixels(s,c,w,h));ctx.putImageData(image,0,0);
+    image.data.set(s.planet?orbitPixels(s,c,w,h):moonAirPixels(s,c,w,h));
+    if(c.satellite)drawSoftwarePhobos(image.data,c,w,h);
+    ctx.putImageData(image,0,0);
     sky.drawImage(cv,0,0,W,H);
   }
   return mix;

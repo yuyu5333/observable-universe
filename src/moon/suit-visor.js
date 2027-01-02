@@ -116,8 +116,8 @@ const suitVisorShader=`
       float ice=environment.x>1.5?alienIce():0.;
       if(environment.x>1.5){
         vec3 dusk=mix(vec3(.092,.032,.084),vec3(.97,.43,.174),rim);
-        vec3 aurora=vec3(.06,.45,.434)*pow(.5+.5*sin(29.*azimuth+ray.y*3.),4.);
-        vec3 night=vec3(.014,.049,.11)+rim*vec3(.037,.138,.22)+aurora*rim;
+        vec3 aurora=groundVehicle.w>0.?polarSample(ray,1.8)*groundVehicle.w:vec3(0.);
+        vec3 night=vec3(.014,.049,.11)+rim*vec3(.037,.138,.22)+aurora;
         sky=mix(dusk,night,ice)+environment.w*vec3(.62,.74,.89)*rim;
       }else if(environment.x>.5){
         float horizonDust=pow(1.-max(0.,ray.y),2.);

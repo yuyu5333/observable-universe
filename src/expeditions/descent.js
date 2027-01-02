@@ -43,7 +43,7 @@ function descentHash(s,pack){
   return '&view=surface&descent=1&at='+[+q.lat.toFixed(9),+q.lon.toFixed(9)]+
     (s.planet.sol?'&sol='+s.planet.sol:'')+(a.up?'&reverse=1':'')+
     (a.lock?'&rendezvous=1':'&walk='+pack([0,0,a.end,a.pitch,a.groundZoom,s.light,0]))+
-    (study?'&light='+study:'')+'&entry='+pack([a.bearing,a.zoom,a.x,a.y])+'&t='+Number(f.time.toFixed(3))+'&play=0';
+    (study?'&light='+study:'')+'&entry='+pack([a.bearing,a.zoom,a.x,a.y])+'&t='+Number(f.time.toFixed(3))+'&play=0'+polarHash(s);
 }
 function riseFromPlanet(s){
   const q=expeditionPoint(s),red=s.planet.id==='mars';
@@ -70,7 +70,7 @@ function startDescent(s,h){
   const f=expeditionAir(s,up?0:path[0][2]);
   const paused=still||h.get('play')==='0'||h.has('t')&&h.get('play')!=='1';
   Object.assign(f,{mode:'route',show:'descent',time:at,seconds,rate:1,paused,path,
-    approach:{bearing,zoom,x,y,end,pitch,groundZoom:s.zoom,up,lock}});
+    approach:{bearing,zoom,x,y,end,pitch,groundZoom:s.zoom,up,lock,skyOffset:p.lights?.time||0}});
   flyDescent(s,at,0);
   dirty=true;save();
 }
@@ -79,14 +79,37 @@ function flyDescent(s,elapsed,dt){
   const duration=path.at(-1)[0],time=a.up?duration*(1-elapsed/f.seconds):elapsed;
   const align=smooth(time/2.9),heading=passageCurve(path,time,1);
   const height=passageCurve(path,time,2);
+  // The route owns the sky clock while scrubbing in either direction.
+  const lights=s.planet.lights;
+  if(lights&&!still&&!lights.paused){
+    lights.time=(120+a.skyOffset+elapsed)%120;
+    lights.carry=0;
+  }
   f.speed=dt?abs(height-f.height)/dt:0;
   f.time=elapsed;f.height=f.riseTo=height;
   f.offX=a.x*(1-align);f.offY=a.y*(1-align);
   s.zoom=Math.pow(a.zoom,1-align)*Math.pow(a.groundZoom,smooth((time-13)/(duration-13)));
   s.yaw=shortAngle(a.bearing+heading*shortAngle(a.end-a.bearing));
   if(s.planet.id==='mars'){
-    f.ortho=1-smooth((time-.63)/2.45);
-    f.chart=1-smooth(time/.82);
+    f.ortho=a.perspective?0:1-smooth((time-.63)/2.45);
+    // A direct flight has no selected map to crossfade from.
+    f.chart=a.lock?0:1-smooth(time/.82);
+    if(a.lock&&!f.paused&&height>=fieldOrbit&&!window.navigator?.connection?.saveData){
+      if(time>.48&&!a.prefetched){
+        a.prefetched=true;
+        prefetchLanding(s,a.lock.end);
+      }
+      if(time>4&&walkDevice&&!a.detail){
+        a.detail=true;
+        const tile=jezeroToneCell(a.lock.end,0);
+        if(tile){
+          readJezeroTone(jezeroOverview).then(()=>{
+            if(visit.walk===s&&s.flight===f&&!f.paused)readJezeroTone(tile);
+          });
+        }
+        loadSurfaceModel('perseverance').catch(()=>{});
+      }
+    }
   }
   const tilt=passageCurve(path,time,3)*RAD;
   s.tilt=lerp(tilt,a.pitch,smooth((time-12.5)/(duration-12.5)));

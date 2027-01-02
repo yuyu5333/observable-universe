@@ -18,7 +18,7 @@ const code=[
   read('traverse.js'),read('depot.js'),src('expeditions/three-forks').split('function depotPlan')[0],
   ...['moon/moon-packing','expeditions/coordinates','expeditions/survey','expeditions/mars-ground'].map(src)
 ].join('\n');
-const files=['jezero-basin-0d97bf286f94','meg128-jezero-0057c9958cf5'];
+const files=['jezero-basin-0d97bf286f94','meg128-jezero-0057c9958cf5','jezero-0-630582f7ef37'];
 const input=files.map(id=>{
   const file=read(id+'.png');
   assert(id.endsWith(sha(file).slice(0,12)));
@@ -31,14 +31,16 @@ const input=files.map(id=>{
   return data;
 });
 function snapshot(){
-  const fields=[jezeroBasin,marsWindows[0]].map((t,i)=>{
+  const layers=[jezeroBasin,marsWindows[0]];
+  if(flight)layers.push(jezeroTiles[0]);
+  const fields=layers.map((t,i)=>{
     const data=unpackPlanetHeight(input[i],t);
     const mask=new Uint8Array(data.length/8);
     const proxy=new Proxy(data,{get(a,k){mask[k>>3]|=1<<(k&7);return a[k]}});
     surfaceRegions.set(surfaceFile(t),proxy);
     // A sparse regular grid supports the passing view if a visitor
     // flies out faster than the wide maps can be transferred.
-    const stride=i?4:8;
+    const stride=i===1?4:8;
     for(let z=0;z<t.h;z+=stride)for(let x=0;x<t.w;x+=stride){
       const k=z*t.w+x;mask[k>>3]|=1<<(k&7);
     }
@@ -47,7 +49,9 @@ function snapshot(){
   // Dense central coverage protects the small inner rings and every
   // coordinate readout. Larger rings are snapped in eight-step units.
   const fix=jezeroRoute.stops.find(row=>row[0]===396);
-  const sites=id===4?[[fix[2],fix[1]]]:id===7?
+  // The descent always ends at the same sol 13 frame. Include the
+  // one-meter samples needed for an immediate landing in this packet.
+  const sites=flight?[[18.44462715,77.45088572]]:id===4?[[fix[2],fix[1]]]:id===7?
     depotSamples.map((_,index)=>{const a=depotSite(index);return [a.lat,a.lon]}):
     [[18.44462715,77.45088572],[18.44486301,77.45101915]];
   for(const [lat,lon] of sites){
@@ -55,15 +59,16 @@ function snapshot(){
     const t=jezeroWindow(pixel);
     if(t.id!==id||Math.abs(pixel.x-t.left-x-64)>37||Math.abs(pixel.z-t.top-y-64)>37)throw Error('Check arrival patch');
     const g=marsGround(place);
-    for(let d=8;d<=16384;d*=2){
-      const half=34+8*round(1024/(8*d));
+    const margin=flight?64:1024;
+    for(let d=flight?1:8;d<=(flight?2048:16384);d*=2){
+      const half=34+8*round(margin/(8*d));
       for(let j=-half;j<=half;j++)for(let i=-half;i<=half;i++)g.survey(i*d,j*d);
     }
   }
   return fields;
 }
-function build(id,x,y,hash){
-  const fields=runInNewContext(code+'\n('+snapshot.toString()+')()', {input,id,x,y,marsMaps:{topography:{}}});
+function build(id,x,y,hash,flight=false){
+  const fields=runInNewContext(code+'\n('+snapshot.toString()+')()', {input,id,x,y,flight,marsMaps:{topography:{}}});
   const samples=[],masks=[];
   for(const {data,mask} of fields){
     masks.push(Buffer.from(mask));
@@ -91,10 +96,11 @@ function build(id,x,y,hash){
   const trailer=Buffer.alloc(4);
   trailer.writeUInt32LE(samples.length);
   const bytes=packMoonRegion(raw,samples.length,1024,Buffer.concat([trailer,...masks,tone]));
-  const name='jezero-rings-'+(id?id+'-':'')+sha(bytes).slice(0,12)+'.png';
+  const name='jezero-rings-'+(flight?'flight-':id?id+'-':'')+sha(bytes).slice(0,12)+'.png';
   writeFileSync(new URL(name,import.meta.url),bytes);
   console.log(name,bytes.length,bytes.readUInt32BE(20),sha(raw),samples.length);
 }
+build(0,432,416,'cf2efce06b4d',true);
 build(0,432,416,'cf2efce06b4d');
 build(4,128,32,'d9aadcb98d88');
 build(7,768,896,'df9f603bb8fa');

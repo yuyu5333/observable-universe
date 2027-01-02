@@ -2,6 +2,10 @@
 // Regional relief is opt-in. Keep a single decoded grid in the walk,
 // in the same signed half-meter units as the global surface.
 const moonInsets=[
+  {id:'tranquility',site:'apollo-11',name:'Sea of Tranquility',source:'SLDEM2015',w:1024,h:1024,rows:516,west:22.625,north:1.25,ppd:512,half:true},
+  {id:'von-karman',site:'change-4',name:'Von Kármán crater',source:'SLDEM2015',w:1024,h:1024,rows:475,west:176.625,north:-44.5,ppd:512,half:true},
+  {id:'crisium',site:'blue-ghost',name:'Mare Crisium',source:'SLDEM2015',w:1024,h:1024,rows:535,west:61.125,north:19.75,ppd:512,half:true},
+  {id:'apollo-basin',site:'change-6',name:'Apollo basin',source:'SLDEM2015',w:1024,h:1024,rows:501,west:-155,north:-40.875,ppd:512,half:true},
   {id:'tycho',name:'Tycho',source:'SLDEM2015',w:1536,h:1152,rows:656,band:228,west:-14.25,north:-41},
   {id:'copernicus',name:'Copernicus',source:'SLDEM2015',w:1152,h:1152,rows:710,band:171,west:-22.375,north:11.875},
   {id:'south-pole',name:'South pole',source:'LOLA 80 m',w:1536,h:1536,rows:592,pole:true}
@@ -9,8 +13,8 @@ const moonInsets=[
 function decodeMoonInset(def,bytes){
   const cells=readMoonRegion(bytes,def.w,def.h,1);
   for(let i=0;i<cells.length;i++){
-    if(abs(cells[i])>12000)throw Error('Invalid regional relief');
-    cells[i]*=2;
+    if(abs(cells[i])>(def.half?24000:12000))throw Error('Invalid regional relief');
+    if(!def.half)cells[i]*=2;
   }
   return cells;
 }
@@ -31,8 +35,9 @@ function moonInsetXY(a,lat,lon){
     const r=2*moonRadius*Math.tan((90+lat)*RAD/2)/80;
     return [a.w/2+r*sin(lon*RAD),a.h/2-r*cos(lon*RAD)];
   }
-  if(lat>a.north||lat<a.north-a.h/256||lon<a.west||lon>a.west+a.w/256)return null;
-  return [(lon-a.west)*256,(a.north-lat)*256];
+  const ppd=a.ppd||256;
+  if(lat>a.north||lat<a.north-a.h/ppd||lon<a.west||lon>a.west+a.w/ppd)return null;
+  return [(lon-a.west)*ppd,(a.north-lat)*ppd];
 }
 function moonInsetWeight(a,p){
   if(!p)return 0;
@@ -109,12 +114,13 @@ function moonLoadInset(s,def){
   moonInsetRefresh(s,!!prior?.grid);
   image.decoding='async';image.fetchPriority='high';
   image.src=asset.dataset.map;
+  loadLandingInset(s,layer);
 }
 function moonToggleInset(s,def){
   if(!def)return;
   const layer=s.inset;
   if(layer?.def===def&&layer.grid){
-    layer.enabled=!layer.enabled;
+    layer.automatic=false;layer.enabled=!layer.enabled;
     moonInsetRefresh(s,true);
   }else if(layer?.def!==def||!layer.pending)moonLoadInset(s,def);
 }
@@ -138,9 +144,10 @@ function moonInsetButton(s,button,def){
   if(!def)return;
   const layer=s.inset?.def===def?s.inset:null;
   const active=!!layer?.grid&&layer.enabled;
-  const size=round(($('#inset-'+def.id).dataset?.bytes||0)/1000);
+  const extra=def.site?Number($('#inset-nac-'+def.site)?.dataset?.bytes)||0:0;
+  const size=round((extra+Number($('#inset-'+def.id).dataset?.bytes||0))/1000);
   const text=layer?.pending?'HD…':layer?.failed?'Retry HD':active?'HD on':layer?.grid?'HD off':'HD · '+size+' KB';
-  const note=def.name+' · '+def.source+(def.pole?' grid':' · 256 samples/°');
+  const note=def.name+' · '+def.source+(def.pole?' grid':' · '+(def.ppd||256)+' samples/°');
   if(button.textContent!==text)button.textContent=text;
   if(button.title!==note)button.title=note;
   button.disabled=!!layer?.pending;
@@ -176,6 +183,9 @@ const moonInsetShader=`
     }
     return elevation(uv);
   }
+  float patchSpacing(){
+    return cropRegion.z<0.?80.:R*pi*cropRegion.w/(180.*float(textureSize(area,0).y));
+  }
   vec3 patchSlope(vec3 n,vec3 eastward,vec3 southward,vec2 p,float stepSize){
     vec2 delta=vec2(stepSize)/vec2(textureSize(area,0));
     float u=patchHeight(p+vec2(delta.x,0.))-patchHeight(p-vec2(delta.x,0.));
@@ -185,5 +195,5 @@ const moonInsetShader=`
       vec3 g=vec3(u,(u*n.x-v*n.z)/d,-v);
       return (g-n*dot(g,n))/(stepSize*80.*d);
     }
-    return (eastward*(u/length(n.xz))+southward*v)/(2.*stepSize*R*pi/(180.*256.));
+    return (eastward*(u/length(n.xz))+southward*v)/(2.*stepSize*patchSpacing());
   }`;
