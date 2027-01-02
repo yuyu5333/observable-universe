@@ -1,0 +1,105 @@
+src/voyages/launch.js
+  s_47f679b77beba2::t_d8600976315540 16-20,30-32,119
+src/voyages/infall-camera.js
+  s_47f679b77beba2::t_70997c40ea24ad 1-8,15-20,23,26-27,29-30,32,34-35,37-54
+  s_47f679b77beba2::t_28eecc758eada7 28
+  s_47f679b77beba2::t_d02effe020b1d8 9-14,21-22,24-25,31,33
+  s_47f679b77beba2::t_1b8e5a751150e7 36
+src/voyages/infall.css
+  s_47f679b77beba2::t_28eecc758eada7 35-41,46
+  s_47f679b77beba2::t_99d48de18a6943 1-34,42-45,47-55
+web/entries.mjs
+  s_47f679b77beba2::t_d8600976315540 26-27,216-223
+  s_47f679b77beba2::t_6898d2dab27359 224
+src/gravity/gravity.js
+  s_47f679b77beba2::t_d8600976315540 75
+src/voyages/infall-time.js
+  s_47f679b77beba2::t_9efa17831edb73 1-42
+src/voyages/infall-rays.js
+  s_47f679b77beba2::t_74952eb3221cf6 1-22,25-27,29-88
+  s_47f679b77beba2::t_17e4e835c32460 23-24,28
+src/voyages/infall-gpu.js
+  s_47f679b77beba2::t_2914a28c7ce35b 62-68,79-80
+  s_47f679b77beba2::t_528fe761c527c4 1-57,59-61,69-78,81-90,93-95,97-123,125-127,129,131-146,148-206
+  s_47f679b77beba2::t_28eecc758eada7 58,91-92,96,124,128,130,147
+src/voyages/infall-scene.js
+  s_47f679b77beba2::t_560f961a5de5e4 1-27
+src/voyages/infall-deck.js
+  s_47f679b77beba2::t_d02effe020b1d8 67-68
+  s_47f679b77beba2::t_10d6ba21dd9255 1-37,40-48,50-66,69-119
+  s_47f679b77beba2::t_28eecc758eada7 38-39,49
+README.md
+  s_47f679b77beba2::t_87d7f56081ed7c 17-18
+index.html
+  s_47f679b77beba2::t_f21e0c89fb73c4 13,1482
+  s_47f679b77beba2::t_c12a946390a6a5 982-986
+  s_47f679b77beba2::t_87d7f56081ed7c 1130
+  s_47f679b77beba2::t_ba479bf8f7ee34 1485
+  s_47f679b77beba2::t_843b5e9cfb76f5 14
+catalog/eht/README.md
+  s_47f679b77beba2::t_87d7f56081ed7c 24-47
+src/voyages/infall-software.js
+  s_47f679b77beba2::t_125b655220dc21 1-87
+test/voyages.mjs
+  s_47f679b77beba2::t_c6da3d2ce0b14b 1125-1153
+  s_47f679b77beba2::t_c128806f55054d 961-1018
+  s_47f679b77beba2::t_5a781cebdb396f 918-960
+  s_47f679b77beba2::t_7ef6f8523ee472 1068-1106
+  s_47f679b77beba2::t_4241edef1a1787 1107-1124
+  s_47f679b77beba2::t_ef58f4d99b1f2a 1019-1067
+  s_47f679b77beba2::t_237ab0c6c1851e 1154-1168
+  s_47f679b77beba2::t_119d2da1bc1a3c 1169-1192
+web/atlas.css
+  s_47f679b77beba2::t_f9af267dd54f95 2861-2916
+web/explore.js
+  s_47f679b77beba2::t_1b43d03e58e99a 18-22,32-34,121,968
+web/infall.js
+  s_47f679b77beba2::t_033a15dfb7959f 1-637
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "732a7ca6e09d79dd38811650bbb59c896b7f4086",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05f9f978f8ce91": 68,
+    "t_10d6ba21dd9255": 68,
+    "t_119d2da1bc1a3c": 68,
+    "t_125b655220dc21": 68,
+    "t_17e4e835c32460": 68,
+    "t_1b8e5a751150e7": 68,
+    "t_237ab0c6c1851e": 68,
+    "t_28eecc758eada7": 68,
+    "t_2914a28c7ce35b": 68,
+    "t_4241edef1a1787": 68,
+    "t_4e713187a3c39a": 68,
+    "t_528fe761c527c4": 68,
+    "t_560f961a5de5e4": 68,
+    "t_5a781cebdb396f": 68,
+    "t_70997c40ea24ad": 68,
+    "t_74952eb3221cf6": 68,
+    "t_7ef6f8523ee472": 68,
+    "t_843b5e9cfb76f5": 68,
+    "t_87d7f56081ed7c": 68,
+    "t_99d48de18a6943": 68,
+    "t_9efa17831edb73": 68,
+    "t_ba479bf8f7ee34": 68,
+    "t_c128806f55054d": 68,
+    "t_c12a946390a6a5": 68,
+    "t_c6da3d2ce0b14b": 68,
+    "t_d02effe020b1d8": 68,
+    "t_d8600976315540": 68,
+    "t_ef58f4d99b1f2a": 68,
+    "t_f21e0c89fb73c4": 68
+  }
+}
