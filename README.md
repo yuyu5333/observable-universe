@@ -6,7 +6,11 @@ The atlas opens in a slow orbit around the **Milky Way**. Drag to take control, 
 
 ## A few places to start
 
+Choose **Journeys** on the Milky Way screen. You can also switch journeys using the stars button during a flight.
+
 [Fly through Saturn’s rings](https://yuyu5333.github.io/observable-universe/#flight=rings) or [start inside the A ring](https://yuyu5333.github.io/observable-universe/#flight=rings&ring=128000&t=52&play=0). Drag to look around, scrub to change time, and select **Fly free** to steer among the ice. The **Data & model** panel compares the Cassini and Voyager 2 measurements with the simulated view.
+
+[Ride comet 67P](https://yuyu5333.github.io/observable-universe/#flight=comet) from one aphelion to the next. Tap the nucleus to board, or tap the path in [Orbit](https://yuyu5333.github.io/observable-universe/#flight=comet&view=orbit&t=47&play=0) to travel to a date. [Rosetta and JPL data notes](catalog/comet/README.md) explain which parts of the flight are modeled.
 
 Choose **Explore** beside the search box to browse black holes, the hypothetical wormhole and multiple star systems. The information button beside each name opens the measurements, assumptions and sources.
 

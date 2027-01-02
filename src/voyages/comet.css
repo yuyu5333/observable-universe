@@ -1,0 +1,23 @@
+#comet-deck{
+  position:absolute;left:var(--vp);top:calc(var(--top) + 55px);
+  display:grid;gap:9px;justify-items:start;
+}
+#comet-views{
+  display:flex;gap:3px;border:var(--edge);border-radius:15px;
+  background:#071424cf;padding:4px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+}
+#voyage #comet-views button{flex:1;min-width:76px;min-height:37px;border-radius:11px;padding:0 9px;font-size:13px}
+#voyage #comet-views button:not([aria-pressed=true]):not(:hover){border-color:transparent;background:none}
+#comet-tip{padding:0 6px;font-size:13px;font-weight:450;color:#cbdaec;text-shadow:0 1px 4px #02040a,0 0 8px #02040a}
+@media(max-width:700px){
+  #comet-deck{top:calc(var(--top) + 52px)}
+  #voyage #comet-views button{min-height:39px}
+  #comet-tip{font-size:12px}
+  #voyage.voyage-comet #voyage-stops button{font-size:clamp(10px,2.5vw,12px);padding:0 1px}
+  #voyage.voyage-comet #voyage-stops button:nth-child(4){flex:1.4}
+}
+@media(max-height:530px){
+  #comet-deck{top:calc(var(--top) + 45px)}
+  #voyage #comet-views button{min-width:56px;min-height:31px;font-size:12px}
+  #comet-tip{font-size:11px}
+}

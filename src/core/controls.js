@@ -527,6 +527,7 @@ const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
+  if(flags.model)standard.splice(3,0,...voyageRoutes);
   if(visitHost()!==earth)return standard;
   const local=visit.leo?[...orbiters,orbitGroup,earth]:[moon,orbitGroup];
   return [...new Set([...local,...standard])];
@@ -779,6 +780,7 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
   }
 };
 window.addEventListener('keydown',e=>{
+  if($('#voyage-picker').open)return;
   if(voyage){voyage.key?.(e);return}
   if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
@@ -1030,6 +1032,7 @@ function launchAtlas(){
   followFlightLink();
 }
 function applyLink(){
+  if($('#voyage-picker').open)$('#voyage-picker').close();
   if(voyage)leaveVoyage(false);
   if($('#walk-picker').open)$('#walk-picker').close();
   haltFlight();stopMove();stopTour();setSpin(false);dismiss();clearTimeout(saveTimer);

@@ -21,7 +21,8 @@ export const bundles={
     'src/expeditions/phobos.css',
     'src/expeditions/navcam.css',
     'src/voyages/voyage.css',
-    'src/voyages/rings.css'
+    'src/voyages/rings.css',
+    'src/voyages/comet.css'
   ],
   'web/sky.js':[
     'catalog/landmarks/landmarks.js',
@@ -185,6 +186,18 @@ export const bundles={
     'src/voyages/rendering.js',
     'src/voyages/playback.js',
     'src/voyages/viewer.js'
+  ],
+  'web/comet.js':[
+    'catalog/comet/67p.js',
+    'src/voyages/comet-data.js',
+    'src/voyages/comet-flight.js',
+    'src/voyages/comet-approach.js',
+    'src/voyages/comet-mesh.js',
+    'src/voyages/comet-software.js',
+    'src/voyages/comet-gpu.js',
+    'src/voyages/comet-chart.js',
+    'src/voyages/comet-scene.js',
+    'src/voyages/comet-deck.js'
   ],
   'web/rings.js':[
     'catalog/saturn/vims.js',

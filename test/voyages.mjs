@@ -314,3 +314,335 @@ load('catalog/saturn/profile.js');
   assert.equal(findings,'');
   console.log('Inbound apparent size, live view-relative thrust and saved departure passed.');
 }
+{
+  const product='catalog/comet/67p.js';
+  assert(existsSync(file(product)),'Include Rosetta SHAP5 and JPL Horizons 67P');
+  assert(gzipSync(read(product)).length<210000,'Keep the nucleus off the critical path and compact');
+  load(product);
+  load('src/voyages/comet-data.js');
+  run(`{
+    const {points,faces}=cometShape();
+    assert.equal(points.length,24877*3);
+    assert.equal(faces.length,49748*3);
+    const vertex=i=>Array.from(points.slice(i*3,i*3+3));
+    let volume=0,smallest=Infinity;
+    const edges=new Set();
+    for(let i=0;i<faces.length;i+=3){
+      const [a,b,c]=faces.subarray(i,i+3);
+      const p=vertex(a),q=vertex(b),r=vertex(c);
+      volume+=dot(p,cross(q,r))/6;
+      const normal=cross(add(q,p,-1),add(r,p,-1));
+      smallest=min(smallest,hypot(...normal));
+      for(const k of [a*65536+b,b*65536+c,c*65536+a]){
+        assert(!edges.has(k),'no duplicate half edges');
+        edges.add(k);
+      }
+    }
+    for(const k of edges)assert(edges.has((k&65535)*65536+(k>>>16)),'watertight');
+    assert(smallest>0&&abs(volume-18.7448954)<.00008);
+    const ref=[
+      [2456069.5,-2.59798405754,-5.05464030291,-.15347609695,7.483431],
+      [2456875.5,1.23593624762,-3.36029468883,-.38312262266],
+      [2456973.5,1.61923180561,-2.49434827175,-.35092634654],
+      [2457247.5,.56884563941,1.10498089662,.03354636722,34.217633],
+      [2457661.5,-3.59473347337,-1.30334307704,.23736638242],
+      [2458396.5,-2.73590352084,-4.96531590585,-.13482376840,7.123990]
+    ];
+    for(const [jd,x,y,z,speed] of ref){
+      const {pos,vel,au,kms}=cometState(jd);
+      assert(hypot(...add(pos,[x,y,z],-1))*149597870.7<12);
+      assert(abs(au-hypot(x,y,z))<1e-7);
+      if(speed)assert(abs(kms-speed)<.0002);
+      assert(abs(kms-hypot(...vel)*149597870.7/86400)<1e-8);
+    }
+    assert.equal(cometState(1).jd,2456018.5);
+    assert.equal(cometState(3e6).jd,2458483.5);
+    assert.equal(cometState(2457247.5).date,'13 Aug 2015');
+  }`);
+  console.log('Rosetta SHAP5 topology, volume and JPL Horizons 67P state vectors passed.');
+}
+{
+  assert(existsSync(file('src/voyages/comet-flight.js')),'Ride the same comet through a full return');
+  load('src/voyages/comet-flight.js');
+  run(`{
+    let last=0;
+    for(let t=0;t<=cometDuration;t+=.25){
+      const p=cometFlightAt(t),c=cometFollow(p,{zoom:1,yaw:0,pitch:0},960,540);
+      assert(p.jd>last);last=p.jd;
+      assert(abs(cometTimeAt(p.jd)-t)<.005);
+      assert(p.activity>=0&&p.activity<=1);
+      assert(abs(hypot(...p.sun)-1)<1e-9);
+      assert(abs(hypot(...p.tail)-1)<1e-9);
+      assert(dot(p.tail,p.sun)<-.9999999);
+      assert(dot(p.velocity,p.sun)>-.99999);
+      assert(abs(dot(c.right,c.up))<1e-8);
+      assert(hypot(...c.eye)>3);
+      const center=voyagePoint(c,mul(c.eye,-1));
+      assert(center.x>365&&center.x<595&&center.y>170&&center.y<300);
+      const eq=cometToSky(c,p);
+      assert(abs(dot(eq.right,eq.up))<1e-8&&dot(eq.forward,cross(eq.up,eq.right))>.999);
+    }
+    assert.equal(cometFlightAt(0).date,'22 May 2012');
+    assert.equal(cometFlightAt(12).date,'6 Aug 2014');
+    assert.equal(cometFlightAt(23).date,'12 Nov 2014');
+    const hot=cometFlightAt(47);
+    assert.equal(hot.date,'13 Aug 2015');
+    assert(abs(hot.latitude+47.68)<.04);
+    assert(abs(cometFlightAt(34).latitude)<.5);
+    assert(hot.activity<cometFlightAt(55).activity);
+    assert(hot.activity>20*cometFlightAt(12).activity);
+    assert.equal(cometFlightAt(80).date,'30 Sep 2016');
+    assert.equal(cometFlightAt(cometDuration).date,'5 Oct 2018');
+    const shape=cometShape();
+    const beam=cometImpact(shape,[-.74,-.2,4],[0,0,-1]);
+    assert(beam&&beam.point[2]>1.05&&beam.point[2]<1.55);
+    assert.equal(cometImpact(shape,[4,0,0],[1,0,0]),null);
+    const location=cometPerch(shape,beam.index);
+    assert.equal(location.index,beam.index);
+    assert(hypot(...add(location.eye,location.point,-1))>.045);
+    assert.equal(cometImpact(shape,location.eye,location.up),null);
+    const cam=cometRide(location,{zoom:1,pitch:0,yaw:0},480,720);
+    assert(dot(cross(cam.forward,cam.up),cam.right)>.9999&&abs(dot(cam.forward,cam.up))<1e-7);
+    assert(Number.isFinite(cometPerch(shape,-1).index));
+  }`);
+  console.log('Perihelion, seasonal Sun, along-track timing and terrain attachment passed.');
+}
+{
+  assert(existsSync(file('src/voyages/comet-mesh.js')),'Render the measured comet surface and a deterministic dust model');
+  load('src/voyages/comet-mesh.js');
+  run(`{
+    const mesh=makeCometMesh();
+    assert.equal(mesh.vertices.length,24877*7);
+    let pits=0,bright=0;
+    for(let i=0;i<mesh.vertices.length;i+=7){
+      const n=mesh.vertices.subarray(i+3,i+6),ao=mesh.vertices[i+6];
+      assert(abs(hypot(...n)-1)<1e-5);
+      assert(ao>=.15&&ao<=1);
+      if(ao<.7)pits++;
+      if(ao>.9)bright++;
+    }
+    assert(pits>180&&bright>500);
+    const dust=makeCometDust(mesh,1200);
+    assert.equal(dust.length,1200*12);
+    assert(dust.every(Number.isFinite));
+    assert.deepEqual(dust,makeCometDust(mesh,1200));
+    const at=cometFlightAt(55),night=cometFlightAt(0);
+    const a=cometDustAt(dust,0,at),b=cometDustAt(dust,0,night);
+    assert(abs(hypot(...a.position))>0&&a.light>=0&&b.light>=0);
+    assert.equal(cometDustAt(dust,0,at).size,a.size);
+    const shadow=cometShadowFrame(at.sun);
+    assert(abs(dot(shadow.x,at.sun))<1e-8);
+    assert(dot(cross(shadow.x,shadow.y),at.sun)>.999);
+  }`);
+  console.log('SHAP5 normal field, relief contrast, illumination and repeatable dust passed.');
+}
+{
+  assert(existsSync(file('src/voyages/comet-software.js')),'Maintain the same detailed nucleus without WebGL2');
+  load('src/voyages/comet-software.js');
+  run(`{
+    const m=makeCometMesh(),s={pitch:0,yaw:0,zoom:1};
+    let low,high;
+    for(const t of [0,12,23,47,55,80,96]){
+      const p=cometFlightAt(t);
+      const c=cometFollow(p,s,320,176),size=320*176;
+      const img=new Uint8ClampedArray(size*4);
+      const z=new Float32Array(size);
+      paintCometSurface(m,p,c,320,176,img,z);
+      low=255;high=0;let n=0;
+      for(let i=0;i<size;i++)if(img[4*i+3]){
+        low=min(low,img[4*i]);high=max(high,img[4*i]);n++;
+        assert(z[i]>0);
+      }
+      assert(n>950&&n<.89*size,'nucleus visible with surrounding sky');
+      assert(high>low+35,'lit relief and nightside');
+      assert(img[3]===0);
+    }
+  }`);
+  console.log('Depth-tested software nucleus across the full time axis passed.');
+}
+{
+  assert(existsSync(file('src/voyages/comet-gpu.js')),'Shade the real shape and its own cast shadows in 3D');
+  load('src/voyages/comet-gpu.js');
+  run(`{
+    for(const wh of [[390,844],[1480,730]]){
+      const p=cometFlightAt(23),c=cometFollow(p,{pitch:.1,yaw:-.36,zoom:1.6},...wh);
+      const [a,b,x,y]=cometClip(c);
+      for(const v of [[1,0,0],[0,-1,.66],[.5,-.5,.1]]){
+        const screen=voyagePoint(c,v);
+        if(!screen)continue;
+        assert(abs((dot(c.right,v)*a/screen.z+x+1)*c.w*.5-screen.x)<1e-5);
+        assert(abs((1-y-dot(c.up,v)*b/screen.z)*c.h*.5-screen.y)<1e-5);
+      }
+    }
+    assert(cometRockFragment.includes('sampler2DShadow'));
+  }`);
+}
+{
+  assert(existsSync(file('src/voyages/comet-chart.js')),'Use the orbit as a navigable time axis');
+  load('src/voyages/comet-chart.js');
+  run(`{
+    const samples=cometOrbitSamples();
+    assert(samples.length>500);
+    for(const [w,h] of [[390,844],[1260,720],[844,390]]){
+      const m=cometChartFrame(samples,{yaw:0,pitch:0,zoom:1},w,h);
+      for(const x of samples){
+        const u=m.project(x.pos);
+        assert(u.x>w*.047&&u.x<w*.951&&u.y>h*.1&&u.y<h*.755);
+      }
+      const p=cometFlightAt(23);
+      const u=m.project(p.pos);
+      assert(abs(cometChartTime(m,u.x,u.y)-23)<.06);
+      assert.equal(cometChartTime(m,-120,-150),null);
+    }
+  }`);
+}
+{
+  assert.equal(run('typeof cometGravel'),'function','Use repeatable terrain detail in the software view');
+  run(`{
+    const grit=cometGravel();
+    assert(grit.length===256*256);
+    assert(grit.every(x=>x>.3&&x<1.6));
+    assert.deepEqual(grit,cometGravel());
+  }`);
+}
+{
+  run(`{
+    const m={points:new Float32Array([-.1,-.28,-1,.9,-.28,-1,.13,.3,.42]),faces:new Uint16Array([0,1,2])};
+    m.vertices=new Float32Array(21);
+    for(let i=0;i<3;i++)m.vertices.set([...m.points.slice(i*3,i*3+3),0,0,1,1],i*7);
+    const w=81,h=69,img=new Uint8ClampedArray(w*h*4),z=new Float32Array(w*h);
+    const c=cometFrame([0,0,0],[0,0,-1],[0,1,0],.75,w,h);
+    paintCometSurface(m,cometFlightAt(12),c,w,h,img,z);
+    let err=0;
+    for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){
+      const ray=voyageRay(c,x,y),hit=cometImpact(m,c.eye,ray);
+      if(!!hit!==!!z[y*w+x]||hit&&abs(1/z[y*w+x]-hit.distance*dot(ray,c.forward))>.0001)err++;
+    }
+    assert.equal(err,0,'Rocks crossing the eye plane must clip to the projected horizon');
+  }`);
+}
+{
+  const {bundles}=await import('../web/entries.mjs');
+  assert(bundles['web/comet.js']?.includes('catalog/comet/67p.js'),'Load the shape only in the comet flight');
+  assert(read('index.html').includes('data-terrain="web/comet.js?'));
+  assert(!read('index.html').includes('src="web/comet.js?'));
+  load('src/voyages/comet-scene.js');
+  load('src/voyages/comet-deck.js');
+  run(`{
+    const route=voyageLink(new URLSearchParams('flight=comet'));
+    assert(route&&route.ready()&&route.aliases.includes('67P'));
+    const s={h:new URLSearchParams('view=ride&face=812&jets=0')};
+    const deck=route.create(s);
+    assert(s.shape.vertices?.length===24877*7,'The opened flight must pass a lit mesh to the dust emitters');
+    assert.equal(deck.duration,cometDuration);
+    assert(deck.chapters.every(([t],i,a)=>!i||t>a[i-1][0]+6));
+    assert.equal(s.mount,'ride');
+    assert.equal(s.site.index,812);
+    assert.equal(deck.hash(s),'&view=ride&face=812&jets=0');
+    const other={h:new URLSearchParams('view=____&face=999999')};
+    const deck2=route.create(other);
+    assert.equal(deck2.hash(other),'');
+    assert.equal(other.mount,'follow');
+    assert(deck.notes.includes('SHAP5')&&deck.notes.includes('Horizons')&&deck.notes.includes('Simulated'));
+  }`);
+  console.log('Comet deep links, isolated loading and evidence labels passed.');
+}
+{
+  run(`{
+    const model=makeCometMesh();
+    for(const index of [20285,30760,13104,31798,34377,28560,4767]){
+      const station=cometPerch(model,index);
+      const c=cometRide(station,{zoom:1,pitch:0,yaw:0},900,600);
+      const px=new Uint8ClampedArray(225*150*4),z=new Float32Array(225*150);
+      paintCometSurface(model,cometFlightAt(47),c,225,150,px,z);
+      const area=z.reduce((a,v)=>a+ +(v>0),0)/z.length;
+      assert(area>.16&&area<.88,'Frame both terrain and sky from facet '+index+' (fraction '+area+')');
+    }
+  }`);
+  console.log('Rider horizon remains visible across both lobes and the saddle.');
+}
+{
+  assert.equal(run('typeof cometBlocks'),'function','Anchor modeled boulders to the SHAP5 plates');
+  run(`{
+    const m=makeCometMesh();
+    const rocks=cometBlocks(m);
+    assert(rocks.length>40000&&rocks.length%8===0);
+    assert(rocks.every(Number.isFinite));
+    assert.deepEqual(cometBlocks(m),rocks);
+    for(let i=0;i<rocks.length;i+=8){
+      assert(rocks[i+3]>=.001&&rocks[i+3]<.021);
+      assert(abs(hypot(...rocks.subarray(i+4,i+8))-1)<1e-6);
+      if(i%5208===0){
+        const center=Array.from(rocks.slice(i,i+3));
+        const dir=norm(center),start=add(center,dir,.0001);
+        const hit=cometImpact(m,start,mul(dir,-1));
+        assert(hit&&abs(hit.distance-.0001)<.000025);
+      }
+    }
+  }`);
+  console.log('Simulated boulder anchors are in contact with the reconstructed surface.');
+}
+{
+  assert(existsSync(file('src/voyages/comet-approach.js')),'Board a selected facet along a continuous obstruction-free path');
+  load('src/voyages/comet-approach.js');
+  run(`{
+    const mesh=makeCometMesh(),s={pitch:0,yaw:0,zoom:1};
+    for(const [t,n] of [[0,31798],[12,30760],[23,28560],[47,13104],[55,20285],[63,4767]]){
+      const a=cometFollow(cometFlightAt(t),s,980,640);
+      const b=cometRide(cometPerch(mesh,n),s,980,640);
+      const path=cometWaypoints(mesh,a,b);
+      assert(Array.isArray(path)&&path.length>1);
+      for(let k=1;k<path.length;k++){
+        const line=add(path[k],path[k-1],-1);
+        const hit=cometImpact(mesh,path[k-1],norm(line));
+        assert(!hit||hit.distance>hypot(...line),'clear the reconstructed nucleus');
+      }
+      for(const [start,end,list] of [[a,b,path],[b,a,path.slice().reverse()]]){
+        let last=start;
+        for(let i=0;i<=120;i++){
+          const c=cometApproach(start,end,list,i/120);
+          assert(abs(dot(c.up,c.forward))<1e-7);
+          assert(dot(cross(c.forward,c.up),c.right)>.99999);
+          assert(dot(last.forward,c.forward)>.979);
+          assert(hypot(...add(last.eye,c.eye,-1))<.45);
+          last=c;
+        }
+        for(const key of ['eye','forward','up'])assert(hypot(...add(end[key],last[key],-1))<1e-6);
+      }
+    }
+    const far=cometFlightAt(55),near=cometFlightAt(23);
+    assert(cometFollow(far,s,390,844).focal>390*1.04);
+    assert(cometFollow(near,s,390,844).focal<390*.6);
+  }`);
+  console.log('Smooth boarding, safe passages across both lobes and portrait framing passed.');
+}
+{
+  const html=read('index.html');
+  assert(html.includes('id="voyage-picker"'),'Offer the journeys without requiring search');
+  assert(html.includes('id="voyage-pick" aria-haspopup="dialog" aria-controls="voyage-picker"'));
+  assert(html.includes('id="voyage-switch"'));
+  for(const id of run('voyageRoutes.map(x=>x.id)')){
+    const card=html.split('data-voyage="'+id+'"')[1]?.split('</button>')[0]||'';
+    const path=card.match(/data-map="(catalog\/voyages\/[a-z-]+-[a-f0-9]{12}\.jpg)"/)?.[1];
+    assert(path&&!card.includes(' src='),'Delay the '+id+' preview until browsing');
+    const bytes=readFileSync(file(path));
+    assert(path.includes(createHash('sha256').update(bytes).digest('hex').slice(0,12)));
+    assert(bytes.length<50000&&!bytes.includes('Exif'),'compact scene-only preview');
+  }
+  console.log('Discoverable atlas and in-flight menu, local preview fingerprints and deferred images passed.');
+}
+{
+  assert.equal(run('typeof cometTailPlane'),'function','Project the anti-solar ion tail continuously on the sky');
+  run(`{
+    for(const t of [0,12,23,41,47,55,80,96]){
+      const p=cometFlightAt(t),s={pitch:0,yaw:0,zoom:1};
+      const c=cometFollow(p,s,520,760),axis=cometTailPlane(c,p);
+      assert(abs(hypot(...axis.away)-1)<.0001);
+      const u=voyagePoint(c,add(mul(c.eye,-1),p.tail,.02));
+      const delta=[u.x-c.cx,c.cy-u.y];
+      assert(abs(delta[0]*axis.away[1]-delta[1]*axis.away[0])<.00001);
+      assert(axis.strength>=0&&axis.strength<=1);
+      assert.equal(cometTailPlane({...c,eye:mul(c.eye,-1)},p),null);
+    }
+  }`);
+}

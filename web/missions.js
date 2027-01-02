@@ -497,7 +497,6 @@ function viewRings(id){
 }
 function initRingControls(){
   $('#ring-dive').onclick=launchRings;
-  $('#voyage-pick').onclick=launchRings;
   for(const id of ['oblique','edge','pole'])$('#ring-'+id).onclick=()=>viewRings(id);
   $('#ring-toggle').onclick=()=>readRing(visit.ring?0:119000);
   $('#ring-zoom').onclick=()=>{

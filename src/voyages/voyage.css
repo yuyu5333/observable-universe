@@ -30,7 +30,7 @@ body:has(#voyage[open]) #m31-entry{display:none}
   font-variant-numeric:tabular-nums;
 }
 #voyage::backdrop{background:#0207113d}
-#voyage.preparing{background:transparent}
+#voyage.preparing{background:linear-gradient(#030813 0,#030813a8 17%,#03081366 72%,#030813d9)}
 #voyage-view{touch-action:none;cursor:grab;pointer-events:auto;outline:0}
 #voyage-view:active{cursor:grabbing}
 #voyage button{min-width:40px;min-height:40px;gap:8px;font-size:14px;border-radius:12px;padding:0 12px;background:var(--glass);border:var(--edge);color:#e7f1ff}
@@ -39,9 +39,9 @@ body:has(#voyage[open]) #m31-entry{display:none}
 .voyage-top{display:flex;gap:10px;align-items:center;position:absolute;top:var(--top);left:var(--vp);right:var(--vp);z-index:2;pointer-events:none}
 .voyage-top button{pointer-events:auto}
 #voyage-title{font-size:clamp(16px,2.1vw,21px);font-weight:550;letter-spacing:-.02em;text-shadow:0 1px 6px #020611;margin:0 auto 0 5px}
-#voyage :is(#voyage-hide,#voyage-reveal,#voyage-center,#voyage-dismiss){padding:0}
+#voyage :is(#voyage-switch,#voyage-hide,#voyage-reveal,#voyage-center,#voyage-dismiss){padding:0}
 #voyage-loading{display:flex;gap:14px;align-items:center;position:absolute;bottom:10%;left:50%;transform:translateX(-50%);width:max-content;max-width:95%;background:var(--glass);border:var(--edge);padding:12px 16px;border-radius:14px}
-#voyage.preparing :is(#voyage-hide,#voyage-info){display:none}
+#voyage.preparing :is(#voyage-switch,#voyage-hide,#voyage-info){display:none}
 #voyage-hud{position:absolute;inset:0;background:linear-gradient(#010611a8,transparent 18%,transparent 60%,#0104115c 71%,#040812e8 99%);pointer-events:none}
 #voyage-hud :is(button,input,select,#voyage-notes){pointer-events:auto}
 #voyage-bottom{position:absolute;left:var(--vp);right:var(--vp);bottom:var(--bottom);margin:auto;max-width:1500px}
@@ -110,4 +110,44 @@ body:has(#voyage[open]) #m31-entry{display:none}
 }
 @media(pointer:coarse) and (min-height:531px){
   #voyage button,#voyage #voyage-stops button{min-height:44px;min-width:44px}
+}
+#voyage-picker{
+  width:min(754px,100vw - 30px);padding:20px 23px 24px;
+  max-height:calc(100dvh - 32px);color:#eef5ff;overscroll-behavior:contain;
+  background:linear-gradient(152deg,#0f1a2cf5,#070f1bf9);border-radius:20px;
+}
+#voyage-picker::backdrop{background:#020611b3;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.voyage-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+.voyage-heading h2{font-size:24px;font-weight:550;letter-spacing:-.04em;margin:0}
+#voyage-picker-close{width:40px;height:40px;border-radius:12px;color:#d0dbe9}
+#voyage-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+#voyage-cards button{
+  position:relative;display:block;text-align:left;height:auto;padding:0;overflow:hidden;
+  color:#f2f8ff;border-radius:15px;border:1px solid #95bbda38;background:#101e31;
+}
+#voyage-cards button:is(:focus-visible,:hover){background:#122f40;border-color:#86efdfba}
+#voyage-cards img{display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;background:#040914}
+#voyage-cards span{display:block;padding:13px 15px 16px}
+#voyage-cards b{display:block;font-size:18px;letter-spacing:-.022em;line-height:1.25;font-weight:550}
+#voyage-cards small{display:block;font-size:13px;font-weight:400;white-space:normal;color:#becee3;margin-top:5px;line-height:1.4}
+#voyage-cards em{
+  display:flex;align-items:center;position:absolute;top:10px;right:10px;gap:5px;
+  color:#e5f4ff;background:#03101cc7;border:1px solid #d9f7ff23;border-radius:8px;
+  padding:5px 8px;font-size:12px;font-style:normal;font-variant-numeric:tabular-nums;
+}
+#voyage-cards em :is(i,svg){color:var(--a);width:13px;height:13px}
+@media(max-width:650px),(max-height:620px){
+  #voyage-picker{padding:10px 13px 15px;border-radius:15px}
+  .voyage-heading{margin:0 0 9px 4px}
+  .voyage-heading h2{font-size:21px}
+  #voyage-cards{gap:9px}
+  #voyage-cards span{padding:10px 11px 13px}
+  #voyage-cards b{font-size:16px}
+  #voyage-cards small{font-size:12px}
+  #voyage-cards img{max-height:139px}
+}
+@media(max-width:560px){
+  #voyage-cards{grid-template-columns:1fr}
+  #voyage-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .voyage-top button{flex-shrink:0}
 }

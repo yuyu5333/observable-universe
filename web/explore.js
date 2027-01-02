@@ -7,7 +7,11 @@ const voyageRoutes=[
   {id:'rings',name:'Saturn’s rings',kind:'Flight',en:'Dive into the ice · Cassini and Voyager 2',
     aliases:['Saturn rings','Ring flight','Cassini Division','Encke Gap','Fly through the rings'],
     back:'Saturn',destination:'visit=saturn',
-    ready:()=>typeof createRingFlight==='function',create:s=>createRingFlight(s)}
+    ready:()=>typeof createRingFlight==='function',create:s=>createRingFlight(s)},
+  {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
+    aliases:['67P','Comet','Ride a comet','Rosetta','Philae','Churyumov-Gerasimenko'],
+    back:'Solar System',destination:'v=0,0,0.22,1,0,0,0',
+    ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)}
 ];
 let voyage=null;
 function voyageLink(h){
@@ -16,6 +20,33 @@ function voyageLink(h){
 }
 function launchRings(){
   return requestVoyage(voyageRoutes[0],new URLSearchParams(visit.ring?'ring='+visit.ring:''));
+}
+function initVoyagePicker(){
+  const panel=$('#voyage-picker');
+  function choose(){
+    if(voyage)voyage.pause?.();
+    else{haltFlight();stopMove();stopTour();setSpin(false);closeOptions();closeSearch();showHover(null)}
+    for(const img of $$('#voyage-cards img')){
+      if(!img.getAttribute('src'))img.src=img.dataset.map;
+    }
+    panel.showModal();
+    panel.scrollTop=0;
+  }
+  $('#voyage-pick').onclick=choose;
+  $('#voyage-switch').onclick=choose;
+  $('#voyage-picker-close').onclick=()=>panel.close();
+  panel.onclick=e=>{
+    if(e.target!==panel)return;
+    const r=panel.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)panel.close();
+  };
+  for(const button of $$('#voyage-cards button')){
+    button.onclick=()=>{
+      const route=voyageRoutes.find(item=>item.id===button.dataset.voyage);
+      panel.close();
+      if(route)requestVoyage(route,new URLSearchParams(),!!voyage?.deep);
+    };
+  }
 }
 function requestVoyage(route,h=new URLSearchParams(),deep=false){
   if(!flags.model){
@@ -51,8 +82,11 @@ function requestVoyage(route,h=new URLSearchParams(),deep=false){
   if(ring)modules.push(ringProfileRequest());
   return Promise.all(modules).then(()=>{
     if(voyage===s)beginVoyage(s);
-  }).catch(()=>{
-    if(voyage===s)voyageFailure(s);
+  }).catch(error=>{
+    if(voyage===s){
+      console.warn('Could not open '+route.name,error);
+      voyageFailure(s);
+    }
   });
 }
 function voyageFailure(s){
@@ -1954,6 +1988,7 @@ function initVisitControls(){
   initOpalControls();
   initJovianControls();
   initRingControls();
+  initVoyagePicker();
   $('#orbit-play').onclick=()=>{
     const start=!visit.playing;
     adjustVisitClock();
@@ -4811,6 +4846,7 @@ const featured=['moon','sgr-a','wormhole','sirius','alpha-centauri','moonwalk','
   'andromeda','scale-6','earth','great-red-spot','mars','saturn','scale-2','lmc','smc','virgo','gn-z11','cmb'];
 function suggestedObjects(){
   const standard=featured.map(byId);
+  if(flags.model)standard.splice(3,0,...voyageRoutes);
   if(visitHost()!==earth)return standard;
   const local=visit.leo?[...orbiters,orbitGroup,earth]:[moon,orbitGroup];
   return [...new Set([...local,...standard])];
@@ -5063,6 +5099,7 @@ canvas.onpointercancel=canvas.onpointerup=e=>{
   }
 };
 window.addEventListener('keydown',e=>{
+  if($('#voyage-picker').open)return;
   if(voyage){voyage.key?.(e);return}
   if(!atlasStarted||manual.open||$('#walk-picker').open||e.target===search||e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
@@ -5314,6 +5351,7 @@ function launchAtlas(){
   followFlightLink();
 }
 function applyLink(){
+  if($('#voyage-picker').open)$('#voyage-picker').close();
   if(voyage)leaveVoyage(false);
   if($('#walk-picker').open)$('#walk-picker').close();
   haltFlight();stopMove();stopTour();setSpin(false);dismiss();clearTimeout(saveTimer);

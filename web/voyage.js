@@ -452,7 +452,7 @@ function beginVoyage(s){
   }
   s.frame=dt=>{
     const before=s.playing;
-    stepVoyageTime(s,dt);
+    if(!module.holdTime?.(s))stepVoyageTime(s,dt);
     if(keys.size){
       const delta=(a,b)=>(+keys.has(a)-keys.has(b))*dt*1.3/s.zoom;
       aim(delta('arrowright','arrowleft'),delta('arrowup','arrowdown'));

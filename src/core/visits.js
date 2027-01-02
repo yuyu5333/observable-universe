@@ -494,6 +494,7 @@ function initVisitControls(){
   initOpalControls();
   initJovianControls();
   initRingControls();
+  initVoyagePicker();
   $('#orbit-play').onclick=()=>{
     const start=!visit.playing;
     adjustVisitClock();
