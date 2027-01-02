@@ -28,9 +28,9 @@ function displayFlight(direction){
     }
     const subject=next&&d<0&&!on;
     if(subject&&voyageRoutes.includes(next)){
-      button.querySelector('span').textContent='Dive in';
+      button.querySelector('span').textContent=next.entry||'Dive in';
       button.querySelector('i').innerHTML=icon('inward');
-      button.setAttribute('aria-label','Fly into '+next.name);
+      button.setAttribute('aria-label',next.action||'Fly into '+next.name);
       button.title='Fly into '+next.name;
       continue;
     }

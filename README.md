@@ -12,6 +12,8 @@ Choose **Journeys** on the Milky Way screen. You can also switch journeys using 
 
 [Ride comet 67P](https://yuyu5333.github.io/observable-universe/#flight=comet) from one aphelion to the next. Tap the nucleus to board, or tap the path in [Orbit](https://yuyu5333.github.io/observable-universe/#flight=comet&view=orbit&t=47&play=0) to travel to a date. [Rosetta and JPL data notes](catalog/comet/README.md) explain which parts of the flight are modeled.
 
+[Witness a star’s life](https://yuyu5333.github.io/observable-universe/#flight=star) from formation to a stellar remnant. Change the initial mass, inspect **Core**, or tap a [Gaia source on the H–R diagram](https://yuyu5333.github.io/observable-universe/#flight=star&view=hr&t=30&play=0). The [15 M☉ finale](https://yuyu5333.github.io/observable-universe/#flight=star&mass=15&t=76&play=1) illustrates a possible explosion after the [MIST track](catalog/stellar/README.md) ends.
+
 Choose **Explore** beside the search box to browse black holes, the hypothetical wormhole and multiple star systems. The information button beside each name opens the measurements, assumptions and sources.
 
 | Destination | Try this |
@@ -296,7 +298,7 @@ For details, see [landmarks and distance methods](catalog/landmarks/landmarks-so
 
 ## Project layout
 
-- [src/core](src/core) contains the atlas, camera, rendering loop and controls. [src/flight](src/flight) holds guided journeys and free flight.
+- [src/core](src/core) contains the atlas, camera, rendering loop and controls. [src/flight](src/flight) holds guided journeys and free flight. [src/voyages](src/voyages) contains the on-demand interactive journeys.
 - [src/galaxies](src/galaxies), [src/stars](src/stars) and [src/gravity](src/gravity) cover galaxies, stellar systems and compact objects.
 - [src/solar](src/solar), [src/earth](src/earth), [src/moon](src/moon) and [src/jupiter](src/jupiter) hold the Solar System views and lunar exploration.
 - [src/expeditions](src/expeditions) contains the Mars and Proxima b surfaces, field maps and model loaders. The Moon and both planets share the suit, cameras and walking controls.

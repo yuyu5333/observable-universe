@@ -22,7 +22,8 @@ export const bundles={
     'src/expeditions/navcam.css',
     'src/voyages/voyage.css',
     'src/voyages/rings.css',
-    'src/voyages/comet.css'
+    'src/voyages/comet.css',
+    'src/voyages/star.css'
   ],
   'web/sky.js':[
     'catalog/landmarks/landmarks.js',
@@ -198,6 +199,18 @@ export const bundles={
     'src/voyages/comet-chart.js',
     'src/voyages/comet-scene.js',
     'src/voyages/comet-deck.js'
+  ],
+  'web/star.js':[
+    'catalog/stellar/tracks.js',
+    'src/voyages/star-data.js',
+    'src/voyages/star-time.js',
+    'src/voyages/star-scene.js',
+    'src/voyages/star-chart.js',
+    'src/voyages/star-light.js',
+    'src/voyages/star-remnant.js',
+    'src/voyages/star-gpu.js',
+    'src/voyages/star-software.js',
+    'src/voyages/star-deck.js'
   ],
   'web/rings.js':[
     'catalog/saturn/vims.js',

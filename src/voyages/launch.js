@@ -9,7 +9,11 @@ const voyageRoutes=[
   {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
     aliases:['67P','Comet','Ride a comet','Rosetta','Philae','Churyumov-Gerasimenko'],
     back:'Solar System',destination:'v=0,0,0.22,1,0,0,0',
-    ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)}
+    ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)},
+  {id:'star',name:'A star’s life',kind:'Flight',en:'From birth to a white dwarf or supernova',
+    aliases:['Supernova','Stellar evolution','Life cycle','Neutron star','Red giant','White dwarf','H–R diagram','MIST'],
+    back:'Sun',destination:'visit=sun',entry:'Life cycle',action:'Witness the life of a star',
+    ready:()=>typeof createStarFlight==='function',create:s=>createStarFlight(s)}
 ];
 let voyage=null;
 function voyageLink(h){

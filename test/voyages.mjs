@@ -497,6 +497,42 @@ load('catalog/saturn/profile.js');
   }`);
 }
 {
+  const path='catalog/stellar/tracks.js';
+  assert(existsSync(file(path)),'Use the published MIST tracks and Gaia-derived HR comparison');
+  assert(gzipSync(read(path)).length<130000,'Delay and compress stellar data');
+  load(path);load('src/voyages/star-data.js');
+  run(`{
+    assert.deepEqual(starMasses,[1,2,15]);
+    const cloud=starGaia();
+    assert.equal(cloud.length,2715);
+    assert.equal(cloud[0].source,'3235862721054592');
+    assert(abs(cloud[0].temp-4000.88)<.5&&abs(10**cloud[0].logL-.09685486)<.00002);
+    assert.equal(new Set(cloud.map(a=>a.source)).size,cloud.length);
+    for(const mass of starMasses){
+      const rows=starTrack(mass);
+      assert.equal(rows.length,mass===15?808:1710);
+      let age=0;
+      for(const r of rows){
+        assert(r.age>age&&r.mass<=mass+.001);
+        assert(r.h+r.he+r.carbon+r.oxygen<=1.0002);
+        assert(abs(10**(r.logT+.5*r.logR-.25*r.logL)-5772.16)<.4);
+        age=r.age;
+      }
+    }
+    const sun=starTrack(1)[354];
+    assert(abs(sun.age-4581815090)<1&&abs(sun.h-.32659)<.0001);
+    assert(abs(10**sun.logT-5848.6)<3);
+    const white=starTrack(1).at(-1);
+    assert(abs(10**white.logR-.018494)<.00001&&abs(white.mass-.53983)<.0001);
+    assert(abs(starTrack(2).at(-1).age/1e9-1.3427471)<.000001);
+    const red=starTrack(15).at(-1);
+    assert(abs(10**red.logR-949.38)<.04);
+    assert(abs(red.age/1e6-13.82275)<.00002);
+    assert(abs(red.carbon-.042992)<.0001);
+  }`);
+  console.log('All 4,228 MIST states, lifetimes, luminosity relation, core fractions and 2,715 Gaia references passed.');
+}
+{
   assert.equal(run('typeof cometGravel'),'function','Use repeatable terrain detail in the software view');
   run(`{
     const grit=cometGravel();
@@ -644,5 +680,238 @@ load('catalog/saturn/profile.js');
       assert(axis.strength>=0&&axis.strength<=1);
       assert.equal(cometTailPlane({...c,eye:mul(c.eye,-1)},p),null);
     }
+  }`);
+}
+{
+  assert(existsSync(file('src/voyages/star-time.js')),'Navigate a variable clock with an explicit end to the model');
+  load('src/voyages/star-time.js');
+  run(`{
+    for(const m of starMasses){
+      const t=stellarPath(m);
+      let age=0;
+      for(let i=0;i<=t.end*10;i++){
+        const p=stellarMoment(t,i*.1);
+        assert(p.data&&p.age>age);
+        age=p.age;
+        assert(abs(stellarTime(t,p.eep)-p.time)<.01);
+        assert(p.temperature>2400&&p.temperature<175000);
+        assert(p.mass<=m+.001&&p.mass>.38);
+        assert(p.fraction.every(x=>x>=0&&x<=1));
+      }
+      assert.equal(stellarMoment(t,14).eep,202);
+      assert.equal(stellarMoment(t,37).eep,454);
+      assert.equal(stellarMoment(t,50).eep,605);
+      assert.equal(stellarMoment(t,65).eep,707);
+      assert.equal(stellarMoment(t,t.end).eep,starTrack(m).length);
+    }
+    const solar=stellarPath(1),giant=stellarPath(15);
+    const hydrogen=stellarMoment(solar,24);
+    assert(hydrogen.h>.32&&hydrogen.h<.36);
+    assert(hydrogen.title==='Main sequence');
+    assert(stellarMoment(solar,50).radius>170);
+    assert(stellarMoment(solar,stellarDuration).title.includes('white dwarf'));
+    assert(stellarMoment(giant,70).data);
+    const sn=stellarMoment(giant,82),ns=stellarMoment(giant,stellarDuration);
+    for(const p of [sn,ns]){
+      assert(!p.data&&p.possible&&p.age==null&&p.temperature==null&&p.mass==null&&p.fraction==null);
+    }
+    assert(ns.title.toLowerCase().includes('neutron star'));
+    assert(sn.title.toLowerCase().includes('supernova'));
+    assert.equal(stellarPath(0).initial,1);
+    assert.equal(stellarPath(NaN).initial,1);
+    assert.equal(stellarPath(15).end,77);
+  }`);
+  console.log('EEP clock, matching burning stages, true ages and explicit scenario boundary passed.');
+}
+{
+  assert(existsSync(file('src/voyages/star-scene.js')),'Give each stage continuous camera and dispersal dynamics');
+  load('src/voyages/star-scene.js');
+  run(`{
+    const solar=stellarPath(1),heavy=stellarPath(15);
+    for(const path of [solar,stellarPath(2),heavy]){
+      let last;
+      for(let i=0;i<=stellarDuration*10;i++){
+        const p=stellarMoment(path,i*.1);
+        const v=starAppearance(path,p);
+        for(const a of [v.radius,v.disk,v.cold,v.wind,v.shell,v.flash,v.remnant,...v.tint])assert(Number.isFinite(a)&&a>=0&&a<=1.2);
+        if(last)assert(abs(last-v.radius)<.045,'camera motion should be continuous even across thermal pulses');
+        last=v.radius;
+      }
+    }
+    const shell=starAppearance(solar,stellarMoment(solar,97));
+    assert(shell.shell>.6&&shell.radius<.1&&!shell.remnant);
+    const pulsar=starAppearance(heavy,stellarMoment(heavy,104));
+    assert(pulsar.remnant>.97&&pulsar.radius<.055&&pulsar.flash<.01);
+    const ember=starAppearance(heavy,stellarMoment(heavy,79.4));
+    assert(ember.flash>.48);
+    assert(starColor(3200)[2]<starColor(5600)[2]&&starColor(5600)[0]>starColor(20000)[0]);
+    for(const [w,h] of [[320,568],[390,844],[1280,720],[844,390]]){
+      const screen=starFraming({pitch:0,yaw:0,zoom:1,mode:'core'},shell,w,h);
+      assert(screen.r>min(w,h)*.17&&screen.r<min(w,h)*.41);
+      assert(screen.cy>h*.3&&screen.cy<h*.6);
+    }
+  }`);
+}
+{
+  assert(existsSync(file('src/voyages/star-gpu.js')),'Build the plasma, gas, remnant and cutaway around one rotating star');
+  load('src/voyages/star-gpu.js');
+  run(`{
+    const points=starLoops();
+    assert(points.length===8*72);
+    assert(points.every(Number.isFinite));
+    assert.deepEqual(starLoops(),points);
+    for(let i=0;i<points.length;i+=8){
+      assert(abs(hypot(...points.slice(i,i+3))-1)<1e-6);
+      assert(points[i+3]>.01&&points[i+3]<.46);
+    }
+    const p=stellarMoment(stellarPath(1),30),view=starAppearance(stellarPath(1),p);
+    const setting={pitch:.23,yaw:.15,mode:'surface',zoom:.98};
+    const frame=starFraming(setting,view,1140,870),sky=stellarFrameMatrix(frame,view);
+    assert(sky.length===9&&sky.every(Number.isFinite));
+    assert(dot(cross(sky.slice(0,3),sky.slice(3,6)),sky.slice(6,9))>.99999);
+    const same=stellarFrameMatrix(frame,view);
+    assert.deepEqual(sky,same);
+    assert.notDeepEqual(sky,stellarFrameMatrix(frame,{...view,spin:view.spin+1}));
+  }`);
+}
+{
+  assert(existsSync(file('src/voyages/star-chart.js')),'Let users scrub the HR curve separately from Gaia field stars');
+  load('src/voyages/star-chart.js');
+  run(`{
+    for(const [w,h] of [[980,680],[320,568],[844,390]]){
+      const frame=starChartFrame(w,h);
+      assert(frame.w>140&&frame.h>90);
+      const hot=starHRPoint(frame,4.7,2),cool=starHRPoint(frame,3.53,3);
+      assert(hot.x<cool.x&&cool.y<hot.y);
+      for(const mass of starMasses){
+        const path=stellarPath(mass),cloud=starGaia();
+        const curve=starHRCurve(frame,path);
+        assert.equal(curve.length,path.rows.length);
+        for(let i=0;i<curve.length;i++){
+          const u=curve[i];
+          assert(u.x>=frame.x&&u.x<=frame.x+frame.w);
+          assert(u.y>=frame.y&&u.y<=frame.y+frame.h);
+        }
+        const u=curve[300],near=starHRPick(frame,curve,cloud,u.x,u.y);
+        assert(near?.eep&&abs(near.eep-301)<.05);
+        assert.equal(starHRPick(frame,curve,cloud,-30,-40),null);
+      }
+    }
+    assert.equal(starTick(0),'1');
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/star-software.js')),'Keep a textured, rotating star and expanding envelope without WebGL 2');
+  load('src/voyages/star-software.js');
+  run(`{
+    const frame={pitch:.31,yaw:.2,mode:'surface',zoom:1};
+    const buffer=new Uint8ClampedArray(114*114*4);
+    for(const [mass,t] of [[1,0],[1,25],[2,59],[2,100],[15,78],[15,88],[15,101]]){
+      const path=stellarPath(mass),v=starAppearance(path,stellarMoment(path,t));
+      const c=starFraming(frame,v,622,553);
+      softwareStarDisk(buffer,114,c,v);
+      assert.equal(buffer[3],0);
+      assert.equal(buffer[(57*114+57)*4+3],255);
+      const plane=new Set();
+      for(let i=0;i<buffer.length;i+=4)if(buffer[i+3]===255)plane.add(buffer[i+1]);
+      assert(plane.size>15);
+      const prior=buffer.slice();
+      softwareStarDisk(buffer,114,c,v);
+      assert.deepEqual(buffer,prior);
+      softwareStarDisk(buffer,114,{...c,core:true},v);
+      assert(buffer[(57*114+57)*4+2]>=180,'bright illustrative center in the cutaway');
+      assert.notDeepEqual(buffer,prior);
+      softwareStarDisk(buffer,114,{...c,yaw:c.yaw+.52},v);
+      assert.notDeepEqual(buffer,prior);
+    }
+  }`);
+}
+
+{
+  assert(existsSync(file('src/voyages/star-deck.js')),'A mass selector, core view and observation reference');
+  load('src/voyages/star-deck.js');
+  run(`{
+    const s={h:new URLSearchParams('mass=15&view=core')};
+    const deck=createStarFlight(s);
+    assert.equal(s.mode,'core');
+    assert.equal(s.path.initial,15);
+    assert.equal(deck.duration,104);
+    assert(deck.chapters.every(([t],i,a)=>!i||t>a[i-1][0]+6));
+    assert.equal(deck.hash(),'&mass=15&view=core');
+    assert.equal(createStarFlight({h:new URLSearchParams('mass=2&view=hr')}).hash(),'&mass=2&view=hr');
+    assert.equal(createStarFlight({h:new URLSearchParams('mass=75&view=nebula')}).hash(),'');
+    for(const term of ['MIST','Gaia DR3','Simulated','core','mass','2,715','temperature','possible','carbon'])assert(deck.notes.includes(term),term);
+    const before=starReadout(stellarMoment(s.path,77),'core');
+    const sn=starReadout(stellarMoment(s.path,80),'surface');
+    assert(before.facts.includes(' yr')&&before.facts.includes(' K'));
+    assert(sn.kind.includes('Possible')&&sn.kind.includes('simulation'));
+    assert(!/ K| yr|L☉|R☉|M☉/.test(sn.facts));
+    assert(starReadout(stellarMoment(s.path,90),'hr').facts.includes('end'));
+    const sample=starGaia()[0];
+    const observed=starReadout(stellarMoment(s.path,70),'hr',sample);
+    assert(observed.title.includes(sample.source)&&observed.facts.includes(' K')&&observed.kind.includes('Gaia DR3'));
+    assert.equal(starGaia().find(a=>a.source===sample.source),sample);
+    const query='mass=2&view=hr&source='+sample.source;
+    const again={h:new URLSearchParams(query)};
+    const saved=createStarFlight(again);
+    assert.equal(saved.hash(),'&'+query);
+    assert.equal(again.reference,sample);
+    assert.equal(createStarFlight({h:new URLSearchParams('view=hr&source=xyz')}).hash(),'&view=hr');
+    saved.seek();assert(!again.reference);
+    const route=voyageLink(new URLSearchParams('flight=star'));
+    assert(route&&route.ready()&&route.aliases.includes('Supernova'));
+    assert.equal(route.destination,'visit=sun');
+  }`);
+  const {bundles}=await import('../web/entries.mjs');
+  assert.deepEqual(Object.keys(bundles).filter(b=>bundles[b].includes('catalog/stellar/tracks.js')),['web/star.js']);
+  assert(read('index.html').includes('data-terrain="web/star.js?'));
+  assert(!read('index.html').includes('src="web/star.js?'));
+  console.log('Stellar flight, explicit end to model measurements and Gaia star permalinks passed.');
+}
+
+{
+  run(`{
+    const hero=createStarFlight({h:new URLSearchParams()});
+    assert(hero.tools.includes('id="star-hr"'),'Group diagram and core controls above the chart');
+    for(const [w,h,low,high] of [[320,568,157,350],[390,844,170,627],[1280,720,158,462],[844,390,123,244]]){
+      const f=starChartFrame(w,h);
+      assert(f.y>=low&&(f.y+f.h)<=high);
+    }
+  }`);
+}
+
+{
+  run(`{
+    const c={yaw:.15,pitch:.34};
+    for(const mass of [1,2]){
+      const path=stellarPath(mass);
+      const nebula=stellarMoment(path,94);
+      const bright=starAppearance(path,nebula),faded=starAppearance(path,stellarMoment(path,104));
+      assert(bright.shell>.5&&faded.shell<.01,'The nebula must disperse well before the last age on the cooling track');
+      assert.equal(round(nebula.temperature),round(10**Math.max(...path.rows.map(a=>a.logT))));
+      for(let t=88;t<=103;t+=.1){
+        const p=stellarMoment(path,t),after=p.age-path.rows[1529].age;
+        const v=starAppearance(path,p);
+        if(after>80000)assert(v.shell<.01,'Do not keep showing gas millions of years later');
+      }
+      const frame=stellarShellFrame(c,bright);
+      assert.deepEqual(frame,stellarShellFrame(c,{...bright,spin:1}),'Detached gas must not rotate at the photosphere speed');
+      assert.notDeepEqual(frame,stellarShellFrame({...c,yaw:.84},bright));
+      assert(dot(cross(frame.slice(0,3),frame.slice(3,6)),frame.slice(6,9))>.99999);
+    }
+    const fuzz=new Uint8ClampedArray(168*168*4);
+    const p=stellarPath(15),late=starAppearance(p,stellarMoment(p,98));
+    softwareGasImage(fuzz,168,c,late);
+    const original=fuzz.slice();
+    let emitting=0,red=0,blue=0;
+    for(let i=0;i<fuzz.length;i+=4){
+      if(fuzz[i+3]>18)emitting++;
+      if(fuzz[i]>fuzz[i+2]+18)red++;
+      if(fuzz[i+2]>fuzz[i]+18)blue++;
+    }
+    assert(emitting>1550&&red>320&&blue>320);
+    softwareGasImage(fuzz,168,c,late);assert.deepEqual(fuzz,original);
+    softwareGasImage(fuzz,168,{...c,pitch:-.2},late);assert.notDeepEqual(fuzz,original);
   }`);
 }

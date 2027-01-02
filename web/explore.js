@@ -11,7 +11,11 @@ const voyageRoutes=[
   {id:'comet',name:'Comet 67P',kind:'Flight',en:'Ride a comet · 2012–2018 orbit',
     aliases:['67P','Comet','Ride a comet','Rosetta','Philae','Churyumov-Gerasimenko'],
     back:'Solar System',destination:'v=0,0,0.22,1,0,0,0',
-    ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)}
+    ready:()=>typeof createCometFlight==='function',create:s=>createCometFlight(s)},
+  {id:'star',name:'A star’s life',kind:'Flight',en:'From birth to a white dwarf or supernova',
+    aliases:['Supernova','Stellar evolution','Life cycle','Neutron star','Red giant','White dwarf','H–R diagram','MIST'],
+    back:'Sun',destination:'visit=sun',entry:'Life cycle',action:'Witness the life of a star',
+    ready:()=>typeof createStarFlight==='function',create:s=>createStarFlight(s)}
 ];
 let voyage=null;
 function voyageLink(h){
@@ -1518,6 +1522,7 @@ function visitDestination(){
   if(!host&&nucleusOf(focus)&&detailPower()>1.45)return nucleusOf(focus);
   if(!host||visit.observation)return null;
   if(host===saturn&&flags.model&&!pilot.free)return voyageRoutes[0];
+  if(host.id==='sun'&&flags.model&&!pilot.free)return voyageRoutes.find(o=>o.id==='star');
   if((host===mars||host===proxima&&visit.body==='proxima-b')&&flags.model&&!pilot.free)return pointDescent;
   if(host===earth&&canAimMoon())return pointDescent;
   if(host===earth&&visit.body===orbitGroup.id)return orbiters[0];
@@ -4347,9 +4352,9 @@ function displayFlight(direction){
     }
     const subject=next&&d<0&&!on;
     if(subject&&voyageRoutes.includes(next)){
-      button.querySelector('span').textContent='Dive in';
+      button.querySelector('span').textContent=next.entry||'Dive in';
       button.querySelector('i').innerHTML=icon('inward');
-      button.setAttribute('aria-label','Fly into '+next.name);
+      button.setAttribute('aria-label',next.action||'Fly into '+next.name);
       button.title='Fly into '+next.name;
       continue;
     }

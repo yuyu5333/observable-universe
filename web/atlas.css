@@ -2739,6 +2739,10 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #voyage-cards small{font-size:12px}
   #voyage-cards img{max-height:139px}
 }
+@media(min-width:561px){
+  #voyage-cards button:last-child:nth-child(odd){grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;align-items:center}
+  #voyage-cards button:last-child:nth-child(odd) em{right:calc(50% + 10px)}
+}
 @media(max-width:560px){
   #voyage-cards{grid-template-columns:1fr}
   #voyage-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2806,4 +2810,51 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #comet-deck{top:calc(var(--top) + 45px)}
   #voyage #comet-views button{min-width:56px;min-height:31px;font-size:12px}
   #comet-tip{font-size:11px}
+}
+/* src/voyages/star.css */
+#star-deck{
+  position:absolute;left:var(--vp);top:calc(var(--top) + 55px);
+  display:grid;gap:9px;justify-items:start;
+}
+#star-controls,#star-masses{display:flex;gap:7px;align-items:center}
+#star-masses{gap:3px;border:var(--edge);border-radius:15px;background:#071424cf;padding:4px}
+#voyage #star-masses button{min-width:62px;min-height:37px;border-radius:11px;padding:0 9px;font-size:14px}
+#voyage #star-masses button:not([aria-pressed=true]):not(:hover){border-color:transparent;background:none}
+#star-reading{
+  white-space:pre-wrap;padding:0 5px;font-size:13px;color:#d8e5f6;
+  text-shadow:0 1px 4px #02040a,0 0 8px #02040a;
+}
+#voyage #star-hr{gap:0}
+#voyage #star-hr span{margin-left:.25em}
+#voyage.star-hr #voyage-center{display:none}
+#voyage.star-hr #voyage-view{cursor:crosshair}
+#voyage.star-source #voyage-scene{font-size:clamp(18px,2.3vw,34px);color:#ffdda5}
+@media(min-width:701px) and (min-height:531px){
+  #voyage.star-hr #star-deck{display:flex;align-items:center}
+  #voyage.star-hr #star-reading{margin-left:5px}
+}
+@media(max-width:700px){
+  #star-deck{top:calc(var(--top) + 49px)}
+  #voyage #star-masses button{min-width:53px;min-height:38px;font-size:13px}
+  #star-reading{font-size:12px}
+  #voyage.star-cutaway #star-reading{font-size:clamp(10px,3.12vw,13px);white-space:normal}
+  #voyage #star-hr span{display:none}
+  #voyage.star-hr #star-reading{font-size:11px}
+  #voyage.voyage-star #voyage-stops button{padding:0 1px}
+}
+@media(max-width:374px){
+  #star-controls{gap:4px}
+  #voyage #star-controls button{padding:0 7px;font-size:12px}
+  #voyage #star-masses button{min-width:44px}
+}
+@media(max-height:530px){
+  #star-deck{top:calc(var(--top) + 44px);display:flex;align-items:center}
+  #voyage #star-masses button{min-width:53px;min-height:31px;font-size:12px}
+  #star-reading{font-size:11px}
+  #voyage #star-hr span{display:none}
+  #voyage.star-source #voyage-scene{font-size:16px}
+  #voyage.voyage-star #voyage-actions{top:0}
+}
+@media(max-height:530px) and (max-width:611px){
+  #star-reading{display:none}
 }

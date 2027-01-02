@@ -10,8 +10,8 @@
 <link rel="preload" as="script" href="web/sky.js?v=0ccc359f100d">
 <link rel="preload" as="script" href="web/moon.js?v=8571233032c4">
 <link rel="preload" as="script" href="web/missions.js?v=93c060b5ae32">
-<link rel="preload" as="script" href="web/explore.js?v=d22c4a02d08b">
-<link rel="stylesheet" href="web/atlas.css?v=7ba080336d91">
+<link rel="preload" as="script" href="web/explore.js?v=2ce820d2df76">
+<link rel="stylesheet" href="web/atlas.css?v=e299fcf3f1e6">
 </head>
 <body>
 <main aria-label="Universe Atlas" aria-busy="true" inert>
@@ -96,7 +96,7 @@
     <button id="walk-pick" aria-haspopup="dialog" aria-controls="walk-picker" aria-label="Landings · Moon, Mars and Proxima b">
       <i data-icon="walk"></i><span>Landings</span><small>Moon · Mars · Proxima b</small><i data-icon="step"></i>
     </button>
-    <button id="voyage-pick" aria-haspopup="dialog" aria-controls="voyage-picker" aria-label="Journeys" title="Fly through Saturn’s rings or ride a comet">
+    <button id="voyage-pick" aria-haspopup="dialog" aria-controls="voyage-picker" aria-label="Journeys" title="Explore interactive journeys">
       <i data-icon="stars"></i><span>Journeys</span>
     </button>
     </div>
@@ -974,6 +974,11 @@
       <span><b>Ride a comet</b><small>Hop aboard 67P for a full orbit.</small></span>
       <em><i data-icon="play"></i>1:36</em>
     </button>
+    <button data-voyage="star" aria-label="Witness the life of a star">
+      <img alt="" data-map="catalog/voyages/star-f4b61e655dce.jpg" width="524" height="262" decoding="async">
+      <span><b>A star’s life</b><small>Change its mass and see its fate.</small></span>
+      <em><i data-icon="play"></i>1:44</em>
+    </button>
   </div>
 </dialog>
 <dialog id="voyage" aria-labelledby="voyage-title">
@@ -1108,6 +1113,7 @@
     <p>Over Pwyll crater on Europa, toggle <b>E6</b> to compare Galileo’s sixth orbit with the regional mosaic at the same location. Choose <b>Step back</b> to see the rays around the impact.</p>
     <p>Choose <b>Transit</b> to replay three shadows crossing Jupiter. The time buttons restore the view from Earth. Upper labels identify moons and lower labels identify their shadows. Tap a label to follow that moon.</p>
     <p>Choose <b>Journeys</b> on the Milky Way screen or the stars button in a journey. On <b>Comet 67P</b>, tap the nucleus to board and drag to look around. Switch to <b>Orbit</b> and tap the path to travel in time. <b>Data &amp; model</b> explains the OSIRIS reconstruction, JPL orbit and simulated jets.</p>
+    <p>Choose <b>A star’s life</b> in Journeys or <b>Life cycle</b> at the Sun. Switch the initial mass, choose <b>Core</b> to see central composition, or open <b>H–R</b> to compare one MIST track with stars from Gaia DR3. Tap a star to see its estimates. Tap the line to visit that stage. At 15 M☉, <b>Finale</b> leads into a possible explosion after the model ends.</p>
     <p>At <b>Saturn</b>, choose <b>Pole</b> to look down on the rings. Tap a ring or choose <b>Inspect rings</b> and drag across the plot to read Voyager 2 measurements. Turn off <b>Simulated structures</b> to enlarge the profile. With simulations enabled, choose <b>Dive in</b> to follow the selected radius through the ring plane. Choose <b>Fly free</b> near the ice to take control.</p>
     <p>Choose <b>Explore</b> or tap the search box to browse. Choose <b>Moon</b> to visit four landing sites. Drag the time slider to change the sunlight over each site. The information button beside the title shows local elevation.</p>
     <p>Choose <b>Landings</b> from the Milky Way to visit the Moon, Mars or a simulated Proxima b. Press the play button with a duration on a landing card to fly from the Milky Way. The Earth flight also offers <b>Land at Apollo 11</b> near the Moon. Choose <b>Olympus descent</b> or <b>Proxima dawn</b> for a shorter arrival. Drag the timeline to pause at a particular moment or steer to take control. On Mars or Proxima b, press <b>N</b> and choose <b>Fly here</b> to travel to another point. On the Moon or Mars choose <b>Land here</b> from orbit to descend at your target. Walk with <b>WASD</b> or the thumb stick, drag to look and press <b>Space</b> to jump. Press <b>M</b> for the field map, <b>C</b> for a photo or <b>H</b> for local controls and sources. Choose <b>Orbit</b> to leave.</p>
@@ -1468,9 +1474,10 @@
 <script defer src="web/sky.js?v=0ccc359f100d"></script>
 <script defer src="web/moon.js?v=8571233032c4"></script>
 <script defer src="web/missions.js?v=93c060b5ae32"></script>
-<script defer src="web/explore.js?v=d22c4a02d08b"></script>
+<script defer src="web/explore.js?v=2ce820d2df76"></script>
 <script data-terrain="web/voyage.js?v=fb79a8266bba"></script>
 <script data-terrain="web/rings.js?v=003472cbc102"></script>
+<script data-terrain="web/star.js?v=16bec8a84b05"></script>
 <script data-terrain="web/comet.js?v=8811aab82d0d"></script>
 <script data-terrain="web/landings.js?v=17e18670f05a"></script>
 <script data-survey="catalog/m31-wide/m31-wide.js?v=5d2e97e06ff5"></script>

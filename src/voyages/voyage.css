@@ -146,6 +146,10 @@ body:has(#voyage[open]) #m31-entry{display:none}
   #voyage-cards small{font-size:12px}
   #voyage-cards img{max-height:139px}
 }
+@media(min-width:561px){
+  #voyage-cards button:last-child:nth-child(odd){grid-column:span 2;display:grid;grid-template-columns:1fr 1fr;align-items:center}
+  #voyage-cards button:last-child:nth-child(odd) em{right:calc(50% + 10px)}
+}
 @media(max-width:560px){
   #voyage-cards{grid-template-columns:1fr}
   #voyage-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
