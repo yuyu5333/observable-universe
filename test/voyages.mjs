@@ -1228,3 +1228,11 @@ load('catalog/saturn/profile.js');
   assert(read('src/voyages/launch.js').includes('prepareVoyageTexture'));
   console.log('Cancelable cold-start rendering preserves Saturn and lens textures byte for byte.');
 }
+
+{
+  const ui=read('src/voyages/voyage.css');
+  const compact=ui.split('@media(max-width:560px){').at(-1);
+  assert(!compact.includes('#voyage-cards{grid-template-columns:1fr}'),'Keep every journey title visible on small screens');
+  assert(compact.includes('#voyage-cards img')&&compact.includes('#voyage-cards span'));
+  assert.equal(run('voyageRoutes.length'),4);
+}
