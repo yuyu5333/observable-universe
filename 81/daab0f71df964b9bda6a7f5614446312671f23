@@ -1,0 +1,94 @@
+src/voyages/rings.css
+  s_47f679b77beba2::t_0a65c1f3841310 79-81,137-139,146,166
+  s_47f679b77beba2::t_271999f981164b 39-57,59-78,91-118,121-135,144-145,147,149-163,169-172
+  s_47f679b77beba2::t_bc64fe46be3ce9 82-90,119-120,136,140-143,164-165,167-168
+  s_47f679b77beba2::t_9c79cb467cf581 148
+  s_47f679b77beba2::t_8ae602ec72dced 58
+web/entries.mjs
+  s_47f679b77beba2::t_8c242aff728d8a 229-230
+src/voyages/ring-panorama.js
+  s_47f679b77beba2::t_9c79cb467cf581 34,57
+  s_47f679b77beba2::t_ed39cb1d0a9106 20,35-36,38-39,49,85-94,97,127-129,135-137,165
+  s_47f679b77beba2::t_3d4bfdf50c75ae 1-19,21-33,40-48,51-56,58-84,95-96,98-125,138,140-164,166-225
+  s_47f679b77beba2::t_0a65c1f3841310 37,50,126,130-134,139
+src/voyages/ring-deck.js
+  s_47f679b77beba2::t_ed39cb1d0a9106 20,140,151
+  s_47f679b77beba2::t_51885d1d3f4d99 123-125,138-139,146,158-159,184
+catalog/saturn/README.md
+  s_47f679b77beba2::t_8af9dd6b411a81 69-71,74-93
+  s_47f679b77beba2::t_9c79cb467cf581 72-73
+src/voyages/optics.js
+  s_47f679b77beba2::t_cbe470cac1ea60 24-27
+test/voyages.mjs
+  s_47f679b77beba2::t_9af8e283046adc 1292
+  s_47f679b77beba2::t_8a33a82ec433b5 1372-1382,1390-1394
+  s_47f679b77beba2::t_b51efb2d74e513 1353-1371
+  s_47f679b77beba2::t_3999b69f937340 1288-1291,1293-1316
+  s_47f679b77beba2::t_942605a33f5af0 1239-1274
+  s_47f679b77beba2::t_7396f0bcbb1416 1317-1352
+  s_47f679b77beba2::t_15a95eb4caec71 1275-1287
+  s_47f679b77beba2::t_0a65c1f3841310 1383-1389
+index.html
+  s_47f679b77beba2::t_8c242aff728d8a 989
+  s_47f679b77beba2::t_6dae4558351bf6 14,1485
+src/voyages/ring-projection.js
+  s_47f679b77beba2::t_dd1bd25bdd9c78 1-4,7-26
+  s_47f679b77beba2::t_9af8e283046adc 5
+  s_47f679b77beba2::t_9b1b18e3fbbb34 63-79
+  s_47f679b77beba2::t_a22d278aaf5eb1 42-62
+  s_47f679b77beba2::t_030afda1890a6e 6
+  s_47f679b77beba2::t_0b9938018e04f8 27-41
+catalog/saturn/fit-panorama.mjs
+  s_47f679b77beba2::t_6169199e299e17 1-57
+web/atlas.css
+  s_47f679b77beba2::t_d7c926c09217e9 2805-2938
+web/rings.js
+  s_47f679b77beba2::t_66dcbf1ea7260b 30-33,113-420,977,1080-1082,1095-1097,1103,1108,1115-1116,1141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "81daab0f71df964b9bda6a7f5614446312671f23",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_030afda1890a6e": 68,
+    "t_0a65c1f3841310": 68,
+    "t_0b9938018e04f8": 68,
+    "t_119dc419bfd549": 68,
+    "t_15a95eb4caec71": 68,
+    "t_271999f981164b": 68,
+    "t_3186004ddf3620": 68,
+    "t_3999b69f937340": 68,
+    "t_3d4bfdf50c75ae": 68,
+    "t_51885d1d3f4d99": 68,
+    "t_6169199e299e17": 68,
+    "t_6874afc4b646c8": 68,
+    "t_6dae4558351bf6": 68,
+    "t_7396f0bcbb1416": 68,
+    "t_8a33a82ec433b5": 68,
+    "t_8ae602ec72dced": 68,
+    "t_8af9dd6b411a81": 68,
+    "t_8c242aff728d8a": 68,
+    "t_942605a33f5af0": 68,
+    "t_9af8e283046adc": 68,
+    "t_9b1b18e3fbbb34": 68,
+    "t_9c79cb467cf581": 68,
+    "t_a22d278aaf5eb1": 68,
+    "t_b51efb2d74e513": 68,
+    "t_bc64fe46be3ce9": 68,
+    "t_cbe470cac1ea60": 68,
+    "t_dd1bd25bdd9c78": 68,
+    "t_ed39cb1d0a9106": 68,
+    "t_f3d05312a232e9": 68
+  }
+}
