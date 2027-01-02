@@ -1,0 +1,33 @@
+src/voyages/voyage.css
+  s_47f679b77beba2::t_2b0e718497a53a 162-172
+  s_47f679b77beba2::t_b01c7c9ca83b9b 150-158
+index.html
+  s_47f679b77beba2::t_1acf38024d8abf 14
+test/voyages.mjs
+  s_47f679b77beba2::t_8008d776a69a2c 1231-1238
+web/atlas.css
+  s_47f679b77beba2::t_b35279428c9bbd 2743-2751,2755-2765
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "2df4c2ebc6030141eea2cbf7cebb04122aae3b98",
+  "prompts": {},
+  "sessions": {
+    "s_47f679b77beba2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c0c9-afc9-7712-a42f-e82c0a3f01db",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuyu5333 <77156718+yuyu5333@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1acf38024d8abf": 68,
+    "t_2b0e718497a53a": 68,
+    "t_8008d776a69a2c": 68,
+    "t_b01c7c9ca83b9b": 68,
+    "t_c43974642a7c64": 68
+  }
+}
